@@ -4,7 +4,7 @@ import { ARTWORK_KINDS, piezas } from '@/modules/catalog/domain';
 import { getCatalog } from '@/modules/catalog/source';
 
 export const dynamic = 'force-dynamic';
-export const metadata = { title: 'Artes', description: 'Los patrones de estampado, las texturas y los textiles de los que sale cada pieza de SOAPBRXND.' };
+export const metadata = { title: 'Artes', description: 'Los patrones de estampado, las texturas y los textiles de los que sale cada pieza de SOAPBRXND.', alternates: { canonical: '/artes' } };
 
 const TITLES = { patron: 'Patrones de estampado', textura: 'Texturas', textil: 'Textiles' } as const;
 

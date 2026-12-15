@@ -64,8 +64,8 @@ test('SEO: la portada declara la organización y cada sección tiene su URL can�
   await page.goto('/');
   const ld = await page.locator('script[type="application/ld+json"]').allTextContents();
   const org = ld.map((t) => JSON.parse(t)).find((j) => j['@type'] === 'Organization');
-  expect(org).toMatchObject({ name: 'SOAPBRXND', logo: expect.stringContaining('/marca/logotipo.svg') });
-  for (const path of ['/', '/market', '/archivo', '/colecciones', '/customs']) {
+  expect(org).toMatchObject({ name: 'SOAPBRXND', logo: expect.stringContaining('/marca/logotipo.webp') });
+  for (const path of ['/', '/market', '/archivo', '/colecciones', '/colecciones/organic-fusion', '/customs', '/lavanderia', '/drops']) {
     await page.goto(path);
     await expect(page.locator('link[rel="canonical"]')).toHaveAttribute('href', path === '/' ? /^https?:\/\/[^/]+\/?$/ : new RegExp(`${path}$`));
   }

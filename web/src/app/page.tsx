@@ -16,7 +16,7 @@ export default async function Home() {
   const next = view.visibleDrops().find((d) => ['llave', 'anunciado'].includes(view.phaseOf(d))) ?? null;
   const total = PARTE_DE_HORAS.reduce((s, r) => s + r.horas, 0);
   // Datos estructurados de la marca (solo lo que es público en la web: nombre, URL y logotipo).
-  const organization = { '@context': 'https://schema.org', '@type': 'Organization', name: 'SOAPBRXND', url: siteUrl(), logo: `${siteUrl()}/marca/logotipo.svg`, slogan: ESLOGAN };
+  const organization = { '@context': 'https://schema.org', '@type': 'Organization', name: 'SOAPBRXND', url: siteUrl(), logo: `${siteUrl()}/marca/logotipo.webp`, slogan: ESLOGAN };
   return (
     <>
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(organization).replace(/</g, '\\u003c') }} />
