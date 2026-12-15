@@ -28,7 +28,7 @@ export function Footer() {
   return (
     <footer className="tk-foot">
       <span>SOAPBRXND · NIF {CONTACTO.nif} · <a href={`mailto:${CONTACTO.email}`}>{CONTACTO.email}</a></span>
-      <span>PAGOS: TARJETA · PAYPAL · BIZUM</span>
+      <span>PAGOS: TARJETA · LINK · PAYPAL · BIZUM</span>
       <nav aria-label="Legal">
         <Link href="/lavanderia">Lavandería</Link>
         <Link href="/drops">Drops</Link>
