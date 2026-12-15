@@ -49,3 +49,13 @@ test('lo vendido de la semilla aparece en el Archivo', async ({ page }) => {
   await page.goto('/archivo');
   await expect(page.getByText('UNIDADES 0').first()).toBeVisible();
 });
+
+test('/market no lista piezas agotadas y cada pieza lleva a su ficha', async ({ page }) => {
+  await page.goto('/market');
+  await expect(page.getByRole('heading', { level: 1, name: 'Market' })).toBeVisible();
+  await expect(page.getByText('UNIDADES 0')).toHaveCount(0);
+  await expect(page.getByRole('link', { name: 'Ver en archivo' })).toHaveCount(0);
+  await page.getByRole('link', { name: /^La quiero:/ }).first().click();
+  await expect(page).toHaveURL(/\/p\//);
+  await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+});
