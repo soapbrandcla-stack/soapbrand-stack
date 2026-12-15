@@ -4,6 +4,8 @@ import { defineConfig, devices } from '@playwright/test';
 export default defineConfig({
   testDir: 'tests/e2e',
   timeout: 30_000,
+  // En CI, además del listado, un informe HTML que el workflow sube si algo falla.
+  reporter: process.env.CI ? [['list'], ['html', { open: 'never' }]] : 'list',
   use: { baseURL: 'http://localhost:3100', trace: 'off' },
   projects: [
     { name: 'desktop', use: { ...devices['Desktop Chrome'] } },
