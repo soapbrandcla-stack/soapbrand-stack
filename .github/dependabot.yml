@@ -1,0 +1,42 @@
+# Dependencias de la tienda (web/) y de las Actions, una vez por semana y agrupadas
+# para que llegue un PR por grupo y no uno por paquete.
+version: 2
+updates:
+  - package-ecosystem: npm   # pnpm usa el ecosistema npm en Dependabot
+    directory: /web
+    schedule:
+      interval: weekly
+      day: monday
+      time: '07:00'
+      timezone: Europe/Madrid
+    target-branch: claude/expediente-fase-1
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: deps
+    groups:
+      next-react:
+        patterns: ['next', 'react', 'react-dom', '@types/react', '@types/react-dom', 'eslint-config-next']
+      pruebas:
+        patterns: ['vitest', '@playwright/test', '@axe-core/*', '@electric-sql/pglite']
+      herramientas:
+        dependency-type: development
+      produccion-parches:
+        dependency-type: production
+        update-types: [patch, minor]
+    ignore:
+      # ESLint 10 aún no lo soportan los plugins de eslint-config-next: se sube a mano cuando lo hagan.
+      - dependency-name: eslint
+        update-types: [version-update:semver-major]
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      time: '07:00'
+      timezone: Europe/Madrid
+    target-branch: claude/expediente-fase-1
+    commit-message:
+      prefix: ci
+    groups:
+      actions:
+        patterns: ['*']

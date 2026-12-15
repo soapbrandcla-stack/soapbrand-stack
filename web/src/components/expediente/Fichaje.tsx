@@ -1,5 +1,5 @@
 'use client';
-import { useEffect, useState } from 'react';
+import { useNow } from '@/lib/use-now';
 
 /** Horas desde las 09:00 de hoy, en «6H 12MIN». Antes de las 9, cero. */
 export function horasFichadas(now: Date): string {
@@ -9,16 +9,13 @@ export function horasFichadas(now: Date): string {
 
 /* Reloj de fichar de la barra superior. En el servidor no pinta horas (cada visitante tiene su hora). */
 export function Fichaje() {
-  const [now, setNow] = useState<Date | null>(null);
-  useEffect(() => {
-    setNow(new Date());
-    const t = setInterval(() => setNow(new Date()), 30_000);
-    return () => clearInterval(t);
-  }, []);
+  const ms = useNow(30_000);
+  const now = ms === null ? null : new Date(ms);
   return (
     <span>
       <span className="x-red" aria-hidden="true">● </span>
-      FICHADO 09:00{now ? ` · LLEVO ${horasFichadas(now)} ODIANDO ESTO` : ''}
+      {/* Antes de saber la hora del visitante, el mismo texto con «--»: la barra no cambia de alto al hidratar (CLS). */}
+      FICHADO 09:00 · LLEVO {now ? horasFichadas(now) : '--H --MIN'} ODIANDO ESTO
     </span>
   );
 }

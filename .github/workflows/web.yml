@@ -2,11 +2,15 @@ name: web
 
 on:
   pull_request:
-    branches: [dev, main]
+    branches: [dev, main, 'claude/**']
     paths: ['web/**', '.github/workflows/web.yml']
   push:
-    branches: [dev, main]
+    branches: [dev, main, 'claude/expediente-fase-1']
     paths: ['web/**', '.github/workflows/web.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
 
 concurrency:
   group: web-${{ github.ref }}
@@ -31,19 +35,68 @@ jobs:
           cache: pnpm
           cache-dependency-path: web/pnpm-lock.yaml
       - run: pnpm install --frozen-lockfile
+      - name: Lint
+        run: pnpm lint
       - name: Unitarias y base de datos (PGlite)
         run: pnpm test
       - name: Build (modo demo)
         run: pnpm build
       - name: Tipos (tras el build, que genera next-env.d.ts)
         run: pnpm typecheck
+      - name: Versión de Playwright
+        id: pw
+        run: echo "version=$(node -p "require('@playwright/test/package.json').version")" >> "$GITHUB_OUTPUT"
+      - name: Caché del navegador de Playwright
+        id: pw-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ steps.pw.outputs.version }}
       - name: Navegador para e2e
+        if: steps.pw-cache.outputs.cache-hit != 'true'
         run: pnpm exec playwright install --with-deps chromium
+      - name: Dependencias del sistema para el navegador (con caché)
+        if: steps.pw-cache.outputs.cache-hit == 'true'
+        run: pnpm exec playwright install-deps chromium
       - name: Extremo a extremo (escritorio y móvil)
         run: pnpm e2e
+        env:
+          PLAYWRIGHT_HTML_OPEN: never
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
           name: playwright-report
           path: web/playwright-report
+          retention-days: 7
+
+  lighthouse:
+    # Presupuestos de Lighthouse en móvil (≥ 90 en rendimiento, accesibilidad, buenas prácticas y SEO), en modo demo.
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    # Modo demo explícito: aunque algún día se añadan variables al repositorio, esto nunca toca Supabase ni Stripe.
+    env:
+      NEXT_PUBLIC_SUPABASE_URL: ''
+      NEXT_PUBLIC_SUPABASE_ANON_KEY: ''
+      SUPABASE_SERVICE_ROLE_KEY: ''
+      STRIPE_SECRET_KEY: ''
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: web/pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile
+      - name: Build (modo demo)
+        run: pnpm build
+      - name: Lighthouse CI
+        run: npx --yes @lhci/cli@0.15.1 autorun --config=lighthouserc.cjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: lighthouse-report
+          path: web/lighthouse-report
           retention-days: 7

@@ -10,21 +10,27 @@
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
     "e2e": "playwright test",
-    "seed:sql": "node --experimental-strip-types scripts/seed-sql.ts"
+    "seed:sql": "node --experimental-strip-types scripts/seed-sql.ts",
+    "lint": "eslint .",
+    "imagenes": "node --experimental-strip-types scripts/imagenes.ts"
   },
   "dependencies": {
     "@supabase/supabase-js": "2.117.2",
-    "next": "16.4.4",
+    "next": "16.4.6",
     "react": "19.3.0",
     "react-dom": "19.3.0",
     "stripe": "23.1.0"
   },
   "devDependencies": {
+    "@axe-core/playwright": "4.14.1",
     "@electric-sql/pglite": "0.5.16",
     "@playwright/test": "1.63.0",
     "@types/node": "24.19.0",
     "@types/react": "19.3.0",
     "@types/react-dom": "19.3.0",
+    "eslint": "9.39.5",
+    "eslint-config-next": "16.4.6",
+    "sharp": "0.35.5",
     "typescript": "6.0.3",
     "vitest": "5.0.5"
   }
