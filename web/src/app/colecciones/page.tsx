@@ -1,6 +1,6 @@
 import { Carpetas } from '@/components/expediente/Blocks';
 
-export const metadata = { title: 'Colecciones', description: 'Organic Fusion y Sweet Temptation: las carpetas archivadas de SOAPBRXND.' };
+export const metadata = { title: 'Colecciones', description: 'Organic Fusion y Sweet Temptation: las carpetas archivadas de SOAPBRXND.', alternates: { canonical: '/colecciones' } };
 
 export default function Colecciones() {
   return (

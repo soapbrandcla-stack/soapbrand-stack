@@ -59,3 +59,14 @@ test('/market no lista piezas agotadas y cada pieza lleva a su ficha', async ({ 
   await expect(page).toHaveURL(/\/p\//);
   await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
 });
+
+test('SEO: la portada declara la organización y cada sección tiene su URL canónica', async ({ page }) => {
+  await page.goto('/');
+  const ld = await page.locator('script[type="application/ld+json"]').allTextContents();
+  const org = ld.map((t) => JSON.parse(t)).find((j) => j['@type'] === 'Organization');
+  expect(org).toMatchObject({ name: 'SOAPBRXND', logo: expect.stringContaining('/marca/logotipo.svg') });
+  for (const path of ['/', '/market', '/archivo', '/colecciones', '/customs']) {
+    await page.goto(path);
+    await expect(page.locator('link[rel="canonical"]')).toHaveAttribute('href', path === '/' ? /^https?:\/\/[^/]+\/?$/ : new RegExp(`${path}$`));
+  }
+});

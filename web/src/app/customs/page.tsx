@@ -2,7 +2,7 @@ import { CONTACTO } from '@/data/expediente';
 import { sendCustom } from '@/modules/customs/actions';
 import { TIPOS_CUSTOM } from '@/modules/customs/form';
 
-export const metadata = { title: 'Customs', description: 'Pide una pieza hecha solo para ti. La haré. A regañadientes.' };
+export const metadata = { title: 'Customs', description: 'Pide una pieza hecha solo para ti. La haré. A regañadientes.', alternates: { canonical: '/customs' } };
 
 const ERRORES: Record<string, string> = {
   email: 'Ese email no parece un email. Revísalo.',
