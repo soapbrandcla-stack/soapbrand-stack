@@ -8,7 +8,7 @@ export const dynamic = 'force-dynamic';
 
 export async function generateMetadata({ params }: { params: Promise<{ slug: string }> }) {
   const d = (await getCatalog()).dropBySlug((await params).slug);
-  return d ? { title: `${d.number} ${d.name}`, description: d.copy } : {};
+  return d ? { title: `${d.number} ${d.name}`, description: d.copy, alternates: { canonical: `/drops/${d.slug}` } } : {};
 }
 
 const PHASE_COPY: Record<string, string> = {

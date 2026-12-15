@@ -4,7 +4,7 @@ import { marketItems } from '@/modules/catalog/market';
 import { getCatalog } from '@/modules/catalog/source';
 
 export const dynamic = 'force-dynamic';
-export const metadata = { title: 'Market', description: 'Lo que queda: piezas únicas o de pocas unidades. Sin reposición.' };
+export const metadata = { title: 'Market', description: 'Lo que queda: piezas únicas o de pocas unidades. Sin reposición.', alternates: { canonical: '/market' } };
 
 export default async function Market() {
   const view = await getCatalog();

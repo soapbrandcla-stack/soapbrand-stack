@@ -1,6 +1,6 @@
 import { GRAFICO } from '@/data/expediente';
 
-export const metadata = { title: 'Diseño gráfico', description: 'Logos, lettering, carteles y publicidad hechos cobrando poco y durmiendo menos.' };
+export const metadata = { title: 'Diseño gráfico', description: 'Logos, lettering, carteles y publicidad hechos cobrando poco y durmiendo menos.', alternates: { canonical: '/grafico' } };
 
 export default function Grafico() {
   return (

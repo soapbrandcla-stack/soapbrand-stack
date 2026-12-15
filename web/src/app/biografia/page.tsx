@@ -1,7 +1,7 @@
 import Link from 'next/link';
 import { PARTE_DE_HORAS } from '@/data/expediente';
 
-export const metadata = { title: 'Biografía', description: 'Quién hace SOAPBRXND y por qué sigue haciéndolo, aunque no quiera.' };
+export const metadata = { title: 'Biografía', description: 'Quién hace SOAPBRXND y por qué sigue haciéndolo, aunque no quiera.', alternates: { canonical: '/biografia' } };
 
 export default function Biografia() {
   const total = PARTE_DE_HORAS.reduce((s, r) => s + r.horas, 0);

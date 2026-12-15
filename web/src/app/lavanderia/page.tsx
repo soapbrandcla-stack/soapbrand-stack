@@ -4,7 +4,7 @@ import { Washer } from '@/components/Washer';
 import { getCatalog } from '@/modules/catalog/source';
 
 export const dynamic = 'force-dynamic';
-export const metadata = { title: 'Lavandería', description: 'La tienda como una lavandería pixel: cada lavadora es un drop.' };
+export const metadata = { title: 'Lavandería', description: 'La tienda como una lavandería pixel: cada lavadora es un drop.', alternates: { canonical: '/lavanderia' } };
 
 /* La lavandería pixel (src/room), tal cual era la portada. Debajo, la misma tienda en HTML normal. */
 export default async function Lavanderia() {

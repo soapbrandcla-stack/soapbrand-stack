@@ -9,7 +9,7 @@ export function generateStaticParams() {
 
 export async function generateMetadata({ params }: { params: Promise<{ slug: string }> }) {
   const c = coleccion((await params).slug);
-  return c ? { title: c.nombre, description: c.resumen } : {};
+  return c ? { title: c.nombre, description: c.resumen, alternates: { canonical: `/colecciones/${c.slug}` } } : {};
 }
 
 export default async function Coleccion({ params }: { params: Promise<{ slug: string }> }) {

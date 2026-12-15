@@ -3,7 +3,7 @@ import { archiveItems } from '@/modules/catalog/market';
 import { getCatalog } from '@/modules/catalog/source';
 
 export const dynamic = 'force-dynamic';
-export const metadata = { title: 'Archivo', description: 'Todo lo que hice, lo que vendí y lo que me arrepiento de haber cosido.' };
+export const metadata = { title: 'Archivo', description: 'Todo lo que hice, lo que vendí y lo que me arrepiento de haber cosido.', alternates: { canonical: '/archivo' } };
 
 export default async function Archivo() {
   const view = await getCatalog();
