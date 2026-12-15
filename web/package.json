@@ -11,7 +11,8 @@
     "typecheck": "tsc --noEmit",
     "e2e": "playwright test",
     "seed:sql": "node --experimental-strip-types scripts/seed-sql.ts",
-    "lint": "eslint ."
+    "lint": "eslint .",
+    "imagenes": "node --experimental-strip-types scripts/imagenes.ts"
   },
   "dependencies": {
     "@supabase/supabase-js": "2.117.2",
@@ -29,6 +30,7 @@
     "@types/react-dom": "19.3.0",
     "eslint": "9.39.5",
     "eslint-config-next": "16.4.6",
+    "sharp": "0.35.5",
     "typescript": "6.0.3",
     "vitest": "5.0.5"
   }

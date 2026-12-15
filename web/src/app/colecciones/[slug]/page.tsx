@@ -1,5 +1,6 @@
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
+import { Foto } from '@/components/expediente/Foto';
 import { COLECCIONES, coleccion } from '@/data/colecciones';
 
 export function generateStaticParams() {
@@ -25,17 +26,17 @@ export default async function Coleccion({ params }: { params: Promise<{ slug: st
           {c.piezas.map((p, i) => (
             <article key={p.nombre} className="x-card" style={{ animationDelay: `${i * 70}ms` }}>
               <div className="x-card-top x-mono"><span>{c.nombre.toUpperCase()}</span><span>PIEZA {i + 1}</span></div>
-              <div className="x-card-pic"><img src={p.foto.src} alt={p.foto.alt} loading="lazy" style={{ objectFit: 'contain' }} /></div>
+              <div className="x-card-pic"><Foto foto={p.foto} sizes="(min-width: 1100px) 25vw, (min-width: 760px) 33vw, 100vw" style={{ objectFit: 'contain' }} /></div>
               <h3>{p.nombre}</h3>
               <p><span className="x-mono" style={{ display: 'block' }}>Motivo de la incidencia</span>{p.insulto}</p>
-              {p.trasera && <img src={p.trasera.src} alt={p.trasera.alt} loading="lazy" style={{ width: '45%', aspectRatio: '4 / 5', objectFit: 'contain', background: '#1a1a1a' }} />}
+              {p.trasera && <Foto foto={p.trasera} sizes="(min-width: 760px) 12vw, 45vw" style={{ width: '45%', height: 'auto', aspectRatio: '4 / 5', objectFit: 'contain', background: '#1a1a1a' }} />}
             </article>
           ))}
         </div>
       </section>
       <section className="x-sec" aria-labelledby="looks">
         <div className="x-head"><h2 id="looks">Campaña</h2><span className="x-mono">FOTOS HECHAS CON IA · PRENDAS REALES</span></div>
-        <div className="x-looks">{c.looks.map((l) => <img key={l.src} src={l.src} alt={l.alt} loading="lazy" />)}</div>
+        <div className="x-looks">{c.looks.map((l) => <Foto key={l.src} foto={l} sizes="(min-width: 1100px) 25vw, (min-width: 520px) 33vw, 100vw" />)}</div>
       </section>
     </>
   );
