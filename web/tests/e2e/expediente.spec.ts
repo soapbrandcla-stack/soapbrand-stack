@@ -28,10 +28,10 @@ test('customs: sin correo configurado no rompe y da el email', async ({ page }) 
   await page.getByLabel('Email').fill('ana@ejemplo.com');
   await page.getByLabel('¿Qué quieres que te haga?').fill('Una chaqueta con estrellas para una boda');
   await page.getByRole('button', { name: /Enviar/ }).click();
-  await expect(page.getByRole('alert')).toContainText('@');
+  await expect(page.locator('p[role="alert"]')).toContainText('@');
 });
 
 test('customs: un email mal escrito se avisa', async ({ page }) => {
   await page.goto('/customs?error=email');
-  await expect(page.getByRole('alert')).toContainText('email');
+  await expect(page.locator('p[role="alert"]')).toContainText('email');
 });

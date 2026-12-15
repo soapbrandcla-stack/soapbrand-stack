@@ -2,7 +2,7 @@
 
 insert into public.drops (id, slug, number, name, copy, draft, announce_at, key_opens_at, opens_at, archived_at) values
   ('10000000-0000-4000-8000-000000000001', 'first-signal', '01', 'FIRST SIGNAL', 'El primer lavado. Patrones de la lavandería sobre las piezas base de la marca.', false, '2026-10-01T10:00:00Z', null, '2026-11-01T19:00:00Z', null),
-  ('10000000-0000-4000-8000-000000000002', 'visual-pack-001', '02', 'VISUAL PACK 001', 'Texturas y textiles para colgar o para coser. Se abre cuando termine el centrifugado.', false, '2026-11-01T10:00:00Z', null, '2026-12-12T19:00:00Z', null),
+  ('10000000-0000-4000-8000-000000000002', 'visual-pack-001', '02', 'VISUAL PACK 001', 'Texturas y textiles para colgar o para coser. Se abre cuando termine el centrifugado.', false, '2026-11-01T10:00:00Z', null, '2027-06-12T19:00:00Z', null),
   ('10000000-0000-4000-8000-000000000003', 'locked-drop', '03', 'LOCKED DROP', 'Solo con llave. Las llaves se reparten antes de cada drop, a quien esté dentro.', false, '2026-11-10T10:00:00Z', '2026-11-10T10:00:00Z', '2027-01-20T19:00:00Z', null),
   ('10000000-0000-4000-8000-000000000004', 'next-chapter', '04', 'NEXT CHAPTER', 'Todavía en el tambor.', true, null, null, null, null);
 
