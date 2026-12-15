@@ -7,7 +7,7 @@ import './globals.css';
 
 // Fuentes alojadas en la propia web (sin hoja de estilos de Google que bloquee el primer pintado).
 const sans = IBM_Plex_Sans({ subsets: ['latin'], weight: ['400', '500', '700'], display: 'swap', variable: '--font-sans' });
-const mono = IBM_Plex_Mono({ subsets: ['latin'], weight: ['400', '500'], display: 'swap', variable: '--font-mono' });
+const mono = IBM_Plex_Mono({ subsets: ['latin'], weight: ['400', '500', '700'], display: 'swap', variable: '--font-mono' });
 const script = Pinyon_Script({ subsets: ['latin'], weight: '400', display: 'swap', variable: '--font-script' });
 
 export const metadata: Metadata = {
