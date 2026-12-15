@@ -2,7 +2,7 @@ import Link from 'next/link';
 import { Carpetas, CustomsCta, Franja, Lavadora } from '@/components/expediente/Blocks';
 import { PieceCard } from '@/components/expediente/PieceCard';
 import { ESLOGAN, PARTE_DE_HORAS } from '@/data/expediente';
-import { archiveItems, marketItems } from '@/modules/catalog/market';
+import { marketItems } from '@/modules/catalog/market';
 import { getCatalog } from '@/modules/catalog/source';
 
 export const dynamic = 'force-dynamic';
@@ -11,7 +11,6 @@ export const dynamic = 'force-dynamic';
 export default async function Home() {
   const view = await getCatalog();
   const market = marketItems(view).slice(0, 6);
-  const sold = archiveItems(view).filter((m) => m.left === 0).slice(0, Math.max(0, 6 - market.length) || 1);
   const next = view.visibleDrops().find((d) => ['llave', 'anunciado'].includes(view.phaseOf(d))) ?? null;
   const total = PARTE_DE_HORAS.reduce((s, r) => s + r.horas, 0);
   return (
@@ -44,9 +43,10 @@ export default async function Home() {
           <h2 id="market">05 Market <span className="x-mono">· partes de incidencia abiertos</span></h2>
           <Link className="x-mono" href="/market">VER TODO →</Link>
         </div>
-        {market.length === 0 && sold.length === 0
-          ? <p className="x-empty">No queda nada. Por fin. Vuelve con el próximo drop.</p>
-          : <div className="x-grid">{[...market, ...sold].map((m, i) => <PieceCard key={m.product.id} item={m} view={view} index={i} />)}</div>}
+        {/* Solo lo que se puede comprar: lo vendido sale del Market y vive en el Archivo. */}
+        {market.length === 0
+          ? <p className="x-empty">No queda nada. Por fin. Lo vendido está en el <Link href="/archivo">Archivo</Link>; lo nuevo, en el próximo drop.</p>
+          : <div className="x-grid">{market.map((m, i) => <PieceCard key={m.product.id} item={m} view={view} index={i} />)}</div>}
       </section>
 
       <section className="x-sec" aria-labelledby="colecciones">
