@@ -36,7 +36,7 @@ export default async function Coleccion({ params }: { params: Promise<{ slug: st
       </section>
       <section className="x-sec" aria-labelledby="looks">
         <div className="x-head"><h2 id="looks">Campaña</h2><span className="x-mono">FOTOS HECHAS CON IA · PRENDAS REALES</span></div>
-        <div className="x-looks">{c.looks.map((l) => <Foto key={l.src} foto={l} sizes="(min-width: 760px) 25vw, 100vw" />)}</div>
+        <div className="x-looks">{c.looks.map((l) => <Foto key={l.src} foto={l} sizes="(min-width: 1100px) 25vw, (min-width: 520px) 33vw, 100vw" />)}</div>
       </section>
     </>
   );

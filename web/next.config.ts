@@ -11,7 +11,13 @@ const securityHeaders = [
 const nextConfig: NextConfig = {
   poweredByHeader: false,
   // next/image sirve AVIF si el navegador lo acepta y si no WebP.
-  images: { formats: ['image/avif', 'image/webp'] },
+  // Pocos anchos (menos variantes que optimizar en Vercel) y caché larga: las fotos no cambian de URL.
+  images: {
+    formats: ['image/avif', 'image/webp'],
+    deviceSizes: [640, 828, 1080, 1440, 2048],
+    imageSizes: [128, 256, 384],
+    minimumCacheTTL: 60 * 60 * 24 * 31,
+  },
   async headers() {
     return [
       { source: '/:path*', headers: securityHeaders },
