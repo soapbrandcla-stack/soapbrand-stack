@@ -1,0 +1,649 @@
+-- =============================================================================
+-- SOAPBRXND · panel interno y CRM (fase 2, primer bloque)
+-- Un cliente = un email. La ficha une compras (orders), encargos custom y
+-- lista de espera. El equipo entra con email + código de app (MFA, aal2) y
+-- toda escritura pasa por funciones admin_* que comprueban el rol.
+-- Diseño: canvas «SOAPBRXND · Back-office y CRM» (cierre 15/12/2026).
+-- =============================================================================
+
+-- -----------------------------------------------------------------------------
+-- Equipo y roles
+-- -----------------------------------------------------------------------------
+create table public.staff (
+  user_id uuid primary key references auth.users (id) on delete cascade,
+  name text not null check (char_length(name) between 1 and 80),
+  role text not null check (role in ('dueno', 'tienda', 'taller')),
+  active boolean not null default true,
+  created_at timestamptz not null default now()
+);
+
+-- Rol del usuario actual, solo si está activo y entró con el segundo factor.
+create or replace function private.staff_role()
+returns text language sql stable security definer set search_path = '' as $$
+  select s.role from public.staff s
+  where s.user_id = auth.uid() and s.active
+    and coalesce(auth.jwt() ->> 'aal', '') = 'aal2'
+$$;
+
+-- Corta con 42501 si el usuario no tiene uno de los roles pedidos.
+create or replace function private.require_role(p_roles text[])
+returns text language plpgsql stable security definer set search_path = '' as $$
+declare
+  v_role text := private.staff_role();
+begin
+  if v_role is null or not (v_role = any (p_roles)) then
+    raise exception 'forbidden' using errcode = '42501';
+  end if;
+  return v_role;
+end;
+$$;
+
+-- Registro de quién cambió qué. Solo lo escriben las funciones admin_*.
+create table private.audit (
+  id bigint generated always as identity primary key,
+  user_id uuid,
+  action text not null,
+  target uuid,
+  detail jsonb not null default '{}'::jsonb,
+  at timestamptz not null default now()
+);
+
+create or replace function private.log(p_action text, p_target uuid, p_detail jsonb default '{}'::jsonb)
+returns void language sql security definer set search_path = '' as $$
+  insert into private.audit (user_id, action, target, detail) values (auth.uid(), p_action, p_target, p_detail)
+$$;
+
+-- -----------------------------------------------------------------------------
+-- Clientes
+-- -----------------------------------------------------------------------------
+create table public.customers (
+  id uuid primary key default gen_random_uuid(),
+  email text not null unique check (email = lower(email) and email ~ '^[^@[:space:]]+@[^@[:space:]]+\.[^@[:space:]]+$'),
+  name text not null default '' check (char_length(name) <= 120),
+  phone text check (char_length(phone) <= 30),
+  city text check (char_length(city) <= 120),
+  kind text not null default 'particular' check (kind in ('particular', 'artista', 'empresa')),
+  tags text[] not null default '{}' check (cardinality(tags) <= 20),
+  preferences jsonb not null default '{}'::jsonb,
+  marketing_consent boolean not null default false,
+  consent_at timestamptz,
+  source text check (char_length(source) <= 80),
+  anonymized_at timestamptz,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+create table public.customer_notes (
+  id uuid primary key default gen_random_uuid(),
+  customer_id uuid not null references public.customers (id) on delete cascade,
+  author uuid,
+  body text not null check (char_length(body) between 1 and 4000),
+  created_at timestamptz not null default now()
+);
+create index customer_notes_customer_idx on public.customer_notes (customer_id, created_at desc);
+
+-- Crea o completa la ficha de un email. Nunca borra lo que ya hay; el
+-- consentimiento solo se activa (retirarlo es una acción explícita).
+create or replace function private.touch_customer(
+  p_email text, p_name text default null, p_phone text default null, p_city text default null,
+  p_source text default null, p_consent boolean default null
+)
+returns uuid language plpgsql security definer set search_path = '' as $$
+declare
+  v_email text := lower(btrim(coalesce(p_email, '')));
+  v_id uuid;
+begin
+  if v_email !~ '^[^@[:space:]]+@[^@[:space:]]+\.[^@[:space:]]+$' then
+    return null;
+  end if;
+  insert into public.customers as c (email, name, phone, city, source, marketing_consent, consent_at)
+  values (v_email, left(coalesce(btrim(p_name), ''), 120), left(nullif(btrim(p_phone), ''), 30),
+          left(nullif(btrim(p_city), ''), 120), left(p_source, 80), coalesce(p_consent, false),
+          case when p_consent then now() end)
+  on conflict (email) do update set
+    name = case when c.name = '' then excluded.name else c.name end,
+    phone = coalesce(c.phone, excluded.phone),
+    city = coalesce(c.city, excluded.city),
+    marketing_consent = c.marketing_consent or excluded.marketing_consent,
+    consent_at = case when not c.marketing_consent and excluded.marketing_consent then now() else c.consent_at end,
+    updated_at = now()
+  returning c.id into v_id;
+  return v_id;
+end;
+$$;
+
+-- Cada pedido y cada alta en lista de espera aparece en el CRM sin hacer nada.
+create or replace function private.customers_from_order()
+returns trigger language plpgsql security definer set search_path = '' as $$
+begin
+  perform private.touch_customer(new.email, new.full_name, new.phone, new.address ->> 'city', 'tienda', null);
+  return new;
+end;
+$$;
+create trigger orders_touch_customer after insert on public.orders
+  for each row execute function private.customers_from_order();
+
+create or replace function private.customers_from_waitlist()
+returns trigger language plpgsql security definer set search_path = '' as $$
+begin
+  perform private.touch_customer(new.email, null, null, null, 'lista de espera', new.consent);
+  return new;
+end;
+$$;
+create trigger waitlist_touch_customer after insert on public.waitlist
+  for each row execute function private.customers_from_waitlist();
+
+-- Lo que ya existe antes del panel.
+select private.touch_customer(o.email, o.full_name, o.phone, o.address ->> 'city', 'tienda', null)
+from public.orders o order by o.created_at;
+select private.touch_customer(w.email, null, null, null, 'lista de espera', w.consent)
+from public.waitlist w order by w.created_at;
+
+-- -----------------------------------------------------------------------------
+-- Customs: del «¿me hacéis algo?» a la factura cobrada
+-- -----------------------------------------------------------------------------
+create table public.customs (
+  id uuid primary key default gen_random_uuid(),
+  number integer generated always as identity unique,
+  customer_id uuid not null references public.customers (id),
+  title text not null check (char_length(title) between 1 and 160),
+  request_type text check (char_length(request_type) <= 80),
+  stage text not null default 'solicitud'
+    check (stage in ('solicitud', 'briefing', 'presupuesto', 'senal', 'produccion', 'entregado', 'cobrado', 'perdido')),
+  event_label text check (char_length(event_label) <= 120),
+  event_date date,
+  due_date date,
+  brief text not null default '' check (char_length(brief) <= 8000),
+  budget_hint text check (char_length(budget_hint) <= 60),
+  confidential_until date,
+  quote_cents integer check (quote_cents >= 0),
+  deposit_cents integer check (deposit_cents >= 0),
+  deposit_paid_at timestamptz,
+  delivered_at timestamptz,
+  paid_at timestamptz,
+  lost_reason text check (char_length(lost_reason) <= 300),
+  stage_changed_at timestamptz not null default now(),
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+create index customs_customer_idx on public.customs (customer_id);
+create index customs_stage_idx on public.customs (stage);
+
+create table public.custom_quote_lines (
+  id uuid primary key default gen_random_uuid(),
+  custom_id uuid not null references public.customs (id) on delete cascade,
+  concept text not null check (char_length(concept) between 1 and 160),
+  cents integer not null check (cents between -10000000 and 10000000),
+  position integer not null default 0
+);
+create index custom_quote_lines_idx on public.custom_quote_lines (custom_id, position);
+
+-- Piezas del encargo: lo que el taller ficha y lo que cuesta en material.
+create table public.custom_items (
+  id uuid primary key default gen_random_uuid(),
+  custom_id uuid not null references public.customs (id) on delete cascade,
+  name text not null check (char_length(name) between 1 and 160),
+  status text not null default 'cola' check (status in ('cola', 'corte', 'confeccion', 'estampado', 'terminada')),
+  hours_planned numeric(6, 2) not null default 0 check (hours_planned >= 0),
+  hours_real numeric(6, 2) not null default 0 check (hours_real >= 0),
+  material_cents integer not null default 0 check (material_cents >= 0),
+  position integer not null default 0
+);
+create index custom_items_idx on public.custom_items (custom_id, position);
+
+-- Conversación e historial del encargo.
+create table public.custom_events (
+  id uuid primary key default gen_random_uuid(),
+  custom_id uuid not null references public.customs (id) on delete cascade,
+  kind text not null check (kind in ('nota', 'correo', 'fase', 'pago', 'web')),
+  body text not null check (char_length(body) between 1 and 8000),
+  author uuid,
+  created_at timestamptz not null default now()
+);
+create index custom_events_idx on public.custom_events (custom_id, created_at desc);
+
+-- Ajustes del negocio que alimentan los márgenes (tarifa de taller, etc.).
+create table public.settings (
+  key text primary key,
+  value jsonb not null,
+  updated_at timestamptz not null default now()
+);
+insert into public.settings (key, value) values ('workshop_rate_cents', '1200'::jsonb);
+
+create or replace function private.workshop_rate()
+returns integer language sql stable security definer set search_path = '' as $$
+  select coalesce((select (value #>> '{}')::integer from public.settings where key = 'workshop_rate_cents'), 1200)
+$$;
+
+-- -----------------------------------------------------------------------------
+-- Lecturas del panel
+-- -----------------------------------------------------------------------------
+-- Quién soy (también sin segundo factor, para que el acceso sepa qué paso toca).
+create or replace function public.admin_whoami()
+returns jsonb language sql stable security definer set search_path = '' as $$
+  select jsonb_build_object('name', s.name, 'role', s.role, 'aal', coalesce(auth.jwt() ->> 'aal', 'aal1'))
+  from public.staff s where s.user_id = auth.uid() and s.active
+$$;
+
+-- Hechos por cliente; los segmentos (repite, VIP, dormido…) se calculan en
+-- src/modules/crm/domain.ts para que la regla viva en un solo sitio.
+create or replace function private.customer_facts(p_customer public.customers)
+returns jsonb language sql stable security definer set search_path = '' as $$
+  select jsonb_build_object(
+    'id', p_customer.id, 'email', p_customer.email, 'name', p_customer.name, 'phone', p_customer.phone,
+    'city', p_customer.city, 'kind', p_customer.kind, 'tags', to_jsonb(p_customer.tags),
+    'marketing_consent', p_customer.marketing_consent, 'consent_at', p_customer.consent_at,
+    'source', p_customer.source, 'created_at', p_customer.created_at, 'anonymized', p_customer.anonymized_at is not null,
+    'orders_count', (select count(*) from public.orders o
+                     where o.email = p_customer.email and o.status in ('paid', 'shipped', 'delivered')),
+    'spent_cents', (select coalesce(sum(o.total_cents), 0) from public.orders o
+                    where o.email = p_customer.email and o.status in ('paid', 'shipped', 'delivered'))
+                 + (select coalesce(sum(c.quote_cents), 0) from public.customs c
+                    where c.customer_id = p_customer.id and c.stage = 'cobrado'),
+    'last_order_at', (select max(o.created_at) from public.orders o
+                      where o.email = p_customer.email and o.status in ('paid', 'shipped', 'delivered')),
+    'customs_count', (select count(*) from public.customs c where c.customer_id = p_customer.id),
+    'customs_open', (select count(*) from public.customs c
+                     where c.customer_id = p_customer.id and c.stage not in ('cobrado', 'perdido')),
+    'waitlist_count', (select count(*) from public.waitlist w where w.email = p_customer.email),
+    'last_contact_at', greatest(
+      (select max(o.created_at) from public.orders o where o.email = p_customer.email),
+      (select max(c.updated_at) from public.customs c where c.customer_id = p_customer.id),
+      (select max(w.created_at) from public.waitlist w where w.email = p_customer.email),
+      (select max(n.created_at) from public.customer_notes n where n.customer_id = p_customer.id),
+      p_customer.created_at)
+  )
+$$;
+
+create or replace function public.admin_crm_customers(p_query text default null)
+returns jsonb language plpgsql stable security definer set search_path = '' as $$
+declare
+  v_q text := nullif(lower(btrim(coalesce(p_query, ''))), '');
+begin
+  perform private.require_role(array['dueno', 'tienda']);
+  return coalesce((
+    select jsonb_agg(private.customer_facts(c) order by c.updated_at desc)
+    from public.customers c
+    where v_q is null
+       or position(v_q in lower(c.email)) > 0
+       or position(v_q in lower(c.name)) > 0
+       or exists (select 1 from unnest(c.tags) t where position(v_q in lower(t)) > 0)
+  ), '[]'::jsonb);
+end;
+$$;
+
+create or replace function public.admin_crm_customer(p_id uuid)
+returns jsonb language plpgsql stable security definer set search_path = '' as $$
+declare
+  v_c public.customers;
+begin
+  perform private.require_role(array['dueno', 'tienda']);
+  select * into v_c from public.customers where id = p_id;
+  if not found then
+    return null;
+  end if;
+  return private.customer_facts(v_c) || jsonb_build_object(
+    'preferences', v_c.preferences,
+    'orders', coalesce((
+      select jsonb_agg(jsonb_build_object(
+        'id', o.id, 'number', o.number, 'status', o.status, 'total_cents', o.total_cents, 'created_at', o.created_at,
+        'lines', (select coalesce(string_agg(l.product_name || case when l.variant_label <> '' then ' · ' || l.variant_label else '' end, ', '), '')
+                  from public.order_lines l where l.order_id = o.id)
+      ) order by o.created_at desc)
+      from public.orders o where o.email = v_c.email and o.status <> 'pending'), '[]'::jsonb),
+    'customs', coalesce((
+      select jsonb_agg(jsonb_build_object('id', c.id, 'number', c.number, 'title', c.title, 'stage', c.stage,
+                                          'quote_cents', c.quote_cents, 'created_at', c.created_at, 'updated_at', c.updated_at)
+                       order by c.created_at desc)
+      from public.customs c where c.customer_id = v_c.id), '[]'::jsonb),
+    'waitlist', coalesce((
+      select jsonb_agg(jsonb_build_object('drop', d.name, 'created_at', w.created_at, 'consent', w.consent) order by w.created_at desc)
+      from public.waitlist w join public.drops d on d.id = w.drop_id where w.email = v_c.email), '[]'::jsonb),
+    'notes', coalesce((
+      select jsonb_agg(jsonb_build_object('id', n.id, 'body', n.body, 'created_at', n.created_at,
+                                          'author', (select s.name from public.staff s where s.user_id = n.author))
+                       order by n.created_at desc)
+      from public.customer_notes n where n.customer_id = v_c.id), '[]'::jsonb)
+  );
+end;
+$$;
+
+create or replace function private.custom_summary(p_custom public.customs)
+returns jsonb language sql stable security definer set search_path = '' as $$
+  select jsonb_build_object(
+    'id', p_custom.id, 'number', p_custom.number, 'title', p_custom.title, 'stage', p_custom.stage,
+    'request_type', p_custom.request_type, 'event_label', p_custom.event_label, 'event_date', p_custom.event_date,
+    'due_date', p_custom.due_date, 'quote_cents', p_custom.quote_cents, 'deposit_cents', p_custom.deposit_cents,
+    'deposit_paid_at', p_custom.deposit_paid_at, 'delivered_at', p_custom.delivered_at, 'paid_at', p_custom.paid_at,
+    'lost_reason', p_custom.lost_reason, 'confidential_until', p_custom.confidential_until,
+    'budget_hint', p_custom.budget_hint, 'stage_changed_at', p_custom.stage_changed_at,
+    'created_at', p_custom.created_at, 'updated_at', p_custom.updated_at,
+    'customer', (select jsonb_build_object('id', c.id, 'name', c.name, 'email', c.email, 'kind', c.kind, 'tags', to_jsonb(c.tags))
+                 from public.customers c where c.id = p_custom.customer_id),
+    'items_total', (select count(*) from public.custom_items i where i.custom_id = p_custom.id),
+    'items_done', (select count(*) from public.custom_items i where i.custom_id = p_custom.id and i.status = 'terminada')
+  )
+$$;
+
+create or replace function public.admin_crm_customs()
+returns jsonb language plpgsql stable security definer set search_path = '' as $$
+begin
+  perform private.require_role(array['dueno', 'tienda']);
+  return coalesce((select jsonb_agg(private.custom_summary(c) order by c.stage_changed_at desc) from public.customs c), '[]'::jsonb);
+end;
+$$;
+
+create or replace function public.admin_crm_custom(p_id uuid)
+returns jsonb language plpgsql stable security definer set search_path = '' as $$
+declare
+  v_c public.customs;
+begin
+  perform private.require_role(array['dueno', 'tienda']);
+  select * into v_c from public.customs where id = p_id;
+  if not found then
+    return null;
+  end if;
+  return private.custom_summary(v_c) || jsonb_build_object(
+    'brief', v_c.brief,
+    'workshop_rate_cents', private.workshop_rate(),
+    'quote_lines', coalesce((select jsonb_agg(jsonb_build_object('concept', q.concept, 'cents', q.cents) order by q.position)
+                             from public.custom_quote_lines q where q.custom_id = v_c.id), '[]'::jsonb),
+    'items', coalesce((select jsonb_agg(jsonb_build_object('id', i.id, 'name', i.name, 'status', i.status,
+                                          'hours_planned', i.hours_planned, 'hours_real', i.hours_real,
+                                          'material_cents', i.material_cents) order by i.position)
+                       from public.custom_items i where i.custom_id = v_c.id), '[]'::jsonb),
+    'events', coalesce((select jsonb_agg(jsonb_build_object('kind', e.kind, 'body', e.body, 'created_at', e.created_at,
+                                           'author', (select s.name from public.staff s where s.user_id = e.author))
+                                         order by e.created_at desc)
+                        from public.custom_events e where e.custom_id = v_c.id), '[]'::jsonb)
+  );
+end;
+$$;
+
+-- -----------------------------------------------------------------------------
+-- Escrituras del panel
+-- -----------------------------------------------------------------------------
+create or replace function public.admin_crm_customer_save(p_id uuid, p_data jsonb)
+returns uuid language plpgsql security definer set search_path = '' as $$
+declare
+  v_id uuid := p_id;
+  v_kind text := coalesce(p_data ->> 'kind', 'particular');
+  v_tags text[];
+begin
+  perform private.require_role(array['dueno', 'tienda']);
+  if jsonb_typeof(p_data) is distinct from 'object' or v_kind not in ('particular', 'artista', 'empresa') then
+    raise exception 'invalid_customer' using errcode = '22023';
+  end if;
+  select coalesce(array_agg(distinct left(btrim(t), 40)) filter (where btrim(t) <> ''), '{}')
+  into v_tags from jsonb_array_elements_text(coalesce(p_data -> 'tags', '[]'::jsonb)) t;
+
+  if v_id is null then
+    v_id := private.touch_customer(p_data ->> 'email', p_data ->> 'name', p_data ->> 'phone', p_data ->> 'city', 'panel', null);
+    if v_id is null then
+      raise exception 'invalid_email' using errcode = '22023';
+    end if;
+  end if;
+  update public.customers set
+    name = left(coalesce(btrim(p_data ->> 'name'), name), 120),
+    phone = case when p_data ? 'phone' then left(nullif(btrim(p_data ->> 'phone'), ''), 30) else phone end,
+    city = case when p_data ? 'city' then left(nullif(btrim(p_data ->> 'city'), ''), 120) else city end,
+    kind = v_kind,
+    tags = case when p_data ? 'tags' then v_tags else tags end,
+    preferences = case when jsonb_typeof(p_data -> 'preferences') = 'object' then p_data -> 'preferences' else preferences end,
+    updated_at = now()
+  where id = v_id and anonymized_at is null;
+  if not found then
+    raise exception 'unknown_customer' using errcode = '22023';
+  end if;
+  perform private.log('customer_save', v_id);
+  return v_id;
+end;
+$$;
+
+create or replace function public.admin_crm_customer_note(p_id uuid, p_body text)
+returns void language plpgsql security definer set search_path = '' as $$
+begin
+  perform private.require_role(array['dueno', 'tienda']);
+  if char_length(btrim(coalesce(p_body, ''))) not between 1 and 4000 then
+    raise exception 'invalid_note' using errcode = '22023';
+  end if;
+  insert into public.customer_notes (customer_id, author, body) values (p_id, auth.uid(), btrim(p_body));
+  update public.customers set updated_at = now() where id = p_id;
+  perform private.log('customer_note', p_id);
+end;
+$$;
+
+-- Derecho de supresión: se borran los datos personales y se conservan los
+-- importes de los pedidos (facturas) el tiempo legal. Solo el dueño.
+create or replace function public.admin_crm_customer_forget(p_id uuid)
+returns void language plpgsql security definer set search_path = '' as $$
+declare
+  v_c public.customers;
+  v_ghost text;
+begin
+  perform private.require_role(array['dueno']);
+  select * into v_c from public.customers where id = p_id for update;
+  if not found or v_c.anonymized_at is not null then
+    raise exception 'unknown_customer' using errcode = '22023';
+  end if;
+  v_ghost := 'borrado-' || replace(v_c.id::text, '-', '') || '@anonimo.invalid';
+  update public.orders set email = v_ghost, full_name = 'Cliente borrado', phone = null,
+    address = jsonb_build_object('postal_code', address ->> 'postal_code', 'country', address ->> 'country'),
+    updated_at = now()
+  where email = v_c.email;
+  delete from public.waitlist where email = v_c.email;
+  delete from public.customer_notes where customer_id = v_c.id;
+  update public.customers set email = v_ghost, name = 'Cliente borrado', phone = null, city = null, tags = '{}',
+    preferences = '{}'::jsonb, marketing_consent = false, consent_at = null, anonymized_at = now(), updated_at = now()
+  where id = v_c.id;
+  perform private.log('customer_forget', v_c.id);
+end;
+$$;
+
+create or replace function public.admin_crm_custom_create(p_data jsonb)
+returns uuid language plpgsql security definer set search_path = '' as $$
+declare
+  v_customer uuid;
+  v_id uuid;
+begin
+  perform private.require_role(array['dueno', 'tienda']);
+  if jsonb_typeof(p_data) is distinct from 'object' or char_length(btrim(coalesce(p_data ->> 'title', ''))) not between 1 and 160 then
+    raise exception 'invalid_custom' using errcode = '22023';
+  end if;
+  v_customer := coalesce((p_data ->> 'customer_id')::uuid,
+                         private.touch_customer(p_data ->> 'email', p_data ->> 'name', null, null, 'custom', null));
+  if v_customer is null or not exists (select 1 from public.customers where id = v_customer and anonymized_at is null) then
+    raise exception 'invalid_email' using errcode = '22023';
+  end if;
+  insert into public.customs (customer_id, title, request_type, event_label, event_date, due_date, brief)
+  values (v_customer, btrim(p_data ->> 'title'), left(p_data ->> 'request_type', 80), left(p_data ->> 'event_label', 120),
+          nullif(p_data ->> 'event_date', '')::date, nullif(p_data ->> 'due_date', '')::date, left(coalesce(p_data ->> 'brief', ''), 8000))
+  returning id into v_id;
+  insert into public.custom_events (custom_id, kind, body, author) values (v_id, 'fase', 'Encargo abierto desde el panel.', auth.uid());
+  perform private.log('custom_create', v_id);
+  return v_id;
+end;
+$$;
+
+-- Mover de fase (el tablero arrastra; aquí se validan las reglas).
+-- Mismas reglas que canMove() en src/modules/crm/domain.ts.
+create or replace function public.admin_crm_custom_move(p_id uuid, p_stage text, p_reason text default null)
+returns jsonb language plpgsql security definer set search_path = '' as $$
+declare
+  v_c public.customs;
+  v_order text[] := array['solicitud', 'briefing', 'presupuesto', 'senal', 'produccion', 'entregado', 'cobrado'];
+begin
+  perform private.require_role(array['dueno', 'tienda']);
+  select * into v_c from public.customs where id = p_id for update;
+  if not found then
+    raise exception 'unknown_custom' using errcode = '22023';
+  end if;
+  if p_stage = v_c.stage then
+    return private.custom_summary(v_c);
+  end if;
+  if v_c.stage = 'cobrado' then
+    raise exception 'custom_closed' using errcode = '22023';
+  end if;
+  if p_stage = 'perdido' then
+    if char_length(btrim(coalesce(p_reason, ''))) = 0 then
+      raise exception 'reason_required' using errcode = '22023';
+    end if;
+  elsif not (p_stage = any (v_order)) then
+    raise exception 'invalid_stage' using errcode = '22023';
+  elsif v_c.stage = 'perdido' and p_stage <> 'solicitud' then
+    raise exception 'reopen_to_solicitud' using errcode = '22023';
+  elsif array_position(v_order, p_stage) >= array_position(v_order, 'senal') and v_c.quote_cents is null then
+    raise exception 'quote_required' using errcode = '22023';
+  end if;
+
+  update public.customs set
+    stage = p_stage,
+    lost_reason = case when p_stage = 'perdido' then left(btrim(p_reason), 300) else null end,
+    deposit_paid_at = case when p_stage = 'senal' and deposit_paid_at is null then now() else deposit_paid_at end,
+    delivered_at = case when p_stage = 'entregado' and delivered_at is null then now() else delivered_at end,
+    paid_at = case when p_stage = 'cobrado' then now() else paid_at end,
+    stage_changed_at = now(), updated_at = now()
+  where id = p_id
+  returning * into v_c;
+  insert into public.custom_events (custom_id, kind, body, author)
+  values (p_id, 'fase', 'Pasa a «' || p_stage || '»' || case when p_stage = 'perdido' then ': ' || btrim(p_reason) else '' end, auth.uid());
+  perform private.log('custom_move', p_id, jsonb_build_object('stage', p_stage));
+  return private.custom_summary(v_c);
+end;
+$$;
+
+create or replace function public.admin_crm_custom_note(p_id uuid, p_body text, p_kind text default 'nota')
+returns void language plpgsql security definer set search_path = '' as $$
+begin
+  perform private.require_role(array['dueno', 'tienda']);
+  if char_length(btrim(coalesce(p_body, ''))) not between 1 and 8000 or p_kind not in ('nota', 'correo', 'pago') then
+    raise exception 'invalid_note' using errcode = '22023';
+  end if;
+  insert into public.custom_events (custom_id, kind, body, author) values (p_id, p_kind, btrim(p_body), auth.uid());
+  update public.customs set updated_at = now() where id = p_id;
+  perform private.log('custom_note', p_id);
+end;
+$$;
+
+-- Datos del encargo, presupuesto (líneas → total) y piezas, de una vez.
+create or replace function public.admin_crm_custom_save(p_id uuid, p_data jsonb)
+returns jsonb language plpgsql security definer set search_path = '' as $$
+declare
+  v_c public.customs;
+begin
+  perform private.require_role(array['dueno', 'tienda']);
+  select * into v_c from public.customs where id = p_id for update;
+  if not found then
+    raise exception 'unknown_custom' using errcode = '22023';
+  end if;
+  if jsonb_typeof(p_data) is distinct from 'object' then
+    raise exception 'invalid_custom' using errcode = '22023';
+  end if;
+
+  if p_data ? 'quote_lines' then
+    if v_c.stage in ('entregado', 'cobrado') then
+      raise exception 'quote_locked' using errcode = '22023';
+    end if;
+    if jsonb_typeof(p_data -> 'quote_lines') <> 'array' or jsonb_array_length(p_data -> 'quote_lines') > 30 then
+      raise exception 'invalid_quote' using errcode = '22023';
+    end if;
+    delete from public.custom_quote_lines where custom_id = p_id;
+    insert into public.custom_quote_lines (custom_id, concept, cents, position)
+    select p_id, btrim(l ->> 'concept'), (l ->> 'cents')::integer, n
+    from jsonb_array_elements(p_data -> 'quote_lines') with ordinality as x(l, n)
+    where btrim(coalesce(l ->> 'concept', '')) <> '';
+  end if;
+
+  if p_data ? 'items' then
+    if jsonb_typeof(p_data -> 'items') <> 'array' or jsonb_array_length(p_data -> 'items') > 30 then
+      raise exception 'invalid_items' using errcode = '22023';
+    end if;
+    delete from public.custom_items where custom_id = p_id;
+    insert into public.custom_items (custom_id, name, status, hours_planned, hours_real, material_cents, position)
+    select p_id, btrim(i ->> 'name'), coalesce(i ->> 'status', 'cola'),
+           coalesce((i ->> 'hours_planned')::numeric, 0), coalesce((i ->> 'hours_real')::numeric, 0),
+           coalesce((i ->> 'material_cents')::integer, 0), n
+    from jsonb_array_elements(p_data -> 'items') with ordinality as x(i, n)
+    where btrim(coalesce(i ->> 'name', '')) <> '';
+  end if;
+
+  update public.customs set
+    title = coalesce(nullif(btrim(p_data ->> 'title'), ''), title),
+    brief = case when p_data ? 'brief' then left(coalesce(p_data ->> 'brief', ''), 8000) else brief end,
+    event_label = case when p_data ? 'event_label' then left(nullif(btrim(p_data ->> 'event_label'), ''), 120) else event_label end,
+    event_date = case when p_data ? 'event_date' then nullif(p_data ->> 'event_date', '')::date else event_date end,
+    due_date = case when p_data ? 'due_date' then nullif(p_data ->> 'due_date', '')::date else due_date end,
+    confidential_until = case when p_data ? 'confidential_until' then nullif(p_data ->> 'confidential_until', '')::date else confidential_until end,
+    deposit_cents = case when p_data ? 'deposit_cents' then nullif(p_data ->> 'deposit_cents', '')::integer else deposit_cents end,
+    quote_cents = case when p_data ? 'quote_lines'
+                       then (select nullif(sum(q.cents), 0) from public.custom_quote_lines q where q.custom_id = p_id)
+                       else quote_cents end,
+    updated_at = now()
+  where id = p_id
+  returning * into v_c;
+  perform private.log('custom_save', p_id);
+  return private.custom_summary(v_c);
+end;
+$$;
+
+-- Formulario público /customs → solicitud en el tablero. Solo el servidor.
+create or replace function public.customs_request_submit(p_data jsonb)
+returns uuid language plpgsql security definer set search_path = '' as $$
+declare
+  v_customer uuid;
+  v_id uuid;
+  v_text text := btrim(coalesce(p_data ->> 'texto', ''));
+  v_type text := nullif(btrim(coalesce(p_data ->> 'tipo', '')), '');
+begin
+  if jsonb_typeof(p_data) is distinct from 'object' or char_length(v_text) not between 10 and 4000 then
+    raise exception 'invalid_request' using errcode = '22023';
+  end if;
+  v_customer := private.touch_customer(p_data ->> 'email', p_data ->> 'nombre', null, null, 'formulario customs', null);
+  if v_customer is null then
+    raise exception 'invalid_email' using errcode = '22023';
+  end if;
+  insert into public.customs (customer_id, title, request_type, brief, budget_hint)
+  values (v_customer, left(coalesce(v_type, 'Solicitud') || ' · ' || regexp_replace(v_text, '\s+', ' ', 'g'), 160),
+          left(v_type, 80), v_text, left(nullif(btrim(coalesce(p_data ->> 'presupuesto', '')), ''), 60))
+  returning id into v_id;
+  insert into public.custom_events (custom_id, kind, body) values (v_id, 'web', v_text);
+  return v_id;
+end;
+$$;
+
+-- -----------------------------------------------------------------------------
+-- Permisos y RLS: nada se lee ni se escribe directamente; solo por funciones.
+-- -----------------------------------------------------------------------------
+alter table public.staff enable row level security;
+alter table public.customers enable row level security;
+alter table public.customer_notes enable row level security;
+alter table public.customs enable row level security;
+alter table public.custom_quote_lines enable row level security;
+alter table public.custom_items enable row level security;
+alter table public.custom_events enable row level security;
+alter table public.settings enable row level security;
+
+revoke all on public.staff, public.customers, public.customer_notes, public.customs, public.custom_quote_lines,
+  public.custom_items, public.custom_events, public.settings from anon, authenticated;
+revoke all on private.audit from public, anon, authenticated;
+
+revoke all on function public.admin_whoami(), public.admin_crm_customers(text), public.admin_crm_customer(uuid),
+  public.admin_crm_customs(), public.admin_crm_custom(uuid), public.admin_crm_customer_save(uuid, jsonb),
+  public.admin_crm_customer_note(uuid, text), public.admin_crm_customer_forget(uuid), public.admin_crm_custom_create(jsonb),
+  public.admin_crm_custom_move(uuid, text, text), public.admin_crm_custom_note(uuid, text, text),
+  public.admin_crm_custom_save(uuid, jsonb), public.customs_request_submit(jsonb)
+  from public, anon;
+-- Las admin_* las llama el usuario con su sesión: cada una comprueba rol y aal2.
+grant execute on function public.admin_whoami(), public.admin_crm_customers(text), public.admin_crm_customer(uuid),
+  public.admin_crm_customs(), public.admin_crm_custom(uuid), public.admin_crm_customer_save(uuid, jsonb),
+  public.admin_crm_customer_note(uuid, text), public.admin_crm_customer_forget(uuid), public.admin_crm_custom_create(jsonb),
+  public.admin_crm_custom_move(uuid, text, text), public.admin_crm_custom_note(uuid, text, text),
+  public.admin_crm_custom_save(uuid, jsonb)
+  to authenticated;
+revoke all on function public.customs_request_submit(jsonb) from authenticated;
+grant execute on function public.customs_request_submit(jsonb) to service_role;
+
+revoke all on function private.staff_role(), private.require_role(text[]), private.log(text, uuid, jsonb),
+  private.touch_customer(text, text, text, text, text, boolean), private.customer_facts(public.customers),
+  private.custom_summary(public.customs), private.workshop_rate()
+  from public, anon, authenticated;

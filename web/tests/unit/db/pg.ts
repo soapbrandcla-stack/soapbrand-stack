@@ -3,17 +3,30 @@
  * Supabase, la migración y la semilla. Una base nueva por prueba.
  */
 import { PGlite } from '@electric-sql/pglite';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { SEED } from '@/data/seed';
 import { seedSql } from '@/data/seed-sql';
 
-const MIGRATION = readFileSync(new URL('../../../supabase/migrations/20261115120000_tienda.sql', import.meta.url), 'utf8');
+const DIR = new URL('../../../supabase/migrations/', import.meta.url);
+const MIGRATIONS = readdirSync(DIR).filter((f) => f.endsWith('.sql')).sort().map((f) => readFileSync(new URL(f, DIR), 'utf8'));
+
+// Lo mínimo de Supabase Auth: auth.users, auth.uid() y auth.jwt() leen los claims de la sesión.
+const AUTH_STUB = `
+  create schema auth;
+  create table auth.users (id uuid primary key, email text);
+  create function auth.jwt() returns jsonb language sql stable as
+    $$ select coalesce(nullif(current_setting('request.jwt.claims', true), ''), '{}')::jsonb $$;
+  create function auth.uid() returns uuid language sql stable as
+    $$ select nullif(auth.jwt() ->> 'sub', '')::uuid $$;
+  grant usage on schema auth to anon, authenticated, service_role;
+`;
 
 export async function freshDb(): Promise<PGlite> {
   const db = new PGlite();
   await db.exec(`create role anon nologin; create role authenticated nologin; create role service_role nologin bypassrls;`);
-  await db.exec(MIGRATION);
+  await db.exec(AUTH_STUB);
+  for (const m of MIGRATIONS) await db.exec(m);
   await db.exec(seedSql(SEED));
   // Fechas relativas a hoy: el drop 01 abierto, el 02 anunciado y el 03 con llave.
   await db.exec(`
@@ -31,6 +44,24 @@ export async function as<T = Record<string, unknown>>(db: PGlite, role: string, 
   } finally {
     await db.exec('reset role');
   }
+}
+
+/** Como un usuario del panel con su sesión (aal2 por defecto). */
+export async function asUser<T = Record<string, unknown>>(db: PGlite, user: string | null, sql: string, params: unknown[] = [], aal = 'aal2'): Promise<T[]> {
+  await db.query(`select set_config('request.jwt.claims', $1, false)`, [user ? JSON.stringify({ sub: user, aal, role: 'authenticated' }) : '']);
+  try {
+    return await as<T>(db, 'authenticated', sql, params);
+  } finally {
+    await db.query(`select set_config('request.jwt.claims', '', false)`);
+  }
+}
+
+/** Da de alta a alguien del equipo y devuelve su id. */
+export async function addStaff(db: PGlite, role: 'dueno' | 'tienda' | 'taller', name: string = role): Promise<string> {
+  const id = randomUUID();
+  await db.query('insert into auth.users (id, email) values ($1, $2)', [id, `${name}@soapbrxnd.test`]);
+  await db.query('insert into public.staff (user_id, name, role) values ($1, $2, $3)', [id, name, role]);
+  return id;
 }
 
 export const CONTACT = {

@@ -1,0 +1,49 @@
+import AxeBuilder from '@axe-core/playwright';
+import { expect, test } from '@playwright/test';
+
+// Panel interno en modo demo (sin Supabase): datos de ejemplo del diseño, nada se guarda.
+const PAGES = ['/panel', '/panel/clientes', '/panel/clientes/c-lucia', '/panel/customs', '/panel/customs?vista=lista', '/panel/customs/cu-gira', '/panel/customs/nuevo', '/panel/clientes/nuevo'];
+
+for (const path of PAGES) {
+  test(`panel ${path}: carga sin la cabecera de la tienda y sin fallos graves de accesibilidad`, async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.goto(path);
+    await expect(page.getByRole('navigation', { name: 'Panel' })).toBeVisible();
+    await expect(page.locator('.x-top')).toHaveCount(0);
+    await expect(page.getByText('MODO DEMO')).toBeVisible();
+    const { violations } = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']).analyze();
+    const serious = violations.filter((v) => v.impact === 'serious' || v.impact === 'critical')
+      .map((v) => `${v.id}: ${v.nodes.slice(0, 3).map((n) => n.target.join(' ')).join(' | ')}`);
+    expect(serious, serious.join('\n')).toEqual([]);
+  });
+}
+
+test('clientes: los segmentos filtran y la ficha une pedidos, customs y notas', async ({ page }) => {
+  await page.goto('/panel/clientes');
+  await page.getByRole('link', { name: /^Customs ·/ }).click();
+  await expect(page.getByRole('row')).not.toHaveCount(1);
+  await expect(page.getByRole('link', { name: /Lucía M\./ })).toHaveCount(0);
+  await page.goto('/panel/clientes?s=all&q=lucia');
+  await page.getByRole('link', { name: /Lucía M\./ }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Lucía M.' })).toBeVisible();
+  await expect(page.getByText(/#1045/)).toBeVisible();
+  await expect(page.getByText(/primera hora del drop/)).toBeVisible();
+});
+
+test('customs: del tablero al encargo; guardar en demo avisa y no guarda', async ({ page }) => {
+  await page.goto('/panel/customs');
+  for (const col of ['Solicitud', 'Presupuesto enviado', 'Aceptado · señal', 'En producción', 'Entregado']) {
+    await expect(page.getByRole('heading', { level: 2, name: col, exact: true })).toBeVisible();
+  }
+  await page.getByRole('link', { name: /Gira \[Artista\]/ }).click();
+  await expect(page.getByRole('heading', { level: 1, name: /Gira \[Artista\]/ })).toBeVisible();
+  await expect(page.getByText('23 h / 27 h')).toBeVisible();
+  await page.getByRole('button', { name: /Pasar a «Entregado»/ }).click();
+  await expect(page.getByText('Modo demo: no se guarda nada.')).toBeVisible();
+});
+
+test('la tienda sigue con su cabecera y robots no indexa el panel', async ({ page, request }) => {
+  await page.goto('/customs');
+  await expect(page.locator('.x-top')).toBeVisible();
+  expect(await (await request.get('/robots.txt')).text()).toContain('Disallow: /panel');
+});

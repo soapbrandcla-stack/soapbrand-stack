@@ -25,6 +25,7 @@ pnpm build && pnpm e2e   # extremo a extremo, escritorio y móvil
 | Correos de pedido (Resend) | `src/modules/mail/` |
 | Diseño de la tienda (pared de azulejo, barra, etiqueta cosida, ticket) | `src/app/globals.css`, clases `tk-` |
 | Expediente (portada y secciones) | `src/app/page.tsx`, `src/components/expediente/`, textos en `src/data/expediente.ts` y `src/data/colecciones.ts`, Market y Archivo en `src/modules/catalog/market.ts`, customs en `src/modules/customs/` (correo por Resend a `ORDER_NOTIFY_EMAIL`) |
+| **Panel interno y CRM** (`/panel`): acceso con código y segundo factor, clientes (un email = una ficha) y tablero de customs | `src/app/panel/`, `src/modules/crm/` (reglas puras en `domain.ts`), `src/modules/panel/` (acceso y roles), `supabase/migrations/20261216090000_panel_crm.sql`. Diseño: [`docs/superpowers/specs/2026-12-16-panel-crm-design.md`](../docs/superpowers/specs/2026-12-16-panel-crm-design.md). Sin Supabase entra en modo demo con datos de ejemplo |
 | Lavandería (`/lavanderia`) | `src/room/` (módulos TypeScript: `core` dibujo isométrico, `scene` sala y muebles, `chars` personajes, `art` prendas y patrones, `logic` reglas puras con pruebas, `main` motor y paneles), montada por `src/components/Room.tsx`; datos en `GET /api/room`, bolsa en `POST /api/bolsa`. Guía: [`docs/LAVANDERIA.md`](../docs/LAVANDERIA.md) |
 
 **Reglas que no se rompen**
@@ -53,9 +54,9 @@ Reutilizado de L'Atelier (`adhara-web`): dinero en céntimos, bolsa en cookie, z
 ## Riesgos conocidos
 
 - **Acaparar stock sin pagar:** está limitado a 3 pagos a medias por email, pero un bot con muchos emails aún puede reservar piezas 45 min. Antes de un drop con mucha demanda: captcha en el checkout (fase D).
-- **Sin panel todavía:** los pedidos se gestionan desde Stripe y Supabase. Los que necesitan revisión llegan por correo a `ORDER_NOTIFY_EMAIL` y quedan en los logs de Vercel («stripe: pedido a revisar»).
+- **Panel a medias:** el CRM (clientes y customs) ya está en `/panel`; los pedidos aún se gestionan desde Stripe y Supabase. Los que necesitan revisión llegan por correo a `ORDER_NOTIFY_EMAIL` y quedan en los logs de Vercel («stripe: pedido a revisar»).
 - **Sin fotos reales** el catálogo usa mockups de pixel: sirven para la demo, no para vender ropa.
 
 ## Pendiente (siguientes fases)
 
-Panel de administración para Dani · email de envío con seguimiento · llaves de drop validadas en servidor · lista de espera · fotos reales y guía de tallas · textos legales revisados · Daniel con IA.
+Panel: pedidos, market, drops, taller, finanzas, contenido y ajustes · email de envío con seguimiento · llaves de drop validadas en servidor · lista de espera · fotos reales y guía de tallas · textos legales revisados · Daniel con IA.
