@@ -2,11 +2,15 @@ name: web
 
 on:
   pull_request:
-    branches: [dev, main]
+    branches: [dev, main, 'claude/**']
     paths: ['web/**', '.github/workflows/web.yml']
   push:
-    branches: [dev, main]
+    branches: [dev, main, 'claude/expediente-fase-1']
     paths: ['web/**', '.github/workflows/web.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
 
 concurrency:
   group: web-${{ github.ref }}
@@ -31,16 +35,23 @@ jobs:
           cache: pnpm
           cache-dependency-path: web/pnpm-lock.yaml
       - run: pnpm install --frozen-lockfile
+      - name: Lint
+        run: pnpm lint
       - name: Unitarias y base de datos (PGlite)
         run: pnpm test
       - name: Build (modo demo)
         run: pnpm build
       - name: Tipos (tras el build, que genera next-env.d.ts)
         run: pnpm typecheck
+      - name: Caché del navegador de Playwright
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('web/pnpm-lock.yaml') }}
       - name: Navegador para e2e
         run: pnpm exec playwright install --with-deps chromium
       - name: Extremo a extremo (escritorio y móvil)
-        run: pnpm e2e
+        run: pnpm e2e --trace off
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
