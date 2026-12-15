@@ -35,11 +35,22 @@
 9. **A7 · Dependabot** semanal agrupado.
 10. Si queda tiempo: fuentes con `next/font`, datos estructurados (Product/Organization).
 
-### Hecho
-_(se rellena al cerrar cada tarea)_
+### Hecho (cierre 23:55 UTC)
+Fusionados en `claude/expediente-fase-1`: #2 seguridad Next · #3 lint · #4 Market de portada · #5 CI · #6 e2e+axe+foco · #7 webhook→Market · #8 Dependabot · #9 fuentes+CLS · #10 imágenes · #11 Lighthouse CI · #12 SEO · #14 checkout métodos de pago.
+Estado final de la base: lint 0 errores (4 avisos `<img>`), 164 unitarias, 82 e2e (2 saltadas), build y typecheck verdes, `pnpm audit` sin avisos, CI (check + lighthouse) verde.
+Informe completo: `docs/turnos/2026-12-15-informe.md`.
+
+### Siguiente
+1. e2e checkout hasta Stripe (necesita secretos de test).
+2. Fotos de producto con `next/image` + `remotePatterns`.
+3. Barra del expediente más corta en móvil (pendiente de aprobación de diseño).
+4. Imagen Open Graph.
+5. Menos JS en la portada (TBT) para margen en Lighthouse.
 
 ### Bloqueos
-_(ninguno por ahora)_
+- e2e con pago real de test: faltan secretos de test (ver informe).
+- Dependabot solo se activa desde `main`.
+- PayPal y Bizum: activar en el panel de Stripe; Bizum pide NIF visible (`[NIF PENDIENTE]`).
 
 ### Supuestos
 - Las tareas del plan sin marcar (`- [ ]`) se dan por hechas porque el código y sus tests existen y pasan (commit `6c0e547`).
