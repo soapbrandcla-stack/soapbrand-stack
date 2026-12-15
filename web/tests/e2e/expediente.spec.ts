@@ -1,0 +1,37 @@
+import { expect, test } from '@playwright/test';
+
+test('la portada es el expediente: neón, parte de horas, market y customs', async ({ page }) => {
+  await page.goto('/');
+  await expect(page.getByRole('img', { name: /Are you sure you're going to wear this shit/ })).toBeVisible();
+  await expect(page.getByRole('table')).toContainText('Ninguna pagada');
+  await expect(page.getByRole('heading', { name: /05 Market/ })).toBeVisible();
+  await expect(page.getByRole('link', { name: /^La quiero:/ }).first()).toBeVisible();
+  await expect(page.locator('#lavanderia')).toHaveCount(0);
+});
+
+test('las pestañas llevan a cada sección', async ({ page }) => {
+  for (const [tab, heading] of [['01 Colecciones', 'Colecciones'], ['02 Biografía', /Empleado del mes/], ['03 Diseño gráfico', 'Diseño gráfico'], ['04 Archivo', 'Archivo'], ['05 Market', 'Market'], ['06 Customs', /solo tuyo/]] as const) {
+    await page.goto('/');
+    await page.getByRole('navigation', { name: 'Secciones' }).getByRole('link', { name: tab }).click();
+    await expect(page.getByRole('heading', { level: 1, name: heading })).toBeVisible();
+  }
+});
+
+test('una colección enseña sus piezas con su insulto', async ({ page }) => {
+  await page.goto('/colecciones/organic-fusion');
+  await expect(page.getByRole('heading', { level: 1, name: 'Organic Fusion' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Cazadora de capas' })).toBeVisible();
+});
+
+test('customs: sin correo configurado no rompe y da el email', async ({ page }) => {
+  await page.goto('/customs');
+  await page.getByLabel('Email').fill('ana@ejemplo.com');
+  await page.getByLabel('¿Qué quieres que te haga?').fill('Una chaqueta con estrellas para una boda');
+  await page.getByRole('button', { name: /Enviar/ }).click();
+  await expect(page.getByRole('alert')).toContainText('@');
+});
+
+test('customs: un email mal escrito se avisa', async ({ page }) => {
+  await page.goto('/customs?error=email');
+  await expect(page.getByRole('alert')).toContainText('email');
+});

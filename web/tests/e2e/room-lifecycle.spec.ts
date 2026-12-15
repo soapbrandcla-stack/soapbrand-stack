@@ -9,10 +9,10 @@ const enter = async (page: Page) => {
   await expect(page.locator('#room')).toBeVisible();
 };
 
-test('al salir de la portada sin recargar, la sala se desmonta y la página vuelve a hacer scroll', async ({ page }) => {
+test('al salir de la lavandería sin recargar, la sala se desmonta y la página vuelve a hacer scroll', async ({ page }) => {
   await page.goto('/artes');
-  await clientPush(page, '/');
-  await expect(page).toHaveURL(/\/$/);
+  await clientPush(page, '/lavanderia');
+  await expect(page).toHaveURL(/\/lavanderia$/);
   await enter(page);
   expect(await page.evaluate(() => document.body.style.overflow)).toBe('hidden');
 
@@ -29,14 +29,14 @@ test('al salir de la portada sin recargar, la sala se desmonta y la página vuel
   })).toBe(false);
 
   // y al volver se monta otra vez, limpia
-  await clientPush(page, '/');
+  await clientPush(page, '/lavanderia');
   await enter(page);
   expect(await page.locator('#lavanderia #stage').count()).toBe(1);
 });
 
 test('el foco del teclado no sale de la sala hacia la tienda que hay debajo', async ({ page, isMobile }) => {
   test.skip(isMobile, 'sin teclado en móvil');
-  await page.goto('/');
+  await page.goto('/lavanderia');
   await enter(page);
   for (let i = 0; i < 60; i++) {
     await page.keyboard.press('Tab');
@@ -50,7 +50,7 @@ test('el foco del teclado no sale de la sala hacia la tienda que hay debajo', as
 
 test('si la sala no carga, se quita y queda la tienda normal', async ({ page }) => {
   await page.route('**/api/room', (r) => r.fulfill({ status: 500, body: '' }));
-  await page.goto('/');
+  await page.goto('/lavanderia');
   const button = page.getByRole('button', { name: 'VER LA TIENDA SIN SALA' });
   await expect(button).toBeEnabled();
   await button.click();
