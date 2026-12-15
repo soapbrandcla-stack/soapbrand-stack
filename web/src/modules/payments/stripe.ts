@@ -23,6 +23,8 @@ const MIN_SESSION_SECONDS = 31 * 60;
 export const SESSION_BEFORE_HOLD_SECONDS = 10 * 60;
 /** Minutos de reserva al crear el pedido (35 de sesión + 10 de margen). */
 export const HOLD_MINUTES = 45;
+/** Tarjeta (y Apple/Google Pay), Link, PayPal y Bizum: todos confirman en el acto. */
+export const PAYMENT_METHODS = ['card', 'link', 'paypal', 'bizum'] as unknown as NonNullable<Stripe.Checkout.SessionCreateParams['allowed_payment_method_types']>;
 
 export function checkoutSessionParams(order: OrderSummary, baseUrl: string, now: Date = new Date()): Stripe.Checkout.SessionCreateParams {
   const line_items: Stripe.Checkout.SessionCreateParams.LineItem[] = order.lines.map((l) => ({
@@ -43,7 +45,8 @@ export function checkoutSessionParams(order: OrderSummary, baseUrl: string, now:
     mode: 'payment',
     locale: 'es',
     // Sin pagos diferidos (SEPA…): llegarían cuando la reserva ya ha caducado.
-    allowed_payment_method_types: ['card', 'link'],
+    // PayPal y Bizum confirman al momento. Bizum necesita alta en el panel de Stripe y el NIF visible en la web.
+    allowed_payment_method_types: PAYMENT_METHODS,
     line_items,
     customer_email: order.email,
     client_reference_id: order.order_id,
