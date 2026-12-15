@@ -36,12 +36,16 @@ test('customs: un email mal escrito se avisa', async ({ page }) => {
   await expect(page.locator('p[role="alert"]')).toContainText('email');
 });
 
-test('el Market de la portada solo enseña piezas disponibles: lo vendido está en el Archivo', async ({ page }) => {
+// Usa la semilla demo (src/data/seed.ts): hay piezas con stock y una agotada (panuelo-ajedrez-lavanderia, stock 0).
+test('el Market de la portada solo enseña piezas disponibles', async ({ page }) => {
   await page.goto('/');
   const market = page.getByRole('region', { name: /05 Market/ });
   await expect(market.getByRole('link', { name: /^La quiero:/ }).first()).toBeVisible();
   await expect(market.getByRole('link', { name: 'Ver en archivo' })).toHaveCount(0);
   await expect(market.getByText('UNIDADES 0')).toHaveCount(0);
+});
+
+test('lo vendido de la semilla aparece en el Archivo', async ({ page }) => {
   await page.goto('/archivo');
   await expect(page.getByText('UNIDADES 0').first()).toBeVisible();
 });
