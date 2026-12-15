@@ -73,6 +73,12 @@ jobs:
     # Presupuestos de Lighthouse en móvil (≥ 90 en rendimiento, accesibilidad, buenas prácticas y SEO), en modo demo.
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    # Modo demo explícito: aunque algún día se añadan variables al repositorio, esto nunca toca Supabase ni Stripe.
+    env:
+      NEXT_PUBLIC_SUPABASE_URL: ''
+      NEXT_PUBLIC_SUPABASE_ANON_KEY: ''
+      SUPABASE_SERVICE_ROLE_KEY: ''
+      STRIPE_SECRET_KEY: ''
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
