@@ -42,18 +42,18 @@ test('el Market de la portada solo enseña piezas disponibles', async ({ page })
   const market = page.getByRole('region', { name: /05 Market/ });
   await expect(market.getByRole('link', { name: /^La quiero:/ }).first()).toBeVisible();
   await expect(market.getByRole('link', { name: 'Ver en archivo' })).toHaveCount(0);
-  await expect(market.getByText('UNIDADES 0')).toHaveCount(0);
+  await expect(market.getByText('UNIDADES 0', { exact: true })).toHaveCount(0);
 });
 
 test('lo vendido de la semilla aparece en el Archivo', async ({ page }) => {
   await page.goto('/archivo');
-  await expect(page.getByText('UNIDADES 0').first()).toBeVisible();
+  await expect(page.getByText('UNIDADES 0', { exact: true }).first()).toBeVisible();
 });
 
 test('/market no lista piezas agotadas y cada pieza lleva a su ficha', async ({ page }) => {
   await page.goto('/market');
   await expect(page.getByRole('heading', { level: 1, name: 'Market' })).toBeVisible();
-  await expect(page.getByText('UNIDADES 0')).toHaveCount(0);
+  await expect(page.getByText('UNIDADES 0', { exact: true })).toHaveCount(0);
   await expect(page.getByRole('link', { name: 'Ver en archivo' })).toHaveCount(0);
   await page.getByRole('link', { name: /^La quiero:/ }).first().click();
   await expect(page).toHaveURL(/\/p\//);

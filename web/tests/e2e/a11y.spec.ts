@@ -2,6 +2,7 @@ import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from '@playwright/test';
 
 // Accesibilidad automática (WCAG 2.0/2.1/2.2 A y AA) en las páginas de la fase 1, en modo demo.
+// Rompe con violaciones «serious» o «critical»; las «moderate»/«minor» no paran la CI por ahora.
 const PAGES = ['/', '/market', '/archivo', '/colecciones', '/colecciones/organic-fusion', '/biografia', '/grafico', '/customs', '/bolsa', '/checkout', '/p/gorro-espuma'];
 
 for (const path of PAGES) {
@@ -22,6 +23,7 @@ for (const path of PAGES) {
 test('con prefers-reduced-motion no se mueve nada: neón, franja, tarjetas, sello y lavadora', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.goto('/');
+  for (const sel of ['.x-neon', '.x-run > div', '.x-card', '.x-door i']) await expect(page.locator(sel).first()).toBeAttached();
   const moving = await page.evaluate(() =>
     ['.x-neon', '.x-run > div', '.x-card', '.x-door i', '.x-stamp']
       .flatMap((sel) => [...document.querySelectorAll(sel)].map((el) => [sel, getComputedStyle(el).animationName] as const))
@@ -29,15 +31,18 @@ test('con prefers-reduced-motion no se mueve nada: neón, franja, tarjetas, sell
   expect(moving).toEqual([]);
 });
 
-test('el foco del teclado se ve en los enlaces de la portada', async ({ page }) => {
+test('el foco del teclado se ve (contorno propio de 3 px) en los primeros elementos de la portada', async ({ page }) => {
   await page.goto('/');
-  await page.keyboard.press('Tab');
-  const outline = await page.evaluate(() => {
-    const el = document.activeElement as HTMLElement | null;
-    if (!el || el === document.body) return null;
-    const s = getComputedStyle(el);
-    return { width: parseFloat(s.outlineWidth), style: s.outlineStyle, shadow: s.boxShadow };
-  });
-  expect(outline).not.toBeNull();
-  expect(outline!.style !== 'none' && outline!.width > 0 || outline!.shadow !== 'none').toBe(true);
+  for (let i = 0; i < 6; i++) {
+    await page.keyboard.press('Tab');
+    const focus = await page.evaluate(() => {
+      const el = document.activeElement as HTMLElement | null;
+      if (!el || el === document.body) return null;
+      const s = getComputedStyle(el);
+      return { tag: el.tagName, width: parseFloat(s.outlineWidth), style: s.outlineStyle };
+    });
+    expect(focus, `Tab ${i + 1}`).not.toBeNull();
+    expect(focus, `Tab ${i + 1}: ${JSON.stringify(focus)}`).toMatchObject({ style: 'solid' });
+    expect(focus!.width).toBeGreaterThanOrEqual(2);
+  }
 });
