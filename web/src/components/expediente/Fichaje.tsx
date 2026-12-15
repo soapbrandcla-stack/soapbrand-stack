@@ -14,7 +14,8 @@ export function Fichaje() {
   return (
     <span>
       <span className="x-red" aria-hidden="true">● </span>
-      FICHADO 09:00{now ? ` · LLEVO ${horasFichadas(now)} ODIANDO ESTO` : ''}
+      {/* Antes de saber la hora del visitante, el mismo texto con «--»: la barra no cambia de alto al hidratar (CLS). */}
+      FICHADO 09:00 · LLEVO {now ? horasFichadas(now) : '--H --MIN'} ODIANDO ESTO
     </span>
   );
 }
