@@ -317,7 +317,7 @@ body { overflow-x: clip; }
 
 /* colección */
 .x-looks { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 14px; }
-.x-looks img { width: 100%; aspect-ratio: 4 / 5; object-fit: cover; }
+.x-looks img { width: 100%; height: auto; aspect-ratio: 4 / 5; object-fit: cover; }
 .x-cols { columns: 3 260px; column-gap: 20px; }
 .x-cols > * { break-inside: avoid; margin-bottom: 20px; }
 

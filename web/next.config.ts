@@ -10,6 +10,8 @@ const securityHeaders = [
 
 const nextConfig: NextConfig = {
   poweredByHeader: false,
+  // next/image sirve AVIF si el navegador lo acepta y si no WebP.
+  images: { formats: ['image/avif', 'image/webp'] },
   async headers() {
     return [
       { source: '/:path*', headers: securityHeaders },

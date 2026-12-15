@@ -1,3 +1,4 @@
+import { Foto } from './Foto';
 import Link from 'next/link';
 import { COLECCIONES } from '@/data/colecciones';
 import { FRANJA } from '@/data/expediente';
@@ -14,7 +15,7 @@ export function Carpetas() {
       {COLECCIONES.map((c) => (
         <Link key={c.slug} href={`/colecciones/${c.slug}`} className="x-folder">
           <span className="x-card-top x-mono"><span>CARPETA {c.carpeta}</span><span>{c.piezas.length} {c.piezas.length === 1 ? 'PIEZA' : 'PIEZAS'}</span></span>
-          <span className="x-folder-pic"><img src={c.looks[0].src} alt={c.looks[0].alt} loading="lazy" /></span>
+          <span className="x-folder-pic"><Foto foto={c.looks[0]} sizes="(min-width: 760px) 50vw, 100vw" /></span>
           <strong>{c.nombre}</strong>
         </Link>
       ))}
