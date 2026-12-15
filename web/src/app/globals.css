@@ -43,7 +43,7 @@ img, svg { display: block; max-width: 100%; }
 :where(.tk-main) h1 { font-family: var(--sans); font-weight: 500; letter-spacing: -.02em; font-size: clamp(26px, 4.4vw, 44px); line-height: 1.08; letter-spacing: 0; margin: 0 0 14px; text-wrap: balance; }
 :where(.tk-main) h2 { font-family: var(--sans); font-weight: 700; font-size: 22px; line-height: 1.2; margin: 44px 0 16px; }
 :where(.tk-main) p { margin: 0 0 12px; max-width: 68ch; }
-:where(.tk-main, .tk-top, .tk-foot) :focus-visible { outline: 3px solid var(--lilac); outline-offset: 3px; }
+:where(.tk-main, .tk-top, .x-top, .tk-foot) :focus-visible { outline: 3px solid var(--lilac); outline-offset: 3px; }
 .tk-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 
 /* ---------- marco ---------- */
