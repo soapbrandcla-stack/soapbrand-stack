@@ -25,6 +25,8 @@ export default async function Custom({ params, searchParams }: { params: Promise
   const next = nextStage(c.stage);
   const prof = profitability(c);
   const closed = c.stage === 'cobrado';
+  const gone = c.customer.anonymized;
+  const readOnly = closed || gone;
   const quoteLocked = c.stage === 'entregado' || closed;
   const { depositCents: deposit, pendingCents: pending } = depositPlan(c);
   const quoteRows = [...c.quote_lines, ...Array.from({ length: 3 }, () => ({ concept: '', cents: null as number | null }))];
@@ -60,23 +62,23 @@ export default async function Custom({ params, searchParams }: { params: Promise
         {STAGES.map((s, i) => {
           const at = STAGES.indexOf(c.stage as (typeof STAGES)[number]);
           const cls = c.stage === s ? 'is-now' : at > i ? 'is-done' : '';
-          return <li key={s} className={`pn-m ${cls}`} aria-current={c.stage === s ? 'step' : undefined}>{at > i ? '✓ ' : c.stage === s ? '● ' : ''}{STAGE_LABEL[s]}</li>;
+          return <li key={s} className={`pn-m ${cls}`} aria-current={c.stage === s ? 'step' : undefined}><span aria-hidden="true">{at > i ? '✓ ' : c.stage === s ? '● ' : ''}</span>{STAGE_LABEL[s]}</li>;
         })}
       </ol>
       <div className="pn-split">
         <div>
           <section className="pn-card" aria-labelledby="brief">
             <h2 id="brief">Briefing</h2>
-            <div className="pn-kpis" style={{ marginBottom: 12 }}>
-              <div className="pn-kpi"><span className="pn-m">Evento</span><span>{c.event_label ?? '—'}</span></div>
-              <div className="pn-kpi"><span className="pn-m">Fecha</span><span>{shortDate(c.event_date)}</span></div>
-              <div className="pn-kpi"><span className="pn-m">Entrega</span><span>{shortDate(c.due_date)}</span></div>
-              <div className="pn-kpi"><span className="pn-m">Lo que dijo que gastaría</span><span>{c.budget_hint ?? '—'}</span></div>
-            </div>
-            <p style={{ whiteSpace: 'pre-wrap', margin: 0 }}>{c.brief || <span className="pn-dim">Sin briefing todavía.</span>}</p>
-            <details style={{ marginTop: 14 }}>
-              <summary className="pn-m" style={{ cursor: 'pointer' }}>Editar datos del encargo</summary>
-              <form action={saveCustom} className="pn-form" style={{ marginTop: 14 }}>
+            <dl className="pn-kpis pn-gap-bottom">
+              <div className="pn-kpi"><dt className="pn-m">Evento</dt><dd>{c.event_label ?? '—'}</dd></div>
+              <div className="pn-kpi"><dt className="pn-m">Fecha</dt><dd>{shortDate(c.event_date)}</dd></div>
+              <div className="pn-kpi"><dt className="pn-m">Entrega</dt><dd>{shortDate(c.due_date)}</dd></div>
+              <div className="pn-kpi"><dt className="pn-m">Lo que dijo que gastaría</dt><dd>{c.budget_hint ?? '—'}</dd></div>
+            </dl>
+            <p className="pn-pre pn-flat">{c.brief || <span className="pn-dim">Sin briefing todavía.</span>}</p>
+            {!readOnly && <details className="pn-gap-top">
+              <summary className="pn-m">Editar datos del encargo</summary>
+              <form action={saveCustom} className="pn-form pn-gap-top">
                 <input type="hidden" name="id" value={c.id} /><input type="hidden" name="parte" value="datos" />
                 <label className="pn-field is-wide"><span className="pn-m">Título</span><input className="pn-in" name="titulo" defaultValue={c.title} maxLength={160} required /></label>
                 <label className="pn-field"><span className="pn-m">Evento</span><input className="pn-in" name="evento" defaultValue={c.event_label ?? ''} maxLength={120} /></label>
@@ -87,13 +89,15 @@ export default async function Custom({ params, searchParams }: { params: Promise
                 <label className="pn-field is-wide"><span className="pn-m">Briefing</span><textarea className="pn-in" name="briefing" rows={5} defaultValue={c.brief} maxLength={8000} /></label>
                 <div className="is-wide"><button className="pn-btn is-main" type="submit">Guardar datos</button></div>
               </form>
-            </details>
+            </details>}
           </section>
 
           <section className="pn-card" aria-labelledby="piezas">
             <h2 id="piezas">Piezas del encargo</h2>
             <form action={saveCustom}>
               <input type="hidden" name="id" value={c.id} /><input type="hidden" name="parte" value="piezas" />
+              <fieldset className="pn-fieldset" disabled={readOnly}>
+              <legend className="tk-sr">Piezas</legend>
               <div className="pn-scroll">
                 <table className="pn-t">
                   <thead><tr><th scope="col">Pieza</th><th scope="col">Taller</th><th scope="col">Horas previstas</th><th scope="col">Horas reales</th><th scope="col">Material (€)</th></tr></thead>
@@ -117,35 +121,42 @@ export default async function Custom({ params, searchParams }: { params: Promise
                   </tbody>
                 </table>
               </div>
-              <p className="pn-dim" style={{ fontSize: 13 }}>Para quitar una pieza, borra su nombre. Las filas vacías no se guardan.</p>
-              <button className="pn-btn" type="submit">Guardar piezas</button>
+              {readOnly
+                ? <p className="pn-dim pn-small">{gone ? 'Cliente borrado: el encargo ya no se edita.' : 'Encargo cobrado: cerrado.'}</p>
+                : <p className="pn-dim pn-small">Para quitar una pieza, borra su nombre. Las filas vacías no se guardan.</p>}
+              {!readOnly && <button className="pn-btn" type="submit">Guardar piezas</button>}
+              </fieldset>
             </form>
           </section>
 
           <section className="pn-card" aria-labelledby="conv">
             <h2 id="conv">Conversación</h2>
-            <form action={addCustomNote} className="pn-inline">
-              <input type="hidden" name="id" value={c.id} />
-              <label className="pn-field" style={{ flex: '999 1 300px' }}><span className="pn-m">Añadir nota o pegar correo</span><textarea className="pn-in" name="nota" rows={2} maxLength={8000} required /></label>
-              <label className="pn-field" style={{ flex: '0 1 140px' }}><span className="pn-m">Tipo</span>
-                <select className="pn-in" name="tipo" defaultValue="nota"><option value="nota">Nota</option><option value="correo">Correo</option><option value="pago">Pago</option></select>
-              </label>
-              <button className="pn-btn" type="submit">Añadir</button>
-            </form>
-            {c.events.map((e, i) => (
-              <div className="pn-row" key={i}>
-                <span className="pn-mono pn-dim" style={{ minWidth: 56 }}>{shortDate(e.created_at)}</span>
-                <span className="pn-chip">{EVENT_LABEL[e.kind]}</span>
-                <span style={{ whiteSpace: 'pre-wrap' }}>{e.body}{e.author ? <span className="pn-dim"> — {e.author}</span> : null}</span>
-              </div>
-            ))}
+            {!gone && (
+              <form action={addCustomNote} className="pn-inline">
+                <input type="hidden" name="id" value={c.id} />
+                <label className="pn-field pn-grow-max"><span className="pn-m">Añadir nota o pegar correo</span><textarea className="pn-in" name="nota" rows={2} maxLength={8000} required /></label>
+                <label className="pn-field pn-narrow"><span className="pn-m">Tipo</span>
+                  <select className="pn-in" name="tipo" defaultValue="nota"><option value="nota">Nota</option><option value="correo">Correo</option><option value="pago">Pago</option></select>
+                </label>
+                <button className="pn-btn" type="submit">Añadir</button>
+              </form>
+            )}
+            <ol className="pn-rows">
+              {c.events.map((e, i) => (
+                <li className="pn-row" key={i}>
+                  <time className="pn-mono pn-dim pn-when" dateTime={e.created_at}>{shortDate(e.created_at)}</time>
+                  <span className="pn-chip">{EVENT_LABEL[e.kind]}</span>
+                  <span className="pn-pre">{e.body}{e.author ? <span className="pn-dim"> — {e.author}</span> : null}</span>
+                </li>
+              ))}
+            </ol>
           </section>
         </div>
 
         <aside>
           <section className="pn-card" aria-labelledby="cli">
             <div className="pn-card-head"><h2 id="cli">Cliente</h2><Link href={`/panel/clientes/${c.customer.id}`} className="pn-m">Ver ficha</Link></div>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+            <div className="pn-stack">
               <span>{c.customer.name || '—'}</span>
               <span className="pn-dim">{c.customer.email}</span>
               <span className="pn-chips"><span className="pn-chip">{KIND_LABEL[c.customer.kind]}</span>{c.customer.tags.map((t) => <span className="pn-chip" key={t}>{t}</span>)}</span>
@@ -154,21 +165,21 @@ export default async function Custom({ params, searchParams }: { params: Promise
 
           <section className="pn-card" aria-labelledby="presu">
             <h2 id="presu">{c.stage === 'solicitud' || c.stage === 'briefing' ? 'Presupuesto' : 'Presupuesto aceptado'}</h2>
-            <div className="pn-pairs">
-              {c.quote_lines.map((l, i) => <div key={i}><span className="pn-dim">{l.concept}</span><span className="pn-mono">{euros(l.cents)}</span></div>)}
-              <div className="is-total"><span>Total IVA incl.</span><span className="pn-mono">{euros(c.quote_cents)}</span></div>
-              {c.quote_cents != null && <div><span className="pn-dim">Señal{c.deposit_paid_at ? ` cobrada ${shortDate(c.deposit_paid_at)}` : ''}</span><span className="pn-mono">{euros(deposit)}</span></div>}
-              {pending != null && <div><span className="pn-dim">Pendiente</span><span className="pn-mono">{euros(pending)}</span></div>}
-            </div>
-            {!quoteLocked && (
-              <details style={{ marginTop: 14 }}>
-                <summary className="pn-m" style={{ cursor: 'pointer' }}>Editar líneas</summary>
-                <form action={saveCustom} style={{ display: 'flex', flexDirection: 'column', gap: 8, marginTop: 12 }}>
+            <dl className="pn-pairs">
+              {c.quote_lines.map((l, i) => <div key={i}><dt className="pn-dim">{l.concept}</dt><dd className="pn-mono">{euros(l.cents)}</dd></div>)}
+              <div className="is-total"><dt>Total IVA incl.</dt><dd className="pn-mono">{euros(c.quote_cents)}</dd></div>
+              {c.quote_cents != null && <div><dt className="pn-dim">Señal{c.deposit_paid_at ? ` cobrada ${shortDate(c.deposit_paid_at)}` : ''}</dt><dd className="pn-mono">{euros(deposit)}</dd></div>}
+              {pending != null && <div><dt className="pn-dim">Pendiente</dt><dd className="pn-mono">{euros(pending)}</dd></div>}
+            </dl>
+            {!quoteLocked && !readOnly && (
+              <details className="pn-gap-top">
+                <summary className="pn-m">Editar líneas</summary>
+                <form action={saveCustom} className="pn-col-form pn-gap-top">
                   <input type="hidden" name="id" value={c.id} /><input type="hidden" name="parte" value="presupuesto" />
                   {quoteRows.map((l, i) => (
                     <div className="pn-inline" key={i}>
-                      <input className="pn-in" style={{ flex: '2 1 140px' }} name={`concepto_${i}`} defaultValue={l.concept} placeholder="Concepto" aria-label={`Concepto ${i + 1}`} maxLength={160} />
-                      <input className="pn-in" style={{ flex: '1 1 80px' }} name={`importe_${i}`} defaultValue={eurIn(l.cents)} placeholder="€" inputMode="decimal" aria-label={`Importe ${i + 1}`} />
+                      <input className="pn-in pn-grow2" name={`concepto_${i}`} defaultValue={l.concept} placeholder="Concepto" aria-label={`Concepto ${i + 1}`} maxLength={160} />
+                      <input className="pn-in pn-grow" name={`importe_${i}`} defaultValue={eurIn(l.cents)} placeholder="€" inputMode="decimal" aria-label={`Importe ${i + 1}`} />
                     </div>
                   ))}
                   <button className="pn-btn" type="submit">Guardar presupuesto</button>
@@ -179,13 +190,13 @@ export default async function Custom({ params, searchParams }: { params: Promise
 
           <section className="pn-card" aria-labelledby="rent">
             <h2 id="rent">Rentabilidad real</h2>
-            <div className="pn-pairs">
-              <div><span className="pn-dim">Horas reales vs previstas</span><span className="pn-mono">{fmtHours(prof.hoursReal)} / {fmtHours(prof.hoursPlanned)}</span></div>
-              <div><span className="pn-dim">Coste hasta hoy</span><span className="pn-mono">{euros(prof.costCents)}</span></div>
-              <div><span className="pn-dim">Margen previsto</span><span className="pn-mono">{pct(prof.marginBp)}</span></div>
-              <div><span className="pn-dim">Margen real hasta hoy</span><span className="pn-mono">{pct(prof.realMarginBp)}</span></div>
-            </div>
-            <p className="pn-dim" style={{ fontSize: 13, margin: '12px 0 0' }}>
+            <dl className="pn-pairs">
+              <div><dt className="pn-dim">Horas reales vs previstas</dt><dd className="pn-mono">{fmtHours(prof.hoursReal)} / {fmtHours(prof.hoursPlanned)}</dd></div>
+              <div><dt className="pn-dim">Coste hasta hoy</dt><dd className="pn-mono">{euros(prof.costCents)}</dd></div>
+              <div><dt className="pn-dim">Margen previsto</dt><dd className="pn-mono">{pct(prof.marginBp)}</dd></div>
+              <div><dt className="pn-dim">Margen real hasta hoy</dt><dd className="pn-mono">{pct(prof.realMarginBp)}</dd></div>
+            </dl>
+            <p className="pn-dim pn-small pn-gap-top">
               {prof.overrun.length ? `Se pasaron: ${prof.overrun.join(', ')}. Si vuelve a pasar, sube la tarifa de confección.` : `Taller a ${euros(c.workshop_rate_cents)}/h. Comisión de pago y envío se sumarán con Finanzas.`}
             </p>
           </section>

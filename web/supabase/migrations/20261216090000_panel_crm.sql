@@ -455,7 +455,8 @@ returns jsonb language sql stable security definer set search_path = '' as $$
     'lost_reason', p_custom.lost_reason, 'confidential_until', p_custom.confidential_until,
     'budget_hint', p_custom.budget_hint, 'stage_changed_at', p_custom.stage_changed_at,
     'created_at', p_custom.created_at, 'updated_at', p_custom.updated_at,
-    'customer', (select jsonb_build_object('id', c.id, 'name', c.name, 'email', c.email, 'kind', c.kind, 'tags', to_jsonb(c.tags))
+    'customer', (select jsonb_build_object('id', c.id, 'name', c.name, 'email', c.email, 'kind', c.kind, 'tags', to_jsonb(c.tags),
+                                           'anonymized', c.anonymized_at is not null)
                  from public.customers c where c.id = p_custom.customer_id),
     'items_total', (select count(*) from public.custom_items i where i.custom_id = p_custom.id),
     'items_done', (select count(*) from public.custom_items i where i.custom_id = p_custom.id and i.status = 'terminada')

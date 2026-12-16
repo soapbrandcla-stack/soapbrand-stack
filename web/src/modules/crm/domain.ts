@@ -43,7 +43,7 @@ export type CustomSummary = {
   delivered_at: string | null; paid_at: string | null; lost_reason: string | null;
   confidential_until: string | null; budget_hint: string | null;
   stage_changed_at: string; created_at: string; updated_at: string;
-  customer: { id: string; name: string; email: string; kind: CustomerKind; tags: string[] };
+  customer: { id: string; name: string; email: string; kind: CustomerKind; tags: string[]; anonymized?: boolean };
   items_total: number; items_done: number;
 };
 

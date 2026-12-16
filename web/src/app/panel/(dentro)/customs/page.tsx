@@ -32,12 +32,12 @@ export default async function Customs({ searchParams }: { searchParams: Promise<
         </div>
       </header>
       <Flash aviso={aviso} error={error} />
-      <section className="pn-kpis" aria-label="Embudo">
-        <div className="pn-card pn-kpi"><span className="pn-m">En juego</span><strong>{euros(p.openCents)}</strong><span className="pn-dim">Presupuestos abiertos y en curso</span></div>
-        <div className="pn-card pn-kpi"><span className="pn-m">Cierre</span><strong>{pct(p.closeBp)}</strong><span className="pn-dim">Presupuestos aceptados · 6 meses</span></div>
-        <div className="pn-card pn-kpi"><span className="pn-m">Ticket medio</span><strong>{euros(p.avgTicketCents)}</strong><span className="pn-dim">Customs cobrados</span></div>
-        <div className="pn-card pn-kpi"><span className="pn-m">De solicitud a entrega</span><strong>{p.leadDays == null ? '—' : `${p.leadDays} días`}</strong><span className="pn-dim">Pide margen al cliente con fecha</span></div>
-      </section>
+      <section aria-label="Embudo"><dl className="pn-kpis">
+        <div className="pn-card pn-kpi"><dt className="pn-m">En juego</dt><dd><strong>{euros(p.openCents)}</strong></dd><dd className="pn-dim">Presupuestos abiertos y en curso</dd></div>
+        <div className="pn-card pn-kpi"><dt className="pn-m">Cierre</dt><dd><strong>{pct(p.closeBp)}</strong></dd><dd className="pn-dim">Presupuestos aceptados · 6 meses</dd></div>
+        <div className="pn-card pn-kpi"><dt className="pn-m">Ticket medio</dt><dd><strong>{euros(p.avgTicketCents)}</strong></dd><dd className="pn-dim">Customs cobrados</dd></div>
+        <div className="pn-card pn-kpi"><dt className="pn-m">De solicitud a entrega</dt><dd><strong>{p.leadDays == null ? '—' : `${p.leadDays} días`}</strong></dd><dd className="pn-dim">Pide margen al cliente con fecha</dd></div>
+      </dl></section>
       <nav className="pn-pills" aria-label="Filtrar por tipo de cliente">
         {FILTERS.map(([k, l]) => <Link key={k} className="pn-pill" aria-current={k === tipo ? 'true' : undefined} href={q({ tipo: k })}>{l}</Link>)}
       </nav>
@@ -74,7 +74,7 @@ export default async function Customs({ searchParams }: { searchParams: Promise<
                       {warn && <span className="pn-chip is-warn">{warn}</span>}
                       {c.stage === 'cobrado' && <span className="pn-chip is-ok">Cobrado</span>}
                       <strong>{c.title}</strong>
-                      <span className="pn-dim" style={{ fontSize: 12 }}>{KIND_LABEL[c.customer.kind]} · {c.customer.name || c.customer.email}</span>
+                      <span className="pn-dim pn-xsmall">{KIND_LABEL[c.customer.kind]} · {c.customer.name || c.customer.email}</span>
                       <footer>
                         <span className="pn-dim">{c.event_label ? `${c.event_label} ${shortDate(c.event_date)}` : '—'}</span>
                         <span className="pn-mono">{c.quote_cents == null ? '[Por presupuestar]' : euros(c.quote_cents)}</span>

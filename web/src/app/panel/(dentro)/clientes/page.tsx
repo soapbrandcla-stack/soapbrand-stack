@@ -26,13 +26,13 @@ export default async function Clientes({ searchParams }: { searchParams: Promise
         <div className="pn-actions"><Link className="pn-btn is-main" href="/panel/clientes/nuevo">+ Añadir cliente</Link></div>
       </header>
       <Flash aviso={aviso} />
-      <section className="pn-kpis" aria-label="Resumen de clientes">
-        <div className="pn-card pn-kpi"><span className="pn-m">Clientes</span><strong>{st.total}</strong><span className="pn-dim">+{st.newThisMonth} este mes</span></div>
-        <div className="pn-card pn-kpi"><span className="pn-m">Repiten</span><strong>{pct(st.repeatBp)}</strong><span className="pn-dim">{st.repeaters} con 2 o más compras</span></div>
-        <div className="pn-card pn-kpi"><span className="pn-m">Valor medio</span><strong>{euros(st.avgSpentCents)}</strong><span className="pn-dim">Gastado por cliente que compra</span></div>
-        <div className="pn-card pn-kpi"><span className="pn-m">Aceptan correos</span><strong>{pct(st.consentBp)}</strong><span className="pn-dim">Solo a ellos se les escribe</span></div>
-      </section>
-      <div className="pn-inline" style={{ justifyContent: 'space-between' }}>
+      <section aria-label="Resumen de clientes"><dl className="pn-kpis">
+        <div className="pn-card pn-kpi"><dt className="pn-m">Clientes</dt><dd><strong>{st.total}</strong></dd><dd className="pn-dim">+{st.newThisMonth} este mes</dd></div>
+        <div className="pn-card pn-kpi"><dt className="pn-m">Repiten</dt><dd><strong>{pct(st.repeatBp)}</strong></dd><dd className="pn-dim">{st.repeaters} con 2 o más compras</dd></div>
+        <div className="pn-card pn-kpi"><dt className="pn-m">Valor medio</dt><dd><strong>{euros(st.avgSpentCents)}</strong></dd><dd className="pn-dim">Gastado por cliente que compra</dd></div>
+        <div className="pn-card pn-kpi"><dt className="pn-m">Aceptan correos</dt><dd><strong>{pct(st.consentBp)}</strong></dd><dd className="pn-dim">Solo a ellos se les escribe</dd></div>
+      </dl></section>
+      <div className="pn-inline is-spread">
         <nav className="pn-pills" aria-label="Segmentos">
           {SEGMENTS.map((x) => (
             <Link key={x.key} href={href(x.key)} className="pn-pill" aria-current={x.key === seg ? 'true' : undefined}>

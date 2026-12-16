@@ -44,9 +44,9 @@ export default async function Cliente({ params, searchParams }: { params: Promis
     <>
       <nav aria-label="Ruta" className="pn-m pn-crumb"><Link href="/panel/clientes">Clientes</Link><span aria-hidden="true">/</span><span>{c.name || c.email}</span></nav>
       <header className="pn-head">
-        <div style={{ flexDirection: 'row', alignItems: 'center', gap: 16 }}>
+        <div className="pn-who-head">
           <span className="pn-avatar is-big" aria-hidden="true">{initials(c.name, c.email)}</span>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+          <div className="pn-stack">
             <h1>{c.name || c.email}</h1>
             <span className="pn-dim">{[c.email, c.phone, c.city].filter(Boolean).join(' · ')}</span>
             <span className="pn-chips">
@@ -65,40 +65,46 @@ export default async function Cliente({ params, searchParams }: { params: Promis
         )}
       </header>
       <Flash aviso={aviso} error={error} />
-      <section className="pn-kpis" aria-label="Resumen del cliente">
-        <div className="pn-card pn-kpi"><span className="pn-m">Gastado</span><strong>{euros(c.spent_cents)}</strong><span className="pn-dim">Tienda + customs cobrados</span></div>
-        <div className="pn-card pn-kpi"><span className="pn-m">Compras</span><strong>{c.orders_count}</strong><span className="pn-dim">{c.customs_count} custom{c.customs_count === 1 ? '' : 's'}</span></div>
-        <div className="pn-card pn-kpi"><span className="pn-m">Ticket medio</span><strong>{euros(avgOrderCents(c.orders))}</strong><span className="pn-dim">En la tienda</span></div>
-        <div className="pn-card pn-kpi"><span className="pn-m">Cliente desde</span><strong>{shortDate(c.created_at)}</strong><span className="pn-dim">{c.source ?? '—'}</span></div>
-      </section>
+      <section aria-label="Resumen del cliente"><dl className="pn-kpis">
+        <div className="pn-card pn-kpi"><dt className="pn-m">Gastado</dt><dd><strong>{euros(c.spent_cents)}</strong></dd><dd className="pn-dim">Tienda + customs cobrados</dd></div>
+        <div className="pn-card pn-kpi"><dt className="pn-m">Compras</dt><dd><strong>{c.orders_count}</strong></dd><dd className="pn-dim">{c.customs_count} custom{c.customs_count === 1 ? '' : 's'}</dd></div>
+        <div className="pn-card pn-kpi"><dt className="pn-m">Ticket medio</dt><dd><strong>{euros(avgOrderCents(c.orders))}</strong></dd><dd className="pn-dim">En la tienda</dd></div>
+        <div className="pn-card pn-kpi"><dt className="pn-m">Cliente desde</dt><dd><strong>{shortDate(c.created_at)}</strong></dd><dd className="pn-dim">{c.source ?? '—'}</dd></div>
+      </dl></section>
       <div className="pn-split">
         <section className="pn-card" aria-label="Historial">
           <nav className="pn-pills" aria-label="Filtrar historial">
             {tabs.map(([k, l]) => <Link key={k} className="pn-pill" aria-current={k === tab ? 'true' : undefined} href={`/panel/clientes/${c.id}?tab=${k}`}>{l}</Link>)}
           </nav>
-          {items.map((i, n) => (
-            <div className="pn-row" key={n}>
-              <span className="pn-mono pn-dim" style={{ minWidth: 56 }}>{shortDate(i.at)}</span>
-              <span className={`pn-chip ${i.chip}`}>{i.label}</span>
-              <span>{i.text}</span>
-              <span className="pn-mono pn-end">{i.amount}</span>
-            </div>
-          ))}
+          {items.length > 0 && (
+            <ol className="pn-rows">
+              {items.map((i, n) => (
+                <li className="pn-row" key={n}>
+                  <time className="pn-mono pn-dim pn-when" dateTime={i.at}>{shortDate(i.at)}</time>
+                  <span className={`pn-chip ${i.chip}`}>{i.label}</span>
+                  <span>{i.text}</span>
+                  <span className="pn-mono pn-end">{i.amount}</span>
+                </li>
+              ))}
+            </ol>
+          )}
           {!items.length && <div className="pn-empty"><span className="pn-pin">Todavía nada</span><span className="pn-dim">{tab === 'cus' ? 'Aún no nos ha pedido nada a medida. Paciencia.' : 'Sin movimientos por aquí.'}</span></div>}
         </section>
         <aside>
           <section className="pn-card" aria-labelledby="pref">
             <h2 id="pref">Preferencias</h2>
-            <div className="pn-pairs">
-              {prefs.length ? prefs.map(([k, v]) => <div key={k}><span className="pn-dim">{k}</span><span>{v}</span></div>) : <span className="pn-dim">Sin apuntar.</span>}
-            </div>
+            {prefs.length ? (
+              <dl className="pn-pairs">
+                {prefs.map(([k, v]) => <div key={k}><dt className="pn-dim">{k}</dt><dd>{v}</dd></div>)}
+              </dl>
+            ) : <p className="pn-dim pn-flat">Sin apuntar.</p>}
           </section>
           <section className="pn-card" aria-labelledby="cons">
             <h2 id="cons">Consentimientos</h2>
-            <div className="pn-pairs">
-              <div><span className="pn-dim">Correos</span><span>{c.marketing_consent ? `Sí · ${shortDate(c.consent_at)}` : 'No'}</span></div>
-              <div><span className="pn-dim">Lista de espera</span><span>{c.waitlist.map((w) => w.drop).join(', ') || '—'}</span></div>
-            </div>
+            <dl className="pn-pairs">
+              <div><dt className="pn-dim">Correos</dt><dd>{c.marketing_consent ? `Sí · ${shortDate(c.consent_at)}` : 'No'}</dd></div>
+              <div><dt className="pn-dim">Lista de espera</dt><dd>{c.waitlist.map((w) => w.drop).join(', ') || '—'}</dd></div>
+            </dl>
             {c.consents.length > 0 && (
               <ol className="pn-consents" aria-label="Historial de consentimiento">
                 {c.consents.map((k, i) => (
@@ -115,7 +121,7 @@ export default async function Cliente({ params, searchParams }: { params: Promis
                 <button className="pn-btn" type="submit">Retirar consentimiento</button>
               </form>
             )}
-            <p className="pn-dim" style={{ fontSize: 13, margin: '12px 0 0' }}>Si pide borrar sus datos, se anonimizan sus pedidos y customs y se conservan los importes el tiempo legal.</p>
+            <p className="pn-dim pn-small pn-gap-top">Si pide borrar sus datos, se anonimizan sus pedidos y customs y se conservan los importes el tiempo legal.</p>
           </section>
           {!c.anonymized && (
             <>
@@ -128,8 +134,8 @@ export default async function Cliente({ params, searchParams }: { params: Promis
                 </form>
               </section>
               <details className="pn-card">
-                <summary className="pn-m" style={{ cursor: 'pointer' }}>Editar datos</summary>
-                <form action={saveCustomer} className="pn-form" style={{ marginTop: 14 }}>
+                <summary className="pn-m">Editar datos</summary>
+                <form action={saveCustomer} className="pn-form pn-gap-top">
                   <input type="hidden" name="id" value={c.id} />
                   <label className="pn-field"><span className="pn-m">Nombre</span><input className="pn-in" name="nombre" defaultValue={c.name} maxLength={120} /></label>
                   <label className="pn-field"><span className="pn-m">Teléfono</span><input className="pn-in" name="telefono" defaultValue={c.phone ?? ''} maxLength={30} /></label>
@@ -155,10 +161,10 @@ export default async function Cliente({ params, searchParams }: { params: Promis
               </details>
               {me.role === 'dueno' && (
                 <details className="pn-card">
-                  <summary className="pn-m" style={{ cursor: 'pointer' }}>Borrar sus datos (derecho de supresión)</summary>
-                  <form action={forgetCustomer} className="pn-field" style={{ marginTop: 14 }}>
+                  <summary className="pn-m">Borrar sus datos (derecho de supresión)</summary>
+                  <form action={forgetCustomer} className="pn-field pn-gap-top">
                     <input type="hidden" name="id" value={c.id} />
-                    <p className="pn-dim" style={{ margin: 0, fontSize: 13 }}>No se puede deshacer. Borra nombre, email, teléfono, dirección, notas, lista de espera y el texto de sus customs (briefing, conversación, conceptos y piezas). Los importes se quedan para las facturas.</p>
+                    <p className="pn-dim pn-small">No se puede deshacer. Borra nombre, email, teléfono, dirección, notas, lista de espera y el texto de sus customs (briefing, conversación, conceptos y piezas). Los importes se quedan para las facturas.</p>
                     <label className="pn-field"><span className="pn-m">Escribe BORRAR para confirmar</span><input className="pn-in" name="confirmar" autoComplete="off" /></label>
                     <button className="pn-btn" type="submit">Borrar datos personales</button>
                   </form>

@@ -76,7 +76,7 @@
 .pn-kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px; }
 .pn-kpi { display: flex; flex-direction: column; gap: 8px; }
 .pn-kpi strong { font-size: 28px; font-weight: 500; line-height: 1.1; }
-.pn-kpi span:last-child { font-size: 13px; }
+.pn-kpi dd:last-child, .pn-kpi span:last-child { font-size: 13px; }
 .pn-split { display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-start; }
 .pn-split > :first-child { flex: 999 1 520px; min-width: 0; display: flex; flex-direction: column; gap: 16px; }
 .pn-split > aside { flex: 1 1 300px; min-width: 0; display: flex; flex-direction: column; gap: 16px; }
@@ -155,6 +155,33 @@ textarea.pn-in { padding: 10px 12px; resize: vertical; min-height: 72px; }
   .pn-main { gap: 24px; padding: 32px clamp(24px, 3vw, 40px) 56px; }
   .pn-head h1 { font-size: 36px; }
 }
+/* ---------- utilidades (antes estilos en línea) ---------- */
+.pn-consents { margin: 12px 0 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 8px; font-size: 13px; }
+.pn-gap-top { margin-top: 12px; }
+.pn-gap-bottom { margin-bottom: 12px; }
+.pn-fieldset { display: flex; flex-direction: column; gap: 8px; margin: 0; padding: 0; border: 0; min-width: 0; }
+.pn-fieldset legend { padding: 0; margin-bottom: 4px; }
+.pn-small { margin: 0; font-size: 13px; }
+.pn-xsmall { font-size: 12px; }
+.pn-grow { flex: 1 1 80px; }
+.pn-grow2 { flex: 2 1 140px; }
+.pn-grow-max { flex: 999 1 300px; }
+.pn-narrow { flex: 0 1 140px; }
+.pn-gap { gap: 14px; }
+.pn-flat { margin: 0; }
+.pn-break { word-break: break-all; }
+.pn-pre { white-space: pre-wrap; }
+.pn-stack { display: flex; flex-direction: column; gap: 6px; }
+.pn-head > div.pn-who-head:first-child { flex-direction: row; align-items: center; gap: 16px; }
+.pn-col-form { display: flex; flex-direction: column; gap: 8px; }
+.pn-inline.is-spread { justify-content: space-between; }
+.pn-door-title { margin: 0 0 6px; font-size: 28px; font-weight: 500; }
+.pn summary { cursor: pointer; }
+.pn-rows { margin: 0; padding: 0; list-style: none; }
+.pn-when { min-width: 56px; }
+.pn-pairs, .pn-kpis { margin: 0; }
+.pn dd { margin: 0; }
+
 /* Va al final para ganar a las reglas de base (mismo peso, orden posterior). */
 /* ---------- menú lateral desde 900 px ---------- */
 @media (min-width: 900px) {
@@ -169,14 +196,3 @@ textarea.pn-in { padding: 10px 12px; resize: vertical; min-height: 72px; }
 }
 
 @media (prefers-reduced-motion: reduce) { .pn * { transition: none !important; animation: none !important; } }
-.pn-consents { margin: 12px 0 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 8px; font-size: 13px; }
-.pn-gap-top { margin-top: 12px; }
-.pn-fieldset { display: flex; flex-direction: column; gap: 8px; margin: 0; padding: 0; border: 0; min-width: 0; }
-.pn-fieldset legend { padding: 0; margin-bottom: 4px; }
-.pn-small { margin: 0; font-size: 13px; }
-.pn-grow { flex: 1 1 120px; }
-.pn-grow2 { flex: 2 1 160px; }
-.pn-gap { gap: 14px; }
-.pn-flat { margin: 0; }
-.pn-break { word-break: break-all; }
-.pn-door-title { margin: 0 0 6px; font-size: 28px; font-weight: 500; }

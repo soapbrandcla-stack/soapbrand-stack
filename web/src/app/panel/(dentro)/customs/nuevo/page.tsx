@@ -17,7 +17,7 @@ export default async function NuevoCustom({ searchParams }: { searchParams: Prom
       <Flash error={error} aviso={aviso} />
       <form action={createCustom} className="pn-card pn-form">
         {who ? (
-          <p className="is-wide" style={{ margin: 0 }}>Para <Link href={`/panel/clientes/${who.id}`}>{who.name || who.email}</Link><input type="hidden" name="cliente" value={who.id} /></p>
+          <p className="is-wide pn-flat">Para <Link href={`/panel/clientes/${who.id}`}>{who.name || who.email}</Link><input type="hidden" name="cliente" value={who.id} /></p>
         ) : (
           <>
             <label className="pn-field"><span className="pn-m">Email del cliente</span><input className="pn-in" name="email" type="email" required autoComplete="off" /></label>

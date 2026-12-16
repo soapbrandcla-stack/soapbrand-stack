@@ -24,7 +24,7 @@ export default async function NuevoCliente({ searchParams }: { searchParams: Pro
           </select>
         </label>
         <label className="pn-field"><span className="pn-m">Etiquetas (separadas por comas)</span><input className="pn-in" name="etiquetas" placeholder="VIP, Boda" /></label>
-        <p className="pn-dim is-wide" style={{ margin: 0 }}>El consentimiento para correos solo lo da el cliente (lista de espera o compra). Aquí no se marca.</p>
+        <p className="pn-dim is-wide pn-flat">El consentimiento para correos solo lo da el cliente (lista de espera o compra). Aquí no se marca.</p>
         <div className="is-wide"><button className="pn-btn is-main" type="submit">Guardar cliente</button></div>
       </form>
     </>
