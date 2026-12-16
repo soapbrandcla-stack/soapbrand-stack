@@ -38,8 +38,26 @@ const list = (user: string, status: string | null = null, q: string | null = nul
 const detail = (user: string, number: number) => one<Record<string, any>>(user, 'public.admin_order($1::bigint)', [number]); // eslint-disable-line @typescript-eslint/no-explicit-any
 const setStatus = (user: string, id: string, s: string) => one(user, 'public.admin_order_set_status($1::uuid, $2)', [id, s]);
 const tracking = (user: string, id: string, t: string, c: string | null = null) => one(user, 'public.admin_order_tracking($1::uuid, $2, $3)', [id, t, c]);
-const record = (user: string, id: string, amount: number, refund: string) =>
-  one<{ status: string; order_status: string; refunded_cents: number }>(user, 'public.admin_order_refund_record($1::uuid, $2::int, $3)', [id, amount, refund]);
+const record = (user: string, id: string, amount: number, refund: string, status = 'succeeded') =>
+  one<{ status: string; order_status: string; refunded_cents: number }>(user, 'public.admin_order_refund_record($1::uuid, $2::int, $3, $4)', [id, amount, refund, status]);
+const hook = (evt: string, pi: string, refunds: object[]) => as<{ r: Record<string, unknown> }>(db, 'service_role',
+  'select public.orders_refund_from_stripe($1, $2, $3, $4::jsonb) as r', [evt, 'refund.updated', pi, JSON.stringify(refunds)]).then((x) => x[0]!.r);
+const bodies = async (number: number) => (await detail(owner, number)).events.map((e: { kind: string; body: string }) => `${e.kind}: ${e.body}`) as string[];
+
+/** Cobrado sin stock de verdad: la reserva de A caduca, B se lleva la única pieza y luego paga A. */
+async function soldOutPaid() {
+  const V = GORRO();
+  await db.query('update public.variants set stock = 1 where id = $1', [V]);
+  const n = ++seq;
+  const o = await createOrder(db, [{ variant_id: V, quantity: 1 }]);
+  await as(db, 'service_role', 'select public.checkout_attach_session($1::uuid, $2)', [o.order_id, `cs_${n}`]);
+  await db.query(`update public.holds set expires_at = now() - interval '1 minute' where order_id = $1`, [o.order_id]);
+  await paidOrder({ contact: { ...CONTACT, email: 'otra@correo.es', full_name: 'Otra Persona' } });
+  const r = await as<{ r: { status: string } }>(db, 'service_role', 'select public.checkout_confirm_paid($1, $2, $3, $4) as r', [`evt_${n}`, `cs_${n}`, o.total_cents, `pi_${n}`]);
+  expect(r[0]!.r.status).toBe('needs_attention');
+  expect(await stockOf(db, V)).toBe(0);
+  return { id: o.order_id, number: o.number, total: o.total_cents, pi: `pi_${n}` };
+}
 const audit = async (action: string) => (await db.query<{ user_id: string | null; target: string; detail: Record<string, unknown> }>(
   'select user_id, target, detail from private.audit where action = $1 order by id', [action])).rows;
 
@@ -207,12 +225,40 @@ describe('reembolsos', () => {
   });
 
   it('cobrado sin stock (a revisar): se reembolsa sin tocar el stock y queda para revisar', async () => {
-    const a = await paidOrder();
-    await db.query(`update public.orders set status = 'needs_attention' where id = $1`, [a.id]);
-    const stock = await stockOf(db, GORRO());
+    const a = await soldOutPaid();
+    expect((await detail(owner, a.number)).stock_taken).toBe(false);
     await record(owner, a.id, a.total, 're_na');
-    expect(await stockOf(db, GORRO())).toBe(stock);
+    expect(await stockOf(db, GORRO())).toBe(0);
     expect((await detail(owner, a.number)).events.map((e: { kind: string }) => e.kind)).toEqual(['reembolso', 'revisar']);
+  });
+
+  it('cobrado sin stock que pasa a «preparando»: el reembolso total tampoco devuelve una pieza que no descontó', async () => {
+    const a = await soldOutPaid();
+    await setStatus(shop, a.id, 'preparing');
+    expect(await record(owner, a.id, a.total, 're_fantasma')).toMatchObject({ status: 'recorded', order_status: 'refunded' });
+    expect(await stockOf(db, GORRO())).toBe(0);
+    expect((await bodies(a.number)).join('\n')).not.toMatch(/Stock devuelto/);
+    expect(await bodies(a.number)).toContain('revisar: Stock sin tocar: este pedido se cobró sin stock y no descontó ninguna pieza.');
+  });
+
+  it('cobrado con otro importe (sí descontó la pieza): el reembolso total la devuelve', async () => {
+    const n = ++seq;
+    const before = await stockOf(db, GORRO());
+    const o = await createOrder(db, [{ variant_id: GORRO(), quantity: 1 }]);
+    await as(db, 'service_role', 'select public.checkout_attach_session($1::uuid, $2)', [o.order_id, `cs_${n}`]);
+    await as(db, 'service_role', 'select public.checkout_confirm_paid($1, $2, $3, $4)', [`evt_${n}`, `cs_${n}`, o.total_cents - 100, `pi_${n}`]);
+    const d = await detail(owner, o.number);
+    expect(d).toMatchObject({ status: 'needs_attention', stock_taken: true });
+    await record(owner, o.order_id, o.total_cents - 100, 're_imp');
+    expect(await stockOf(db, GORRO())).toBe(before);
+    expect(await bodies(o.number)).toContain('reembolso: Stock devuelto: 1 ud. vuelven al Market.');
+  });
+
+  it('la pieza vuelve una sola vez: lo devuelto queda apuntado en el pedido', async () => {
+    const a = await paidOrder();
+    expect((await detail(owner, a.number)).stock_taken).toBe(true);
+    await record(owner, a.id, a.total, 're_once');
+    expect((await detail(owner, a.number)).stock_taken).toBe(false);
   });
 
   it('el webhook de Stripe apunta reembolsos sin contar dos veces los del panel', async () => {
@@ -225,9 +271,70 @@ describe('reembolsos', () => {
     expect(await hook('evt_r2', [{ id: 're_dash', amount: a.total - 500 }])).toMatchObject({ status: 'refund_seen', order_status: 'refunded' });
     expect((await detail(owner, a.number)).refunds.map((r: { origin: string }) => r.origin)).toEqual(['panel', 'stripe']);
     expect(await hook('evt_r3', [{ id: 're_more', amount: 1 }])).toMatchObject({ refunds: [{ id: 're_more', result: 'not_refundable' }] });
-    expect((await as<{ r: { status: string } }>(db, 'service_role', `select public.orders_refund_from_stripe('evt_r4', 'refund.created', 'pi_nadie', '[]') as r`))[0]!.r)
-      .toEqual({ status: 'unknown_payment' });
+    expect((await bodies(a.number)).at(-1)).toBe('revisar: Stripe avisa de un reembolso (re_more) de 0,01 € que no cuadra con este pedido (ya reembolsado o más de lo cobrado). Revísalo en Stripe.');
     await expect(asUser(db, owner, `select public.orders_refund_from_stripe('e', 't', 'p', '[]')`)).rejects.toThrow(/permission denied/);
+  });
+});
+
+describe('reembolsos que Stripe aún no ha cerrado (o que llegan antes de tiempo)', () => {
+  const events = async () => (await db.query<{ id: string }>('select id from public.stripe_events order by id')).rows.map((r) => r.id);
+
+  it('un reembolso que llega antes que el pago no se da por procesado: el reintento de Stripe lo apunta', async () => {
+    const n = ++seq;
+    const o = await createOrder(db, [{ variant_id: GORRO(), quantity: 1 }]);
+    await as(db, 'service_role', 'select public.checkout_attach_session($1::uuid, $2)', [o.order_id, `cs_${n}`]);
+    expect(await hook('evt_pronto', `pi_${n}`, [{ id: 're_pronto', amount: o.total_cents }])).toEqual({ status: 'unknown_payment' });
+    expect(await events()).not.toContain('evt_pronto');
+    await as(db, 'service_role', 'select public.checkout_confirm_paid($1, $2, $3, $4)', [`evt_${n}`, `cs_${n}`, o.total_cents, `pi_${n}`]);
+    expect(await hook('evt_pronto', `pi_${n}`, [{ id: 're_pronto', amount: o.total_cents }])).toMatchObject({ status: 'refund_seen', order_status: 'refunded' });
+    expect(await events()).toContain('evt_pronto');
+  });
+
+  it('un pago que no es de ningún pedido tampoco se marca como procesado', async () => {
+    expect(await hook('evt_nadie', 'pi_nadie', [{ id: 're_nadie', amount: 100 }])).toEqual({ status: 'unknown_payment' });
+    expect(await events()).not.toContain('evt_nadie');
+  });
+
+  it('«en curso» desde el panel: se anota sin tocar el pedido y lo cierra el webhook cuando Stripe lo confirma', async () => {
+    const a = await paidOrder();
+    const stock = await stockOf(db, GORRO());
+    expect(await record(owner, a.id, a.total, 're_pend', 'pending')).toMatchObject({ status: 'pending', order_status: 'paid', refunded_cents: 0 });
+    expect(await record(owner, a.id, a.total, 're_pend', 'pending')).toMatchObject({ status: 'duplicate', order_status: 'paid' });
+    let d = await detail(owner, a.number);
+    expect(d).toMatchObject({ status: 'paid', refunded_cents: 0, refund_pending_id: 're_pend', refunds: [] });
+    expect(await bodies(a.number)).toEqual([`reembolso: Reembolso en curso en Stripe (re_pend): ${(a.total / 100).toFixed(2).replace('.', ',')} €. Se apuntará cuando Stripe lo confirme.`]);
+    expect(await stockOf(db, GORRO())).toBe(stock);
+    expect(await hook('evt_ok', a.pi, [{ id: 're_pend', amount: a.total, status: 'succeeded' }])).toMatchObject({ order_status: 'refunded' });
+    d = await detail(owner, a.number);
+    expect(d).toMatchObject({ status: 'refunded', refunded_cents: a.total, refund_pending_id: null });
+    expect(await stockOf(db, GORRO())).toBe(stock + 1);
+  });
+
+  it('«en curso» que acaba fallando: queda para revisar, se quita el «en curso» y el pedido sigue como estaba', async () => {
+    const a = await paidOrder();
+    await record(owner, a.id, a.total, 're_mal', 'requires_action');
+    expect(await hook('evt_mal', a.pi, [{ id: 're_mal', amount: a.total, status: 'failed' }])).toMatchObject({ order_status: 'paid', refunds: [{ result: 'failed' }] });
+    expect(await hook('evt_mal2', a.pi, [{ id: 're_mal', amount: a.total, status: 'failed' }])).toMatchObject({ refunds: [{ result: 'duplicate' }] });
+    expect(await detail(owner, a.number)).toMatchObject({ status: 'paid', refunded_cents: 0, refund_pending_id: null });
+    expect((await bodies(a.number)).filter((b) => b.startsWith('revisar'))).toEqual([
+      `revisar: Stripe no ha hecho el reembolso (re_mal) de ${(a.total / 100).toFixed(2).replace('.', ',')} € (failed). El pedido sigue como estaba.`,
+    ]);
+    expect((await audit('order_refund_failed'))[0]!.detail).toMatchObject({ stripe_refund_id: 're_mal', estado: 'failed' });
+  });
+
+  it('fallido desde el panel: no se apunta nada y queda para revisar', async () => {
+    const a = await paidOrder();
+    expect(await record(owner, a.id, a.total, 're_no', 'canceled')).toMatchObject({ status: 'failed', order_status: 'paid', refunded_cents: 0 });
+    expect((await bodies(a.number)).at(-1)).toMatch(/^revisar: Stripe no ha hecho el reembolso \(re_no\)/);
+    await expect(record(owner, a.id, a.total, 're_no', 'raro')).rejects.toThrow(/invalid_refund/);
+  });
+
+  it('uno ya apuntado que Stripe da después por fallido: no se deshace, pero queda para revisar', async () => {
+    const a = await paidOrder();
+    await record(owner, a.id, 500, 're_luego');
+    await hook('evt_luego', a.pi, [{ id: 're_luego', amount: 500, status: 'failed' }]);
+    expect(await detail(owner, a.number)).toMatchObject({ status: 'paid', refunded_cents: 500 });
+    expect((await bodies(a.number)).at(-1)).toBe('revisar: Stripe dice que el reembolso (re_luego) de 5,00 € ha fallado después de apuntarlo: el dinero no ha vuelto al cliente. Revísalo en Stripe; el pedido no se ha cambiado.');
   });
 });
 
@@ -261,6 +368,19 @@ describe('exportar, KPIs y CRM', () => {
     await record(owner, a.id, 1000, 're_c1');
     const [c] = await one<Array<{ orders_count: number; spent_cents: number }>>(owner, 'public.admin_crm_customers()');
     expect(c).toMatchObject({ orders_count: 1, spent_cents: a.total - 1000 });
+  });
+
+  it('pasar por «preparando» y enviar no vuelve a tocar la ficha del cliente (ni rellena un teléfono borrado)', async () => {
+    const a = await paidOrder();
+    await db.query(`update public.customers set phone = null where email = 'ana@example.com'`);
+    const touches = async () => (await audit('customer_touch')).length;
+    const n = await touches();
+    await setStatus(shop, a.id, 'preparing');
+    await tracking(shop, a.id, 'PK1');
+    await setStatus(shop, a.id, 'shipped');
+    await setStatus(shop, a.id, 'delivered');
+    expect(await touches()).toBe(n);
+    expect((await db.query(`select phone from public.customers where email = 'ana@example.com'`)).rows[0]).toEqual({ phone: null });
   });
 
   it('borrar los datos del cliente se lleva la nota interna y el texto libre del pedido', async () => {

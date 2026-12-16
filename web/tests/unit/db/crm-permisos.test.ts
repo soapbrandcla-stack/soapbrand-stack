@@ -68,6 +68,13 @@ describe('permisos de las funciones admin_*', () => {
   it('registrar un reembolso es solo del dueño; pedirlo, también de la tienda', async () => {
     await expect(asUser(db, ids.shop!, `select public.admin_order_refund_record($1::uuid, 100, 're_x')`, [randomUUID()])).rejects.toThrow(/forbidden/);
     await expect(asUser(db, ids.owner!, `select public.admin_order_refund_record($1::uuid, 100, 're_x')`, [randomUUID()])).rejects.toThrow(/unknown_order/);
+    // También apuntar uno «en curso» o fallido: solo el dueño.
+    for (const st of ['pending', 'failed']) {
+      for (const who of [ids.shop!, ids.workshop!]) {
+        await expect(asUser(db, who, `select public.admin_order_refund_record($1::uuid, 100, 're_x', $2)`, [randomUUID(), st])).rejects.toThrow(/forbidden/);
+      }
+      await expect(asUser(db, ids.owner!, `select public.admin_order_refund_record($1::uuid, 100, 're_x', $2)`, [randomUUID(), st])).rejects.toThrow(/unknown_order/);
+    }
     await expect(asUser(db, ids.shop!, `select public.admin_order_refund_request($1::uuid, null)`, [randomUUID()])).rejects.toThrow(/unknown_order/);
   });
 

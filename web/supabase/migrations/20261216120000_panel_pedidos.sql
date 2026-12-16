@@ -22,7 +22,17 @@ alter table public.orders
   add column refunded_cents integer not null default 0 check (refunded_cents >= 0),
   add column refund_requested_at timestamptz,
   add column refund_requested_by uuid,
-  add column internal_note text check (char_length(internal_note) <= 2000);
+  add column internal_note text check (char_length(internal_note) <= 2000),
+  -- ¿Descontó este pedido su pieza del stock? true: sí (checkout_confirm_paid la
+  -- restó y aún no ha vuelto); false: no (cobrado sin stock, o ya devuelta);
+  -- null: no se sabe (pedidos de antes de esta migración que no estaban «pagados»).
+  -- Un reembolso solo devuelve stock con true: nunca se infiere del estado.
+  add column stock_taken boolean,
+  -- Reembolso pedido a Stripe que aún no ha terminado (pending/requires_action):
+  -- lo cierra el webhook (refund.updated) al confirmarse o al fallar.
+  add column refund_pending_id text check (refund_pending_id ~ '^[a-z]{2,6}_[A-Za-z0-9_]{1,250}$');
+-- Lo que ya existe: «pagado» siempre descontó (checkout_confirm_paid solo da «paid» tras restar el stock).
+update public.orders set stock_taken = true where status = 'paid';
 -- Nunca se devuelve más de lo cobrado.
 alter table public.orders add constraint orders_refund_le_paid check (refunded_cents <= coalesce(paid_amount_cents, 0));
 create index orders_status_idx on public.orders (status, created_at desc);
@@ -52,6 +62,63 @@ create table public.order_refunds (
 create index order_refunds_order_idx on public.order_refunds (order_id);
 create index order_refunds_at_idx on public.order_refunds (created_at);
 
+-- checkout.session.completed: la misma función de 20261115120000_tienda.sql con
+-- un solo cambio, apuntar en stock_taken si este pedido descontó su pieza.
+create or replace function public.checkout_confirm_paid(
+  p_event_id text, p_session text, p_amount_total integer, p_payment_intent text
+)
+returns jsonb language plpgsql security definer set search_path = '' as $$
+declare
+  v_order public.orders;
+  v_short uuid;
+  v_status text;
+begin
+  insert into public.stripe_events (id, type) values (p_event_id, 'checkout.session.completed')
+  on conflict (id) do nothing;
+  if not found then
+    return jsonb_build_object('status', 'duplicate');
+  end if;
+  select * into v_order from public.orders o where o.stripe_session_id = p_session for update;
+  if not found then
+    return jsonb_build_object('status', 'unknown_session');
+  end if;
+  update public.stripe_events set order_id = v_order.id where id = p_event_id;
+  -- 'cancelled': el cliente abandonó el pago y volvió a la bolsa, pero la sesión
+  -- vieja se pagó igualmente. Se cobra si queda stock; si no, a revisar.
+  if v_order.status not in ('pending', 'expired', 'cancelled') then
+    return jsonb_build_object('status', v_order.status, 'order_id', v_order.id);
+  end if;
+
+  perform 1 from public.variants v
+  where v.id in (select l.variant_id from public.order_lines l where l.order_id = v_order.id)
+  order by v.id
+  for update;
+
+  -- ¿Sigue habiendo stock? (sin contar las reservas de este mismo pedido)
+  select l.variant_id into v_short
+  from public.order_lines l join public.variants v on v.id = l.variant_id
+  where l.order_id = v_order.id and l.quantity > v.stock - private.held(v.id, v_order.id)
+  limit 1;
+
+  delete from public.holds where order_id = v_order.id;
+  if v_short is not null then
+    -- Cobrado sin stock (pagó tras caducar la reserva y otro compró): a revisar y reembolsar.
+    v_status := 'needs_attention';
+  else
+    update public.variants v set stock = v.stock - l.quantity
+    from public.order_lines l
+    where l.order_id = v_order.id and l.variant_id = v.id;
+    v_status := case when p_amount_total = v_order.total_cents then 'paid' else 'needs_attention' end;
+  end if;
+
+  update public.orders
+  set status = v_status, paid_amount_cents = p_amount_total, stripe_payment_intent = p_payment_intent,
+      paid_at = now(), updated_at = now(), stock_taken = v_short is null
+  where id = v_order.id;
+  return jsonb_build_object('status', v_status, 'order_id', v_order.id);
+end;
+$$;
+
 -- -----------------------------------------------------------------------------
 -- Ayudantes
 -- -----------------------------------------------------------------------------
@@ -64,7 +131,8 @@ $$;
 create or replace function private.order_audit_view(p_order uuid)
 returns jsonb language sql stable security definer set search_path = '' as $$
   select jsonb_build_object('status', o.status, 'tracking_number', o.tracking_number, 'carrier', o.carrier,
-    'refunded_cents', o.refunded_cents, 'refund_requested', o.refund_requested_at is not null, 'internal_note', o.internal_note)
+    'refunded_cents', o.refunded_cents, 'refund_requested', o.refund_requested_at is not null, 'internal_note', o.internal_note,
+    'stock_taken', o.stock_taken, 'refund_pending_id', o.refund_pending_id)
   from public.orders o where o.id = p_order
 $$;
 
@@ -115,14 +183,20 @@ returns jsonb language sql stable security definer set search_path = '' as $$
                        from public.order_lines l where l.order_id = p_order.id), '[]'::jsonb))
 $$;
 
+-- Importe para los textos del historial: «78,00 €».
+create or replace function private.order_euros(p_cents integer)
+returns text language sql immutable set search_path = '' as $$
+  select replace(to_char(p_cents / 100.0, 'FM999999990.00'), '.', ',') || ' €'
+$$;
+
 -- Aplica un reembolso ya hecho en Stripe (bloquear el pedido antes). Devuelve
 -- 'recorded', 'duplicate', 'not_refundable' o 'invalid_refund'; no lanza, para
 -- que el webhook pueda decidir.
--- Stock: solo vuelve al Market si el reembolso es TOTAL y el pedido estaba
--- «pagado» o «preparando» (nunca enviado). En esos estados checkout_confirm_paid
--- ya descontó la unidad de este pedido, así que devolverla no choca con otra
--- venta. «A revisar» puede ser un cobro sin stock (no se descontó) o un importe
--- distinto (sí se descontó): no se toca y queda un evento para revisarlo a mano.
+-- Stock: solo vuelve al Market si el reembolso es TOTAL, el pedido no ha salido
+-- y consta que ESTE pedido descontó la pieza (stock_taken, que apunta
+-- checkout_confirm_paid). Nunca se deduce del estado: un «cobrado sin stock»
+-- que luego pasa a «preparando» no descontó nada y devolverla vendería dos
+-- veces una pieza única. Si no consta, no se toca y queda para revisar.
 create or replace function private.apply_refund(p_order uuid, p_amount integer, p_refund_id text, p_origin text)
 returns text language plpgsql security definer set search_path = '' as $$
 declare
@@ -148,19 +222,24 @@ begin
   v_full := v_total = v_o.paid_amount_cents;
   insert into public.order_refunds (order_id, stripe_refund_id, amount_cents, origin, actor)
   values (p_order, p_refund_id, p_amount, p_origin, auth.uid());
-  update public.orders set refunded_cents = v_total, status = case when v_full then 'refunded' else status end, updated_at = now()
+  update public.orders set refunded_cents = v_total, status = case when v_full then 'refunded' else status end, updated_at = now(),
+    refund_pending_id = case when refund_pending_id = p_refund_id then null else refund_pending_id end
   where id = p_order;
   perform private.order_event(p_order, 'reembolso',
-    'Reembolso de ' || replace(to_char(p_amount / 100.0, 'FM999999990.00'), '.', ',') || ' € registrado' || case when p_origin = 'stripe' then ' desde Stripe' else '' end
+    'Reembolso de ' || private.order_euros(p_amount) || ' registrado' || case when p_origin = 'stripe' then ' desde Stripe' else '' end
     || ' (' || p_refund_id || ').' || case when v_full then ' Estado: reembolsado.' else ' Reembolso parcial.' end);
 
-  if v_full and v_o.status in ('paid', 'preparing') and v_o.shipped_at is null then
+  if v_full and v_o.shipped_at is null and v_o.stock_taken is true
+     and v_o.status in ('paid', 'preparing', 'needs_attention') then
     update public.variants v set stock = v.stock + l.quantity
     from public.order_lines l where l.order_id = p_order and l.variant_id = v.id;
+    update public.orders set stock_taken = false where id = p_order;
     select coalesce(sum(quantity), 0) into v_units from public.order_lines where order_id = p_order;
     perform private.order_event(p_order, 'reembolso', 'Stock devuelto: ' || v_units || ' ud. vuelven al Market.');
-  elsif v_full and v_o.status = 'needs_attention' then
-    perform private.order_event(p_order, 'revisar', 'Stock sin tocar: revisa a mano si la pieza se descontó (pedido a revisar).');
+  elsif v_full and v_o.shipped_at is null and v_o.stock_taken is false then
+    perform private.order_event(p_order, 'revisar', 'Stock sin tocar: este pedido se cobró sin stock y no descontó ninguna pieza.');
+  elsif v_full and v_o.shipped_at is null then
+    perform private.order_event(p_order, 'revisar', 'Stock sin tocar: no consta si este pedido descontó la pieza. Revísalo a mano.');
   elsif v_full then
     perform private.order_event(p_order, 'revisar', 'La pieza ya salió: el stock no cambia hasta que vuelva.');
   else
@@ -170,6 +249,60 @@ begin
     private.diff(v_before, private.order_audit_view(p_order)) || jsonb_build_object('importe_cents', p_amount, 'stripe_refund_id', p_refund_id),
     case when p_origin = 'stripe' then 'trigger' else 'panel' end);
   return 'recorded';
+end;
+$$;
+
+-- Un reembolso que Stripe aún no ha terminado (pending/requires_action) o que no
+-- ha hecho (failed/canceled). No cambia el estado ni los importes del pedido:
+-- deja constancia en el historial y el registro. Devuelve 'pending', 'failed',
+-- 'duplicate' o 'invalid_refund'; no lanza.
+create or replace function private.refund_not_done(p_order uuid, p_amount integer, p_refund_id text, p_status text, p_origin text)
+returns text language plpgsql security definer set search_path = '' as $$
+declare
+  v_o public.orders;
+  v_before jsonb;
+  v_amount text := private.order_euros(coalesce(p_amount, 0));
+begin
+  if coalesce(p_refund_id, '') !~ '^[a-z]{2,6}_[A-Za-z0-9_]{1,250}$' or p_amount is null or p_amount <= 0
+     or p_status is null or p_status not in ('pending', 'requires_action', 'failed', 'canceled') then
+    return 'invalid_refund';
+  end if;
+  select * into v_o from public.orders where id = p_order;
+  if not found then
+    return 'invalid_refund';
+  end if;
+  v_before := private.order_audit_view(p_order);
+  if p_status in ('pending', 'requires_action') then
+    if v_o.refund_pending_id is not distinct from p_refund_id
+       or exists (select 1 from public.order_refunds where stripe_refund_id = p_refund_id) then
+      return 'duplicate';
+    end if;
+    update public.orders set refund_pending_id = p_refund_id, updated_at = now() where id = p_order;
+    perform private.order_event(p_order, 'reembolso',
+      'Reembolso en curso en Stripe (' || p_refund_id || '): ' || v_amount || '. Se apuntará cuando Stripe lo confirme.');
+    perform private.log('order_refund_pending', p_order,
+      private.diff(v_before, private.order_audit_view(p_order)) || jsonb_build_object('importe_cents', p_amount, 'stripe_refund_id', p_refund_id, 'estado', p_status),
+      case when p_origin = 'stripe' then 'trigger' else 'panel' end);
+    return 'pending';
+  end if;
+
+  -- failed / canceled: una sola vez por reembolso.
+  if exists (select 1 from public.order_events e where e.order_id = p_order and e.kind = 'revisar'
+             and e.body like 'Stripe % reembolso (' || p_refund_id || ')%') then
+    return 'duplicate';
+  end if;
+  update public.orders set refund_pending_id = null, updated_at = now() where id = p_order and refund_pending_id = p_refund_id;
+  if exists (select 1 from public.order_refunds where stripe_refund_id = p_refund_id) then
+    perform private.order_event(p_order, 'revisar', 'Stripe dice que el reembolso (' || p_refund_id || ') de ' || v_amount
+      || ' ha fallado después de apuntarlo: el dinero no ha vuelto al cliente. Revísalo en Stripe; el pedido no se ha cambiado.');
+  else
+    perform private.order_event(p_order, 'revisar', 'Stripe no ha hecho el reembolso (' || p_refund_id || ') de ' || v_amount
+      || ' (' || p_status || '). El pedido sigue como estaba.');
+  end if;
+  perform private.log('order_refund_failed', p_order,
+    private.diff(v_before, private.order_audit_view(p_order)) || jsonb_build_object('importe_cents', p_amount, 'stripe_refund_id', p_refund_id, 'estado', p_status),
+    case when p_origin = 'stripe' then 'trigger' else 'panel' end);
+  return 'failed';
 end;
 $$;
 
@@ -227,6 +360,7 @@ begin
     'phone', v_o.phone, 'address', v_o.address, 'items_cents', v_o.items_cents, 'shipping_cents', v_o.shipping_cents,
     'paid_amount_cents', v_o.paid_amount_cents, 'stripe_payment_intent', v_o.stripe_payment_intent,
     'carrier', v_o.carrier, 'shipped_at', v_o.shipped_at, 'delivered_at', v_o.delivered_at,
+    'stock_taken', v_o.stock_taken, 'refund_pending_id', v_o.refund_pending_id,
     'refund_requested_by', (select s.name from public.staff s where s.user_id = v_o.refund_requested_by),
     'internal_note', v_o.internal_note,
     'lines', coalesce((
@@ -401,9 +535,13 @@ begin
 end;
 $$;
 
--- Apunta un reembolso que Stripe ya hizo (lo llama la acción del panel tras
--- stripe.refunds.create). Idempotente por id de reembolso. Solo el dueño.
-create or replace function public.admin_order_refund_record(p_id uuid, p_amount_cents integer, p_refund_id text)
+-- Apunta lo que Stripe ha contestado al reembolso pedido desde el panel (lo
+-- llama la acción tras stripe.refunds.create). «succeeded»: reembolso hecho,
+-- idempotente por id. «pending»/«requires_action»: en curso, lo cierra el
+-- webhook. «failed»/«canceled»: queda para revisar y el pedido no cambia.
+-- Solo el dueño.
+create or replace function public.admin_order_refund_record(p_id uuid, p_amount_cents integer, p_refund_id text,
+                                                            p_status text default 'succeeded')
 returns jsonb language plpgsql security definer set search_path = '' as $$
 declare
   v_r text;
@@ -413,7 +551,8 @@ begin
   if not found then
     raise exception 'unknown_order' using errcode = '22023';
   end if;
-  v_r := private.apply_refund(p_id, p_amount_cents, p_refund_id, 'panel');
+  v_r := case when coalesce(p_status, 'succeeded') = 'succeeded' then private.apply_refund(p_id, p_amount_cents, p_refund_id, 'panel')
+              else private.refund_not_done(p_id, p_amount_cents, p_refund_id, p_status, 'panel') end;
   if v_r in ('not_refundable', 'invalid_refund') then
     raise exception '%', v_r using errcode = '22023';
   end if;
@@ -463,19 +602,33 @@ declare
   v_order public.orders;
   v_r jsonb;
   v_res text;
+  v_status text;
   v_done jsonb := '[]'::jsonb;
 begin
-  insert into public.stripe_events (id, type) values (p_event_id, p_type) on conflict (id) do nothing;
+  -- Primero el pedido: si aún no hay pedido pagado con ese pago (Stripe no
+  -- garantiza el orden y el reembolso puede llegar antes que el cobro), el evento
+  -- NO se marca como procesado; el webhook contesta con error y Stripe reintenta.
+  select * into v_order from public.orders o where o.stripe_payment_intent = p_payment_intent for update;
+  if not found or v_order.paid_amount_cents is null then
+    return jsonb_build_object('status', 'unknown_payment');
+  end if;
+  insert into public.stripe_events (id, type, order_id) values (p_event_id, p_type, v_order.id) on conflict (id) do nothing;
   if not found then
     return jsonb_build_object('status', 'duplicate');
   end if;
-  select * into v_order from public.orders o where o.stripe_payment_intent = p_payment_intent for update;
-  if not found then
-    return jsonb_build_object('status', 'unknown_payment');
-  end if;
-  update public.stripe_events set order_id = v_order.id where id = p_event_id;
   for v_r in select * from jsonb_array_elements(coalesce(p_refunds, '[]'::jsonb)) loop
-    v_res := private.apply_refund(v_order.id, (v_r ->> 'amount')::integer, v_r ->> 'id', 'stripe');
+    v_status := coalesce(v_r ->> 'status', 'succeeded');
+    if v_status = 'succeeded' then
+      v_res := private.apply_refund(v_order.id, (v_r ->> 'amount')::integer, v_r ->> 'id', 'stripe');
+      if v_res in ('not_refundable', 'invalid_refund') then
+        -- No se pierde en silencio: queda en el historial del pedido para revisarlo.
+        perform private.order_event(v_order.id, 'revisar', 'Stripe avisa de un reembolso (' || coalesce(v_r ->> 'id', '?') || ') de '
+          || private.order_euros(coalesce((v_r ->> 'amount')::integer, 0))
+          || ' que no cuadra con este pedido (ya reembolsado o más de lo cobrado). Revísalo en Stripe.');
+      end if;
+    else
+      v_res := private.refund_not_done(v_order.id, (v_r ->> 'amount')::integer, v_r ->> 'id', v_status, 'stripe');
+    end if;
     v_done := v_done || jsonb_build_object('id', v_r ->> 'id', 'result', v_res);
   end loop;
   -- 'status' nunca es un estado de pedido: el webhook solo manda correos con 'paid'/'needs_attention'.
@@ -516,6 +669,21 @@ returns jsonb language sql stable security definer set search_path = '' as $$
   )
 $$;
 
+-- Cada pedido pagado aparece en el CRM: la misma función de
+-- 20261216090000_panel_crm.sql, ahora sabiendo que «preparando» ya es un pedido
+-- pagado. Sin esto, «preparando → enviado» contaba como primera compra y volvía
+-- a tocar la ficha (y rellenaba un teléfono o ciudad que el equipo había vaciado).
+create or replace function private.customers_from_order()
+returns trigger language plpgsql security definer set search_path = '' as $$
+begin
+  if new.status in ('paid', 'preparing', 'needs_attention', 'shipped', 'delivered')
+     and (tg_op = 'INSERT' or old.status not in ('paid', 'preparing', 'needs_attention', 'shipped', 'delivered')) then
+    perform private.touch_customer(new.email, new.full_name, new.phone, new.address ->> 'city', 'tienda', 'trigger');
+  end if;
+  return new;
+end;
+$$;
+
 -- Derecho de supresión: cuando admin_crm_customer_forget anonimiza un pedido,
 -- también se van su nota interna, el texto libre de su historial y los valores
 -- del registro de cambios de ese pedido (se quedan importes, fechas y estados).
@@ -544,18 +712,19 @@ revoke all on public.order_events, public.order_refunds from anon, authenticated
 
 revoke all on function public.admin_orders(text, text), public.admin_order(bigint), public.admin_order_set_status(uuid, text),
   public.admin_orders_mark_shipped(uuid[]), public.admin_order_tracking(uuid, text, text), public.admin_order_note(uuid, text),
-  public.admin_order_refund_request(uuid, text), public.admin_order_refund_record(uuid, integer, text),
+  public.admin_order_refund_request(uuid, text), public.admin_order_refund_record(uuid, integer, text, text),
   public.admin_orders_export(uuid[], text, text, text), public.orders_refund_from_stripe(text, text, text, jsonb)
   from public, anon, authenticated;
 grant execute on function public.admin_orders(text, text), public.admin_order(bigint), public.admin_order_set_status(uuid, text),
   public.admin_orders_mark_shipped(uuid[]), public.admin_order_tracking(uuid, text, text), public.admin_order_note(uuid, text),
-  public.admin_order_refund_request(uuid, text), public.admin_order_refund_record(uuid, integer, text),
+  public.admin_order_refund_request(uuid, text), public.admin_order_refund_record(uuid, integer, text, text),
   public.admin_orders_export(uuid[], text, text, text)
   to authenticated;
 grant execute on function public.orders_refund_from_stripe(text, text, text, jsonb) to service_role;
 
 revoke all on function private.order_event(uuid, text, text), private.order_audit_view(uuid), private.order_move_error(text, text, text),
   private.order_matches(public.orders, text), private.order_in_tab(text, text), private.order_row(public.orders),
-  private.apply_refund(uuid, integer, text, text), private.order_set_status(uuid, text), private.orders_forget(),
-  private.customer_facts(public.customers)
+  private.apply_refund(uuid, integer, text, text), private.refund_not_done(uuid, integer, text, text, text),
+  private.order_euros(integer), private.order_set_status(uuid, text), private.orders_forget(),
+  private.customer_facts(public.customers), private.customers_from_order()
   from public, anon, authenticated;
