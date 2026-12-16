@@ -55,9 +55,28 @@ export function readItems(f: FormData): CustomItem[] {
   return items;
 }
 
+/** Límites de las preferencias (los mismos que private.valid_preferences en la base). */
+export const PREFS = { keys: 20, key: 40, value: 200 } as const;
+
+/** Filas «pref_clave_N» + «pref_valor_N» → objeto. Fila a medias, fuera; clave repetida (sin mirar mayúsculas), gana la última. */
+export function readPreferences(f: FormData): Record<string, string> {
+  const byKey = new Map<string, [string, string]>();
+  for (let i = 0; i < 40; i++) {
+    const k = text(f, `pref_clave_${i}`, PREFS.key);
+    const v = text(f, `pref_valor_${i}`, PREFS.value);
+    if (!k || !v) continue;
+    const id = k.toLowerCase();
+    if (!byKey.has(id) && byKey.size >= PREFS.keys) continue;
+    byKey.delete(id);
+    byKey.set(id, [k, v]);
+  }
+  return Object.fromEntries(byKey.values());
+}
+
 export function readCustomer(f: FormData) {
   const kind = text(f, 'tipo', 20) as CustomerKind;
   return {
+    preferences: readPreferences(f),
     email: text(f, 'email', 200).toLowerCase(),
     name: text(f, 'nombre', 120),
     phone: text(f, 'telefono', 30),

@@ -3,6 +3,7 @@ import { notFound } from 'next/navigation';
 import { Flash } from '@/components/panel/Flash';
 import { addCustomerNote, forgetCustomer, saveCustomer, withdrawConsent } from '@/modules/crm/actions';
 import { CONSENT_VIA, customCode, euros, initials, KIND_LABEL, segmentsOf, shortDate, STAGE_LABEL, type CustomerDetail } from '@/modules/crm/domain';
+import { PREFS } from '@/modules/crm/forms';
 import { getCustomer } from '@/modules/crm/source';
 import { requireStaff } from '@/modules/panel/auth';
 
@@ -37,6 +38,7 @@ export default async function Cliente({ params, searchParams }: { params: Promis
   const items = timeline(c).filter((l) => tab === 'all' || l.kind === tab);
   const segs = segmentsOf(c, now);
   const prefs = Object.entries(c.preferences ?? {});
+  const prefRows = [...prefs, ...Array.from({ length: Math.max(0, Math.min(3, PREFS.keys - prefs.length)) }, () => ['', ''] as [string, string])];
   const tabs: [string, string][] = [['all', 'Actividad'], ['ped', 'Pedidos'], ['cus', 'Customs']];
   return (
     <>
@@ -138,6 +140,16 @@ export default async function Cliente({ params, searchParams }: { params: Promis
                     </select>
                   </label>
                   <label className="pn-field is-wide"><span className="pn-m">Etiquetas</span><input className="pn-in" name="etiquetas" defaultValue={c.tags.join(', ')} /></label>
+                  <fieldset className="pn-fieldset is-wide">
+                    <legend className="pn-m">Preferencias</legend>
+                    <p className="pn-dim pn-small">Talla, colores, cómo paga… Hasta {PREFS.keys}. Para quitar una, vacía la fila.</p>
+                    {prefRows.map(([k, v], i) => (
+                      <div className="pn-inline" key={i}>
+                        <input className="pn-in pn-grow" name={`pref_clave_${i}`} defaultValue={k} placeholder="Qué" aria-label={`Preferencia ${i + 1}`} maxLength={PREFS.key} />
+                        <input className="pn-in pn-grow2" name={`pref_valor_${i}`} defaultValue={v} placeholder="Cuál" aria-label={`Valor de la preferencia ${i + 1}`} maxLength={PREFS.value} />
+                      </div>
+                    ))}
+                  </fieldset>
                   <div className="is-wide"><button className="pn-btn is-main" type="submit">Guardar</button></div>
                 </form>
               </details>

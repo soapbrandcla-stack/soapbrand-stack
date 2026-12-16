@@ -19,6 +19,7 @@ const ERRORES: Record<string, string> = {
   invalid_customer: 'Revisa los datos del cliente.',
   unknown_customer: 'Ese cliente no existe (o se borró).',
   unknown_custom: 'Ese encargo no existe.',
+  invalid_preferences: 'Revisa las preferencias: como mucho 20, con nombre y valor cortos.',
   invalid_consent: 'Elige cómo lo pidió el cliente.',
   confirmar: 'Para borrar, escribe BORRAR en la casilla.',
   error: 'No se ha podido guardar. Inténtalo otra vez; si sigue, avisa.',

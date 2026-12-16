@@ -4,7 +4,7 @@ import {
   attention, canMove, customCode, customerStats, filterCustomers, initials, nextStage, pipelineStats, profitability, segmentsOf,
   type CustomerFacts, type CustomSummary,
 } from '@/modules/crm/domain';
-import { euroInput, parseTags, readItems, readQuoteLines } from '@/modules/crm/forms';
+import { euroInput, parseTags, readCustomer, readItems, readQuoteLines } from '@/modules/crm/forms';
 
 const NOW = new Date('2026-12-15T12:00:00Z');
 const form = (o: Record<string, string>) => { const f = new FormData(); for (const [k, v] of Object.entries(o)) f.set(k, v); return f; };
@@ -120,3 +120,24 @@ describe('formularios del panel', () => {
     expect(parseTags(' VIP, vip , Boda,, ')).toEqual(['VIP', 'Boda']);
   });
 });
+
+describe('preferencias del cliente', () => {
+  it('filas clave/valor → objeto; las filas a medias se ignoran; la última clave repetida gana', () => {
+    const p = readCustomer(form({
+      pref_clave_0: ' Talla ', pref_valor_0: ' M ', pref_clave_1: 'Pago', pref_valor_1: '', pref_clave_2: '', pref_valor_2: 'huérfano',
+      pref_clave_3: 'talla', pref_valor_3: 'L',
+    })).preferences;
+    expect(p).toEqual({ talla: 'L' });
+    expect(readCustomer(form({ pref_clave_0: 'Colección', pref_valor_0: 'Organic Fusion' })).preferences).toEqual({ Colección: 'Organic Fusion' });
+  });
+
+  it('límites: 20 claves, 40 caracteres por clave y 200 por valor', () => {
+    const many: Record<string, string> = {};
+    for (let i = 0; i < 25; i++) { many[`pref_clave_${i}`] = `clave ${i}`; many[`pref_valor_${i}`] = 'x'; }
+    expect(Object.keys(readCustomer(form(many)).preferences)).toHaveLength(20);
+    const long = readCustomer(form({ pref_clave_0: 'k'.repeat(60), pref_valor_0: 'v'.repeat(300) })).preferences;
+    expect(Object.keys(long)[0]).toHaveLength(40);
+    expect(Object.values(long)[0]).toHaveLength(200);
+  });
+});
+

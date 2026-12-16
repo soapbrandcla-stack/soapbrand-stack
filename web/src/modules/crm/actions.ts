@@ -12,7 +12,7 @@ import { EMAIL_RE } from '@/lib/email';
 import { readCustomData, readCustomer, readItems, readNewCustom, readQuoteLines } from './forms';
 
 const KNOWN = ['forbidden', 'custom_closed', 'reason_required', 'reopen_to_solicitud', 'quote_required', 'invalid_stage',
-  'quote_locked', 'invalid_email', 'invalid_note', 'invalid_custom', 'invalid_customer', 'unknown_customer', 'unknown_custom', 'invalid_consent'];
+  'quote_locked', 'invalid_email', 'invalid_note', 'invalid_custom', 'invalid_customer', 'unknown_customer', 'unknown_custom', 'invalid_consent', 'invalid_preferences'];
 
 /** Error de la base → código corto para la URL (?error=…). */
 function code(message: string): string {

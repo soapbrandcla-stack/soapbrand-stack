@@ -102,6 +102,17 @@ create trigger staff_audit after insert or update or delete on public.staff
 -- -----------------------------------------------------------------------------
 -- Clientes
 -- -----------------------------------------------------------------------------
+-- Preferencias de un cliente: objeto plano de textos, como mucho 20 claves de
+-- 40 caracteres y valores de 200 (los mismos límites que readPreferences en TS).
+create or replace function private.valid_preferences(p jsonb)
+returns boolean language sql immutable set search_path = '' as $$
+  select jsonb_typeof(p) = 'object'
+    and (select count(*) from jsonb_object_keys(p)) <= 20
+    and not exists (select 1 from jsonb_each(p) e
+                    where jsonb_typeof(e.value) <> 'string' or char_length(e.key) not between 1 and 40
+                       or char_length(e.value #>> '{}') not between 1 and 200)
+$$;
+
 create table public.customers (
   id uuid primary key default gen_random_uuid(),
   email text not null unique check (email = lower(email) and email ~ '^[^@[:space:]]+@[^@[:space:]]+\.[^@[:space:]]+$'),
@@ -110,7 +121,7 @@ create table public.customers (
   city text check (char_length(city) <= 120),
   kind text not null default 'particular' check (kind in ('particular', 'artista', 'empresa')),
   tags text[] not null default '{}' check (cardinality(tags) <= 20),
-  preferences jsonb not null default '{}'::jsonb,
+  preferences jsonb not null default '{}'::jsonb check (private.valid_preferences(preferences)),
   marketing_consent boolean not null default false,
   consent_at timestamptz,
   source text check (char_length(source) <= 80),
@@ -512,6 +523,9 @@ begin
   if jsonb_typeof(p_data) is distinct from 'object' or v_kind not in ('particular', 'artista', 'empresa') then
     raise exception 'invalid_customer' using errcode = '22023';
   end if;
+  if p_data ? 'preferences' and not private.valid_preferences(p_data -> 'preferences') then
+    raise exception 'invalid_preferences' using errcode = '22023';
+  end if;
   select coalesce(array_agg(distinct left(btrim(t), 40)) filter (where btrim(t) <> ''), '{}')
   into v_tags from jsonb_array_elements_text(coalesce(p_data -> 'tags', '[]'::jsonb)) t;
 
@@ -533,6 +547,9 @@ begin
       tags = (array(select t from unnest(c.tags) t
                     union all
                     select t from unnest(v_tags) t where lower(t) not in (select lower(x) from unnest(c.tags) x)))[1:20],
+      -- Preferencias: se suman las claves nuevas; las que ya había se quedan como estaban.
+      preferences = case when p_data ? 'preferences' and private.valid_preferences((p_data -> 'preferences') || c.preferences)
+                         then (p_data -> 'preferences') || c.preferences else c.preferences end,
       updated_at = now()
     where c.id = v_id and c.anonymized_at is null;
   else
@@ -542,7 +559,7 @@ begin
       city = case when p_data ? 'city' then left(nullif(btrim(p_data ->> 'city'), ''), 120) else city end,
       kind = v_kind,
       tags = case when p_data ? 'tags' then v_tags else tags end,
-      preferences = case when jsonb_typeof(p_data -> 'preferences') = 'object' then p_data -> 'preferences' else preferences end,
+      preferences = case when p_data ? 'preferences' then p_data -> 'preferences' else preferences end,
       updated_at = now()
     where id = v_id and anonymized_at is null;
   end if;
@@ -884,7 +901,7 @@ grant execute on function public.customs_request_submit(jsonb) to service_role;
 
 revoke all on function private.staff_role(), private.require_role(text[]), private.log(text, uuid, jsonb, text),
   private.touch_customer(text, text, text, text, text, text), private.set_consent(uuid, boolean, text, text, text), private.customer_facts(public.customers),
-  private.custom_summary(public.customs), private.workshop_rate(), private.assert_customer_live(uuid), private.custom_types(), private.diff(jsonb, jsonb), private.redact(jsonb),
+  private.custom_summary(public.customs), private.workshop_rate(), private.assert_customer_live(uuid), private.custom_types(), private.valid_preferences(jsonb), private.diff(jsonb, jsonb), private.redact(jsonb),
   private.staff_audit(), private.custom_audit_view(uuid),
   private.customers_from_order(), private.customers_from_waitlist()
   from public, anon, authenticated;

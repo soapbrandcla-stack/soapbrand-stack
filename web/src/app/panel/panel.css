@@ -143,3 +143,8 @@ textarea.pn-in { padding: 10px 12px; resize: vertical; min-height: 72px; }
 @media (prefers-reduced-motion: reduce) { .pn * { transition: none !important; animation: none !important; } }
 .pn-consents { margin: 12px 0 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 8px; font-size: 13px; }
 .pn-gap-top { margin-top: 12px; }
+.pn-fieldset { display: flex; flex-direction: column; gap: 8px; margin: 0; padding: 0; border: 0; min-width: 0; }
+.pn-fieldset legend { padding: 0; margin-bottom: 4px; }
+.pn-small { margin: 0; font-size: 13px; }
+.pn-grow { flex: 1 1 120px; }
+.pn-grow2 { flex: 2 1 160px; }

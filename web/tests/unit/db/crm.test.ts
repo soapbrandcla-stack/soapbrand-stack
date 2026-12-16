@@ -108,6 +108,21 @@ describe('un email, una ficha', () => {
     expect(await one(shop, 'public.admin_crm_customer($1::uuid)', [bare])).toMatchObject({ name: 'Pau', phone: '611', city: 'Reus', kind: 'empresa' });
   });
 
+  it('preferencias: objeto plano de textos cortos, como mucho 20', async () => {
+    const id = await one<string>(shop, `public.admin_crm_customer_save(null, $1::jsonb)`, [JSON.stringify({ email: 'p@correo.es' })]);
+    const save = (preferences: unknown) => one(shop, 'public.admin_crm_customer_save($1::uuid, $2::jsonb)', [id, JSON.stringify({ name: 'P', preferences })]);
+    await save({ Talla: 'M', 'Pago habitual': 'Bizum' });
+    expect((await one<{ preferences: object }>(shop, 'public.admin_crm_customer($1::uuid)', [id])).preferences).toEqual({ Talla: 'M', 'Pago habitual': 'Bizum' });
+    const many = Object.fromEntries(Array.from({ length: 21 }, (_, i) => [`k${i}`, 'v']));
+    await expect(save(many)).rejects.toThrow(/invalid_preferences/);
+    await expect(save({ ['k'.repeat(41)]: 'v' })).rejects.toThrow(/invalid_preferences/);
+    await expect(save({ k: 'v'.repeat(201) })).rejects.toThrow(/invalid_preferences/);
+    await expect(save({ k: { anidado: 'no' } })).rejects.toThrow(/invalid_preferences/);
+    await expect(save(['no'])).rejects.toThrow(/invalid_preferences/);
+    await save({});
+    expect((await one<{ preferences: object }>(shop, 'public.admin_crm_customer($1::uuid)', [id])).preferences).toEqual({});
+  });
+
   it('borrar datos: solo el dueño; se van los datos personales y se quedan los importes', async () => {
     const created = await createOrder(db, [{ variant_id: variantId('gorro-espuma', 'ÚNICA'), quantity: 1 }]);
     await db.query(`update public.orders set status = 'paid' where id = $1`, [created.order_id]);
