@@ -2,13 +2,12 @@ import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { ArtSwatch } from '@/components/ArtSwatch';
 import { CareLabel } from '@/components/CareLabel';
-import { ProductArt } from '@/components/ProductArt';
+import { FotoPendiente } from '@/components/FotoPendiente';
 import { ProductCard } from '@/components/ProductCard';
 import { VariantPicker } from '@/components/VariantPicker';
 import { formatEuros } from '@/lib/money';
 import { siteUrl } from '@/lib/env';
 import { stockLabel, variantLabel } from '@/modules/catalog/domain';
-import { roomSprite } from '@/modules/catalog/room';
 import { getCatalog } from '@/modules/catalog/source';
 import { addToBag } from '@/modules/checkout/actions';
 import { SHIPPING_RATES } from '@/modules/checkout/quote';
@@ -57,7 +56,7 @@ export default async function ProductPage({ params, searchParams }: { params: Pr
           {photos.length ? (
             <div className="tk-photos">{photos.map((p, i) => <img key={p.url} src={p.url} alt={p.alt || product.name} loading={i ? 'lazy' : 'eager'} />)}</div>
           ) : (
-            <div className="tk-stage"><ProductArt id={`p-${product.slug}`} sprite={roomSprite(support.slug)} spec={art.pattern} label={`${product.name}: ${support.name} con el arte ${art.name}`} /></div>
+            <div className="tk-stage"><FotoPendiente label={product.name} /></div>
           )}
           <div className="tk-detail">
             <ArtSwatch id={`d-${art.slug}`} spec={art.pattern} />

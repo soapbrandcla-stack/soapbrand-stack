@@ -3,7 +3,9 @@
  * Códigos de celda:
  *   p arte · q arte en sombra · h arte con brillo · k ribete (arte muy oscuro)
  *   w detalle crema · a papel · f marco · n cartón · m metal (percha) · o contorno · . vacío
- * El componente ProductArt rellena p/q/h/k con el patrón del arte.
+ * Se rellenaban p/q/h/k con el patrón del arte en las tarjetas de la tienda. Desde el 16/12
+ * (decisión del dueño) la tienda y el panel solo enseñan fotos reales o «Foto pendiente»:
+ * el pixel art es solo de la lavandería (src/room/), que dibuja sus propios sprites.
  */
 import type { RoomSprite } from './room';
 
