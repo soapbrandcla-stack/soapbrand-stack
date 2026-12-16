@@ -68,7 +68,7 @@ export default async function Pedidos({ searchParams }: { searchParams: Promise<
               <tbody>
                 {orders.map((o) => (
                   <tr key={o.id}>
-                    {write && <td className="pn-pick"><input type="checkbox" name="ids" value={o.id} aria-label={`Seleccionar pedido #${o.number}`} /></td>}
+                    {write && <td className="pn-pick"><label className="pn-hit"><input type="checkbox" name="ids" value={o.id} aria-label={`Seleccionar pedido #${o.number}`} /></label></td>}
                     <th scope="row"><Link className="pn-mono" href={`/panel/pedidos/${o.number}`}>#{o.number}</Link></th>
                     <td className="pn-dim pn-mono pn-xsmall">{dayTime(o.paid_at ?? o.created_at)}</td>
                     <td><span className="pn-stack-tight"><span>{o.full_name}</span><span className="pn-dim pn-xsmall">{ZONE_LABEL[o.zone] ?? o.zone}</span></span></td>

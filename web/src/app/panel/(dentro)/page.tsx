@@ -52,7 +52,7 @@ export default async function Inicio({ searchParams }: { searchParams: Promise<{
             <div className="pn-card pn-kpi"><dt className="pn-m">Customs abiertos</dt><dd><strong>{open.length}</strong></dd><dd className="pn-dim">{euros(p.openCents)} en juego</dd></div>
             <div className="pn-card pn-kpi"><dt className="pn-m">Lo urgente</dt><dd><strong>{urgent.length + review.length}</strong></dd><dd className="pn-dim">Entregas cerca o presupuestos sin respuesta</dd></div>
             <div className="pn-card pn-kpi"><dt className="pn-m">Clientes</dt><dd><strong>{c.total}</strong></dd><dd className="pn-dim">+{c.newThisMonth} este mes</dd></div>
-            <div className="pn-card pn-kpi"><dt className="pn-m">Ventas y margen</dt><dd><strong>—</strong></dd><dd className="pn-dim">Llegan con Pedidos y Finanzas</dd></div>
+            <div className="pn-card pn-kpi"><dt className="pn-m">Ventas y margen</dt><dd><strong>—</strong></dd><dd className="pn-dim">Llegan con Finanzas</dd></div>
           </dl></section>
           <div className="pn-split">
             <section className="pn-card" aria-labelledby="urgente">

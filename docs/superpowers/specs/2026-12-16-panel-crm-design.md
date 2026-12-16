@@ -12,14 +12,19 @@ El canvas agrupa el panel en tres bloques: *Operación* (pedidos, market, colecc
 |---|---|---|
 | 00 · Acceso | `/panel/acceso` | Hecho: email → código del correo → código de la app (TOTP). Alta del factor la primera vez. |
 | Componente · Menú | `src/components/panel/PanelNav.tsx` | Hecho, con las secciones por rol; las que faltan salen como «pronto». |
-| 01 · Inicio | `/panel` | Parcial: saludo, customs abiertos, lo urgente, clientes. Ventas/margen esperan a Pedidos y Finanzas. |
+| 01 · Inicio | `/panel` | Parcial: saludo, por preparar, customs abiertos, lo urgente (con pedidos a revisar), últimos pedidos, clientes. Ventas/margen esperan a Finanzas. |
 | 07 · Customs · embudo | `/panel/customs` | Hecho: tablero por fases, filtro por tipo de cliente, vista lista, KPIs (en juego, cierre, ticket medio, plazo), perdidos del trimestre. |
 | 08 · Custom | `/panel/customs/[id]` | Hecho: fases, briefing, piezas con horas y material, conversación, presupuesto por líneas, señal y pendiente, rentabilidad real, mover/perder. |
 | — | `/panel/customs/nuevo` | Hecho. |
 | 09 · Clientes | `/panel/clientes` | Hecho: segmentos (repiten, VIP, customs, solo lista de espera, dormidos 6 m), búsqueda, KPIs. |
 | 10 · Cliente | `/panel/clientes/[id]` | Hecho: historial unificado (pedidos, customs, lista de espera, notas), preferencias, consentimientos, notas, editar, borrar datos. |
 | — | `/panel/clientes/nuevo` | Hecho. |
-| 02–06, 11–14 | — | Siguientes bloques (ver abajo). |
+| 02 · Pedidos | `/panel/pedidos` | Hecho (Fase 2): pestañas por estado con conteo, búsqueda, tabla (tarjetas en móvil), selección múltiple, «Marcar como enviados», KPIs. |
+| — | `/panel/pedidos/exportar` | Hecho: CSV (dueño y tienda), auditado. |
+| — | `/panel/pedidos/etiquetas?ids=…` | Hecho: página de impresión (`@media print`). |
+| 03 · Pedido | `/panel/pedidos/[numero]` | Hecho: estado, «cobrado sin stock», piezas, historial, nota interna, cliente, envío y seguimiento, pago, reembolso con confirmación. |
+| — | `/panel/<cualquier otra>` | 404 propia del panel (`[...resto]`) y `error.tsx` propios. |
+| 04–06, 11–14 | — | Siguientes bloques (ver abajo). |
 
 Además: el formulario público `/customs` **guarda la solicitud en el CRM** (fase «Solicitud» del tablero) y sigue mandando el correo; basta con que una de las dos cosas funcione.
 
@@ -41,6 +46,23 @@ Además: el formulario público `/customs` **guarda la solicitud en el CRM** (fa
 14. **Sesión y cabeceras**: cookies de sesión `httpOnly`, `secure` en producción y `sameSite=lax`; ningún cliente de Supabase en el navegador. `/panel` lleva CSP con nonce por petición (`src/modules/panel/csp.ts`), `noindex` y `no-store`. El alta del TOTP es una acción POST y solo después de comprobar que el usuario es del equipo.
 15. **Preferencias**: pares clave/valor editables en «Editar datos»; como mucho 20 claves, 40 caracteres por clave y 200 por valor, comprobado en el formulario y en la base.
 
+## Pedidos (02–03)
+
+Migración `20261216120000_panel_pedidos.sql`. Decisiones y supuestos:
+
+1. **Estados**: nuevo `preparing`. Camino `paid → preparing → shipped → delivered`; `needs_attention → preparing`; `refunded` **solo** por un reembolso total. Pasar a enviado exige nº de seguimiento. Regla en SQL (`private.order_move_error`, usada por `admin_order_set_status`) y en TS (`canMoveOrder`); un test recorre todas las combinaciones y comprueba que dicen lo mismo. Etiquetas: pagado, preparando, enviado, entregado, a revisar, reembolsado. `pending`/`expired`/`cancelled` solo en la pestaña «Sin pagar».
+2. **Historial** en `order_events` desde ahora (estado, envío, nota, reembolso, revisar), escrito por las funciones del panel y del webhook; «creado» y «pagado» se deducen al leer de `created_at`/`paid_at`, también para pedidos antiguos.
+3. **Roles**: leen dueño, tienda y taller (`admin_orders`, `admin_order`); escriben dueño y tienda; `admin_order_refund_record` solo dueño; la tienda **pide** el reembolso (`admin_order_refund_request`). Exportar CSV e imprimir etiquetas (`admin_orders_export`) solo dueño y tienda, y queda en `private.audit` (`orders_export`, con el propósito y cuántos).
+4. **«Marcar como enviados»** en bloque: todos deben estar en «preparando» y tener nº de seguimiento ya guardado; si uno falla, no se mueve ninguno (el error dice qué pedido). **Supuesto:** el seguimiento se apunta antes en la ficha de cada pedido.
+5. **Reembolsos**: acción del dueño que comprueba que la clave empieza por `sk_test_` (si no, error claro y no se llama a Stripe), llama a `stripe.refunds.create({ payment_intent, amount }, { idempotencyKey: 'refund-<pedido>-<importe>-<n>' })` y solo si va bien apunta con `admin_order_refund_record` (idempotente por id de reembolso, tabla `order_refunds`). Devuelve lo que queda por devolver (sin reembolsos parciales desde el panel; sí se registran los parciales que lleguen de Stripe). Confirmación sin JS con `?reembolsar=1`.
+6. **Stock al reembolsar**: vuelve al Market **solo** si el reembolso es total y el pedido estaba pagado o preparando (nunca enviado): en esos estados el pago ya descontó esa unidad, así que no choca con otra venta. En «a revisar» no se toca (puede ser cobro sin stock, sin descontar, o importe distinto, descontado) y queda un evento «revisar a mano». Enviados/entregados y parciales tampoco tocan stock.
+7. **Webhook**: `refund.created`/`refund.updated` con estado `succeeded`, y `charge.refunded` si trae la lista de reembolsos, van a `orders_refund_from_stripe` (solo `service_role`), idempotente por evento y por reembolso; un reembolso del panel que llega luego por el webhook no cuenta dos veces. Hay que suscribir esos eventos en el endpoint de Stripe. Los correos del webhook solo salen con eventos `checkout.session.*`.
+8. **Pago**: método, comisión y neto no se guardan todavía. Sin dato, la ficha dice «Stripe Checkout» y «Pendiente» (comisión y neto llegan con Finanzas). «Ver en Stripe» enlaza al panel **de prueba** solo con `payment_intent`.
+9. **Fotos de pieza**: la primera de `product_images` (por `position`); si no hay, hueco «Sin foto». Nunca el mockup. La CSP del panel admite imágenes del origen HTTPS de Supabase.
+10. **CRM**: «preparando» cuenta como compra y lo reembolsado no suma al gastado (`private.customer_facts`). Al borrar datos de un cliente, un trigger quita la nota interna, el texto libre del historial del pedido y los valores del registro de ese pedido.
+11. **CSV**: punto y coma, UTF-8 con BOM, importes en euros con coma, celdas que empiezan por `= + - @` (o tabulador/retorno) prefijadas con `'`.
+12. **Modo demo**: pedidos #1038–#1045 del canvas (`src/modules/orders/demo.ts`); lo que el canvas no da va como `TODO-MATERIAL`; donde ponía Bizum, el método queda sin dato.
+
 ## Supuestos que conviene confirmar
 
 - Acceso en **tres pasos** (código por correo y luego código de app). El canvas dibuja email → código de app; Supabase necesita un primer factor, y con código por correo no hay contraseñas que guardar.
@@ -50,13 +72,14 @@ Además: el formulario público `/customs` **guarda la solicitud en el CRM** (fa
 
 ## Puesta en marcha (cuando toque, en un proyecto de prueba)
 
-1. Ejecutar `web/supabase/migrations/20261216090000_panel_crm.sql` después de la de la tienda.
+1. Ejecutar `web/supabase/migrations/20261216090000_panel_crm.sql` después de la de la tienda, y luego `20261216120000_panel_pedidos.sql`.
+   En Stripe (modo prueba), añadir al endpoint del webhook los eventos `refund.created`, `refund.updated` y `charge.refunded`.
 2. Supabase → *Auth → Providers → Email*: activar, desactivar «Allow new users to sign up» y poner en la plantilla del correo el código (`{{ .Token }}`).
 3. Supabase → *Auth → Multi-Factor*: activar TOTP. Opcional: time-box de sesión a 12 h.
 4. Crear los usuarios del equipo en *Auth → Users* y darles rol: `insert into public.staff (user_id, name, role) values ('<uuid>', 'Albert', 'dueno');`
 
 ## Siguientes bloques (propuesta)
 
-1. **Operación**: Pedidos (estados preparando/enviado, a revisar y reembolso por Stripe en modo test), Market y stock, Colecciones y drops.
+1. **Operación**: ~~Pedidos~~ (hecho, ver «Pedidos (02–03)»), Market y stock, Colecciones y drops.
 2. **Control**: Taller (órdenes y fichaje de horas, que alimenta `custom_items`), Finanzas (gastos, comisiones, margen por colección), Contenido web, Ajustes y equipo (invitar, roles, tarifas).
 3. CRM, segunda vuelta: enlace de pago de la señal, PDF de presupuesto, correos a segmentos solo con consentimiento, arrastre en el tablero.
