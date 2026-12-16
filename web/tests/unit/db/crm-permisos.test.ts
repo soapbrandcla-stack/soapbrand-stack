@@ -36,7 +36,10 @@ describe('permisos de las funciones admin_*', () => {
       'admin_crm_customer_note', 'admin_crm_customer_forget', 'admin_crm_custom_create', 'admin_crm_custom_move',
       'admin_crm_custom_note', 'admin_crm_custom_save', 'admin_orders', 'admin_order', 'admin_order_set_status',
       'admin_orders_mark_shipped', 'admin_order_tracking', 'admin_order_note', 'admin_order_refund_request',
-      'admin_order_refund_record', 'admin_orders_export']) expect(names).toContain(n);
+      'admin_order_refund_record', 'admin_orders_export',
+      // Market y Pieza (20261216130000_panel_market.sql)
+      'admin_market', 'admin_product', 'admin_product_save', 'admin_product_publish', 'admin_product_unpublish', 'admin_variant_save',
+      'admin_stock_adjust', 'admin_product_image_add', 'admin_product_image_remove', 'admin_product_image_reorder']) expect(names).toContain(n);
   });
 
   // Lo único que el taller puede usar: ver pedidos (spec general, «Roles»). Si llega otra, añádela aquí a propósito.
@@ -92,12 +95,20 @@ describe('permisos de las funciones admin_*', () => {
 describe('esquema private', () => {
   // Funciones de la tienda que el catálogo público usa a través de vistas y políticas (migración de la tienda).
   const TIENDA = ['drop_open', 'drop_visible', 'held', 'order_summary', 'shipping_cents', 'shipping_zone'];
+  // Las políticas de Storage (bucket «productos») la llaman como authenticated: solo dice si quien llama es dueño o tienda con aal2.
+  const STORAGE = ['can_manage_catalog'];
 
   it('ninguna función del panel se puede ejecutar como anon o authenticated', async () => {
     const open = (await db.query<{ name: string }>(`
       select p.proname as name from pg_proc p where p.pronamespace = 'private'::regnamespace
         and (has_function_privilege('anon', p.oid, 'execute') or has_function_privilege('authenticated', p.oid, 'execute'))
-      order by 1`)).rows.map((r) => r.name).filter((n) => !TIENDA.includes(n));
+      order by 1`)).rows.map((r) => r.name).filter((n) => !TIENDA.includes(n) && !STORAGE.includes(n));
     expect(open).toEqual([]);
+  });
+
+  it('can_manage_catalog: authenticated sí, anon no', async () => {
+    const ok = (await db.query<{ a: boolean; b: boolean }>(`select has_function_privilege('authenticated', 'private.can_manage_catalog()', 'execute') as a,
+      has_function_privilege('anon', 'private.can_manage_catalog()', 'execute') as b`)).rows[0]!;
+    expect(ok).toEqual({ a: true, b: false });
   });
 });

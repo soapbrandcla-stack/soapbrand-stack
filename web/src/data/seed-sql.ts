@@ -1,4 +1,4 @@
-/* Convierte la semilla en SQL para supabase/seed.sql (y para las pruebas). */
+/* Convierte la semilla en SQL para supabase/seed.sql (y para las pruebas). Las piezas de la semilla están publicadas. */
 import type { Seed } from './seed';
 
 const q = (s: string | null) => (s === null ? 'null' : `'${s.replace(/'/g, "''")}'`);
@@ -14,8 +14,8 @@ export function seedSql(seed: Seed): string {
   out.push(seed.artworks.map((a) => row([q(a.id), q(a.slug), q(a.name), q(a.kind), q(a.story), j(a.pattern)])).join(',\n') + ';', '');
   out.push('insert into public.supports (id, slug, name, category, options, wear) values');
   out.push(seed.supports.map((s) => row([q(s.id), q(s.slug), q(s.name), q(s.category), arr(s.options), s.wear ? j(s.wear) : 'null'])).join(',\n') + ';', '');
-  out.push('insert into public.products (id, slug, drop_id, artwork_id, support_id, name, description, care, color) values');
-  out.push(seed.products.map((p) => row([q(p.id), q(p.slug), q(p.dropId), q(p.artworkId), q(p.supportId), q(p.name), q(p.description), q(p.care), q(p.color)])).join(',\n') + ';', '');
+  out.push('insert into public.products (id, slug, drop_id, artwork_id, support_id, name, description, care, color, status) values');
+  out.push(seed.products.map((p) => row([q(p.id), q(p.slug), q(p.dropId), q(p.artworkId), q(p.supportId), q(p.name), q(p.description), q(p.care), q(p.color), q('published')])).join(',\n') + ';', '');
   out.push('insert into public.variants (id, product_id, sku, options, price_cents, stock) values');
   out.push(seed.variants.map((v) => row([q(v.id), q(v.productId), q(v.sku), j(v.options), String(v.priceCents), String(v.stock)])).join(',\n') + ';', '');
   return out.join('\n');

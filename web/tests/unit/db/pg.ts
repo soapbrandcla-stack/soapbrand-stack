@@ -22,10 +22,24 @@ const AUTH_STUB = `
   grant usage on schema auth to anon, authenticated, service_role;
 `;
 
-export async function freshDb(): Promise<PGlite> {
+// Lo mínimo de Supabase Storage para probar las políticas del bucket «productos» (opcional).
+const STORAGE_STUB = `
+  create schema storage;
+  create table storage.buckets (id text primary key, name text not null, public boolean not null default false,
+    file_size_limit bigint, allowed_mime_types text[]);
+  create table storage.objects (id uuid primary key default gen_random_uuid(), bucket_id text references storage.buckets (id),
+    name text not null, owner uuid, created_at timestamptz not null default now(), unique (bucket_id, name));
+  alter table storage.objects enable row level security;
+  grant usage on schema storage to anon, authenticated, service_role;
+  grant select, insert, update, delete on storage.objects to anon, authenticated;
+  grant select on storage.buckets to anon, authenticated;
+`;
+
+export async function freshDb(opts: { storage?: boolean } = {}): Promise<PGlite> {
   const db = new PGlite();
   await db.exec(`create role anon nologin; create role authenticated nologin; create role service_role nologin bypassrls;`);
   await db.exec(AUTH_STUB);
+  if (opts.storage) await db.exec(STORAGE_STUB);
   for (const m of MIGRATIONS) await db.exec(m);
   await db.exec(seedSql(SEED));
   // Fechas relativas a hoy: el drop 01 abierto, el 02 anunciado y el 03 con llave.
