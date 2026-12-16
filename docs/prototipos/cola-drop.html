@@ -1,0 +1,329 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Prototipo · Cola del drop y contador honesto · SOAPBRXND</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;700&family=Pinyon+Script&display=swap" rel="stylesheet">
+<style>
+  /* Sistema Expediente (mismos valores que web/src/app/globals.css) */
+  :root {
+    --tile: #0a0a0a; --paper: #111111; --line: #262626; --ink: #e8e6e1;
+    --soft: #b4b1ab; --muted: #9a9893; --neon: #ff3a2f;
+    --sans: 'IBM Plex Sans', 'Helvetica Neue', Arial, sans-serif;
+    --mono: 'IBM Plex Mono', ui-monospace, monospace;
+    --script: 'Pinyon Script', 'Snell Roundhand', cursive;
+  }
+  * { box-sizing: border-box; }
+  html { background: var(--tile); color: var(--ink); font-family: var(--sans); font-size: 16px; line-height: 1.5; }
+  body { margin: 0; }
+  a { color: var(--ink); }
+  :focus-visible { outline: 2px solid var(--neon); outline-offset: 3px; }
+  .skip { position: absolute; left: -999px; top: 8px; background: var(--neon); color: var(--tile); padding: 10px 16px; font-weight: 700; z-index: 99; }
+  .skip:focus { left: 8px; }
+  .wrap { max-width: 1080px; margin: 0 auto; padding: 0 clamp(16px, 3vw, 40px); }
+  .mono { font-family: var(--mono); font-size: 12px; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+  .red { color: var(--neon); }
+  .script { font-family: var(--script); font-weight: 400; letter-spacing: 0; }
+  .proto { background: #1a1a1a; border-bottom: 1px dashed #444; padding: 10px 0; }
+  .proto p { margin: 0; }
+  .bar { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px 24px; padding-top: 10px; padding-bottom: 10px; border-bottom: 1px solid var(--line); }
+  .logo { font-weight: 700; letter-spacing: .06em; }
+  .todo { display: inline-block; font-family: var(--mono); font-size: 11px; letter-spacing: .06em; color: var(--tile); background: #ffd36b; padding: 1px 6px; vertical-align: middle; }
+  h1 { margin: 6px 0 0; font-family: var(--script); font-weight: 400; font-size: clamp(48px, 8vw, 88px); line-height: 1.05; }
+  h2 { margin: 0; font-size: clamp(28px, 4vw, 40px); font-weight: 500; letter-spacing: -.02em; line-height: 1.1; }
+  h3 { margin: 0 0 8px; font-size: 20px; font-weight: 500; }
+  .sec { padding: clamp(32px, 6vw, 64px) 0; border-bottom: 1px solid var(--line); }
+  .lede { max-width: 56ch; color: var(--soft); font-size: 18px; }
+  fieldset { border: 1px solid var(--line); padding: 12px 16px 16px; margin: 24px 0; }
+  legend { padding: 0 6px; }
+  .seg { display: flex; flex-wrap: wrap; gap: 8px; }
+  .seg label { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 14px; border: 1px solid var(--line); background: var(--paper); cursor: pointer; font-family: var(--mono); font-size: 13px; }
+  .seg input { accent-color: var(--neon); width: 18px; height: 18px; }
+  .seg label:has(input:checked) { border-color: var(--neon); }
+  .card { display: grid; grid-template-columns: minmax(0, 1fr); gap: 28px; padding: clamp(18px, 3vw, 32px); border: 1px solid var(--line); background: var(--paper); }
+  @media (min-width: 760px) { .card { grid-template-columns: 220px minmax(0, 1fr); align-items: start; } }
+  .door { width: 200px; aspect-ratio: 1; margin: 0 auto; border: 1px solid var(--line); display: grid; place-items: center; background: var(--tile); }
+  .door > div { width: 82%; aspect-ratio: 1; border-radius: 50%; border: 12px solid #1d1d1d; display: grid; place-items: center; }
+  .door i { width: 70%; aspect-ratio: 1; border-radius: 50%; border: 2px dashed #3a3a3a; }
+  .is-spinning .door i { border-color: var(--neon); animation: spin 2.4s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .nums { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 12px; margin: 20px 0; }
+  .nums div { border: 1px solid var(--line); padding: 12px 14px; }
+  .nums dt { font-family: var(--mono); font-size: 12px; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+  .nums dd { margin: 4px 0 0; font-family: var(--mono); font-size: 40px; font-weight: 500; line-height: 1; }
+  .clock { font-family: var(--mono); font-size: clamp(44px, 8vw, 72px); font-weight: 500; color: var(--neon); line-height: 1; margin: 16px 0; }
+  .note { color: var(--soft); margin: 8px 0; }
+  .plain { border-left: 3px solid var(--line); padding-left: 12px; color: var(--ink); }
+  .actions { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 20px; }
+  .cta, .ghost { display: inline-flex; align-items: center; justify-content: center; min-height: 48px; padding: 0 22px; font: 700 16px var(--sans); text-decoration: none; cursor: pointer; }
+  .cta { background: var(--neon); color: var(--tile); border: 0; }
+  .cta:hover { background: #ff6d64; }
+  .ghost { background: transparent; color: var(--ink); border: 1px solid var(--soft); }
+  .ghost:hover { border-color: var(--ink); }
+  .ghost[disabled] { opacity: .5; cursor: not-allowed; }
+  .warn { margin-top: 16px; padding: 12px 14px; border: 1px solid var(--neon); }
+  details { margin-top: 24px; border-top: 1px dashed #333; padding-top: 16px; }
+  summary { cursor: pointer; min-height: 44px; display: flex; align-items: center; font-weight: 500; }
+  details li { margin: 6px 0; color: var(--soft); }
+  .stamp { display: inline-block; margin: 8px 0 16px; padding: 8px 18px; border: 3px solid var(--neon); color: var(--neon); font-family: var(--mono); font-weight: 500; font-size: 22px; letter-spacing: .16em; transform: rotate(-6deg); }
+  .cmp { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); gap: 20px; margin-top: 24px; }
+  .mini { border: 1px solid var(--line); background: var(--paper); padding: 16px; }
+  .mini .pic { aspect-ratio: 16 / 7; background: #1a1a1a; display: grid; place-items: center; color: var(--muted); font-family: var(--mono); font-size: 12px; margin: 10px 0; }
+  .mini p { margin: 6px 0; color: var(--soft); }
+  .strike { text-decoration: line-through; text-decoration-color: var(--neon); text-decoration-thickness: 2px; }
+  .out { margin-top: 16px; padding: 16px; border: 1px dashed #444; min-height: 76px; }
+  .out .why { font-family: var(--mono); font-size: 12px; color: var(--muted); margin-top: 8px; }
+  .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  footer { padding: 32px 0 56px; color: var(--muted); }
+  [hidden] { display: none !important; }
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { animation: none !important; transition: none !important; }
+  }
+</style>
+</head>
+<body>
+<a class="skip" href="#main">Saltar al contenido</a>
+
+<div class="proto" role="note">
+  <div class="wrap">
+    <p class="mono"><span class="red">PROTOTIPO</span> · Spec <code>2026-12-16-cola-drop-design.md</code>. Los números de esta página son de ejemplo para enseñar los estados; en la web salen de la base o no se enseñan.</p>
+  </div>
+</div>
+
+<header class="wrap bar">
+  <span class="logo">SOAPBRXND</span>
+  <span class="mono"><span class="red" aria-hidden="true">● </span>FICHADO 09:00 · LLEVO 10H 47MIN ODIANDO ESTO</span>
+</header>
+
+<main id="main" class="wrap">
+  <section class="sec" aria-labelledby="titulo">
+    <p class="mono">DROP 02 · SALA DE ESPERA · ABRE A LAS <span class="red">20:00</span></p>
+    <h1 id="titulo">Nombre del drop <span class="todo">TODO-MATERIAL</span></h1>
+    <p class="lede">Aquí se hace cola para entrar. Es una cola de verdad: los números que ves son personas que están ahora en esta sala, no decoración.</p>
+
+    <fieldset>
+      <legend class="mono">Estado (control del prototipo, no existe en la web)</legend>
+      <div class="seg" id="estados">
+        <label><input type="radio" name="estado" value="antes" checked> Antes de abrir</label>
+        <label><input type="radio" name="estado" value="cola"> En la cola</label>
+        <label><input type="radio" name="estado" value="turno"> Te toca</label>
+        <label><input type="radio" name="estado" value="agotado"> Agotado</label>
+      </div>
+    </fieldset>
+
+    <div class="card" id="card">
+      <div class="door" aria-hidden="true"><div><i></i></div></div>
+      <div>
+        <!-- Antes de abrir -->
+        <div data-estado="antes">
+          <h2 tabindex="-1">Estás dentro.</h2>
+          <p class="note">A las 20:00 se sortea el orden entre quienes estéis aquí. Llegar antes o después dentro de estos 15 minutos no cambia nada: el número de sorteo es secreto y lo pone la base al entrar.</p>
+          <dl class="nums">
+            <div><dt>En la sala ahora</dt><dd id="n-sala">83</dd></div>
+            <div><dt>Abre en</dt><dd id="n-abre">04:12</dd></div>
+          </dl>
+          <p class="plain">No recargues ni cierres la pestaña más de 2 minutos: pierdes el sitio.</p>
+        </div>
+
+        <!-- En la cola -->
+        <div data-estado="cola" hidden>
+          <h2 tabindex="-1">En la cola.</h2>
+          <dl class="nums">
+            <div><dt>Delante de ti</dt><dd id="n-delante">37</dd></div>
+            <div><dt>Detrás</dt><dd id="n-detras">112</dd></div>
+            <div><dt>En la sala</dt><dd id="n-total">150</dd></div>
+          </dl>
+          <p class="note" id="estimacion">Estimación: unos 6 min (media real de 9 turnos terminados).</p>
+          <p class="plain">No recargues ni cierres la pestaña más de 2 minutos: pierdes el sitio.</p>
+          <p class="note">Esto va lento a propósito: dejamos pasar a pocas personas a la vez para que nadie vea errores al pagar. Yo tampoco tengo prisa.</p>
+        </div>
+
+        <!-- Te toca -->
+        <div data-estado="turno" hidden>
+          <h2 tabindex="-1">Te toca.</h2>
+          <p class="note">Tienes este tiempo para meter algo en la bolsa y empezar a pagar:</p>
+          <p class="clock" id="reloj" aria-describedby="reloj-txt">10:00</p>
+          <p class="sr" id="reloj-txt">minutos y segundos que quedan de tu turno</p>
+          <div class="actions">
+            <a class="cta" href="#piezas">Ir a las piezas</a>
+            <button class="ghost" type="button" id="mas">Necesito más tiempo (+5 min)</button>
+          </div>
+          <div class="warn" id="aviso" hidden>
+            <strong>Quedan 2 minutos de tu turno.</strong> Si estás en ello, pide 5 minutos más (solo una vez).
+          </div>
+          <p class="plain" style="margin-top:20px">Pago con tarjeta, Link o PayPal. Precios con IVA (21 %) incluido. Al empezar a pagar, tus piezas quedan reservadas 15 minutos.</p>
+        </div>
+
+        <!-- Agotado -->
+        <div data-estado="agotado" hidden>
+          <h2 tabindex="-1">Agotado.</h2>
+          <span class="stamp" aria-hidden="true">VENDIDA</span>
+          <p class="note">Puede que vuelva alguna unidad si alguien no termina de pagar: te quedas en la cola 15 minutos más por si acaso. Si no vuelve nada, se cierra. Agotado es agotado.</p>
+          <div class="actions">
+            <a class="ghost" href="#lista">Avisadme del próximo drop</a>
+            <button class="ghost" type="button">Salir de la cola</button>
+          </div>
+        </div>
+
+        <details>
+          <summary>¿Cómo funciona la cola?</summary>
+          <ul>
+            <li>La sala abre 15 minutos antes. Quien entra antes de la hora recibe un número de sorteo secreto; a la hora se ordena por ese número.</li>
+            <li>Quien llega después de la hora va detrás, por orden de llegada.</li>
+            <li>Pasan pocas personas a la vez. Cada turno dura 10 minutos y se puede ampliar 5 una vez.</li>
+            <li>Si cierras la pestaña más de 2 minutos, el sitio pasa al siguiente.</li>
+            <li>«En la sala» cuenta las pestañas con la cola abierta en los últimos 2 minutos. «Delante» y «Detrás» salen de la misma cuenta. La estimación es la media real de los turnos que ya han terminado; si todavía no hay, no la damos.</li>
+            <li>Quien tenía llave ya ha podido comprar antes de la apertura.</li>
+          </ul>
+        </details>
+      </div>
+    </div>
+    <p class="sr" aria-live="polite" id="anuncio"></p>
+  </section>
+
+  <section class="sec" aria-labelledby="contador">
+    <p class="mono">FICHA DE UNA PIEZA DE UN DROP ABIERTO</p>
+    <h2 id="contador">El contador que no miente</h2>
+    <p class="lede">Solo se enseña si es una medida, tiene menos de 60 segundos y sale 2 o más (un «1» eres tú). Si algo falla, no se enseña nada.</p>
+    <fieldset>
+      <legend class="mono">Medida que llega del servidor (control del prototipo)</legend>
+      <div class="seg" id="medidas">
+        <label><input type="radio" name="medida" value="ok" checked> 4 pestañas, hace 12 s</label>
+        <label><input type="radio" name="medida" value="vieja"> 9 pestañas, hace 70 s</label>
+        <label><input type="radio" name="medida" value="solo"> 1 pestaña (tú), hace 5 s</label>
+        <label><input type="radio" name="medida" value="fallo"> Error de red</label>
+      </div>
+    </fieldset>
+    <div class="out" id="salida" aria-live="polite"></div>
+
+    <h3 style="margin-top:40px">Tarjeta del Market: antes y después</h3>
+    <div class="cmp">
+      <article class="mini" aria-label="Tarjeta hoy">
+        <p class="mono">HOY · <span class="red">ENGAÑOSO</span></p>
+        <div class="pic">FOTO · TODO-MATERIAL</div>
+        <p class="strike">7 personas mirando esta pieza</p>
+        <p class="mono">Número fijo calculado del nombre de la pieza: siempre el mismo, nadie lo ha medido.</p>
+      </article>
+      <article class="mini" aria-label="Tarjeta propuesta">
+        <p class="mono">PROPUESTA</p>
+        <div class="pic">FOTO · TODO-MATERIAL</div>
+        <p>QUEDAN 3/10 <span class="mono">(real: sale del stock)</span></p>
+        <p class="mono">Sin línea de «mirando». Si el dueño quiere el hueco: «Mirando: no lo sé y no me lo invento.»</p>
+      </article>
+    </div>
+  </section>
+
+  <section class="sec" id="piezas" aria-labelledby="piezas-t">
+    <h2 id="piezas-t">Las piezas</h2>
+    <p class="note">Aquí iría la rejilla del drop (componente <code>PieceCard</code> de la tienda). Sin turno, «La quiero» lleva a la sala de espera.</p>
+  </section>
+</main>
+
+<footer class="wrap">
+  <p class="mono" id="lista">Pago seguro con tarjeta, Link o PayPal · IVA incluido · Envíos a península y Baleares</p>
+</footer>
+
+<script>
+(() => {
+  const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const $ = (s) => document.querySelector(s);
+  const card = $('#card');
+  const anuncio = $('#anuncio');
+  let lastAnnounce = 0;
+  // Anuncios como mucho cada 15 s, salvo los urgentes (turno y aviso de tiempo).
+  function announce(text, urgent) {
+    const now = Date.now();
+    if (!urgent && now - lastAnnounce < 15000) return;
+    lastAnnounce = now;
+    anuncio.textContent = '';
+    setTimeout(() => { anuncio.textContent = text; }, 50);
+  }
+  const mmss = (s) => `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
+
+  /* ---- estados de la cola ---- */
+  let timers = [];
+  const clear = () => { timers.forEach(clearInterval); timers = []; };
+  function show(estado, focus) {
+    clear();
+    document.querySelectorAll('[data-estado]').forEach((el) => { el.hidden = el.dataset.estado !== estado; });
+    card.classList.toggle('is-spinning', !reduce && (estado === 'cola' || estado === 'turno'));
+    const h = document.querySelector(`[data-estado="${estado}"] h2`);
+    if (focus && h) h.focus();
+    if (estado === 'antes') {
+      let s = 252;
+      timers.push(setInterval(() => { s = Math.max(0, s - 1); $('#n-abre').textContent = mmss(s); }, 1000));
+    }
+    if (estado === 'cola') {
+      let delante = 37, detras = 112;
+      $('#n-delante').textContent = delante; $('#n-detras').textContent = detras; $('#n-total').textContent = delante + detras + 1;
+      announce(`En la cola. Delante de ti, ${delante} personas.`, true);
+      // Simulación: cada 15 s avanza la cola (en la web, cada consulta a queue_status).
+      timers.push(setInterval(() => {
+        delante = Math.max(0, delante - 6); detras += 3;
+        $('#n-delante').textContent = delante; $('#n-detras').textContent = detras; $('#n-total').textContent = delante + detras + 1;
+        if (delante === 0) { document.querySelector('input[value="turno"]').checked = true; show('turno', true); return; }
+        announce(`Delante de ti, ${delante} personas.`);
+      }, 15000));
+    }
+    if (estado === 'turno') {
+      let s = 600, extended = false;
+      const mas = $('#mas'), aviso = $('#aviso');
+      mas.disabled = false; mas.textContent = 'Necesito más tiempo (+5 min)'; aviso.hidden = true;
+      $('#reloj').textContent = mmss(s);
+      announce('Te toca. Tienes 10 minutos para meter algo en la bolsa y empezar a pagar.', true);
+      mas.onclick = () => {
+        if (extended) return;
+        extended = true; s += 300; aviso.hidden = true;
+        mas.disabled = true; mas.textContent = 'Ampliado: +5 min';
+        $('#reloj').textContent = mmss(s);
+        announce(`Turno ampliado. Quedan ${Math.ceil(s / 60)} minutos.`, true);
+      };
+      timers.push(setInterval(() => {
+        s = Math.max(0, s - 1);
+        $('#reloj').textContent = mmss(s);
+        if (s === 120) { aviso.hidden = extended; announce('Quedan 2 minutos de tu turno.', true); }
+        if (s === 0) { announce('Se acabó tu turno.', true); clear(); }
+      }, 1000));
+    }
+    if (estado === 'agotado') announce('Agotado. Te quedas en la cola 15 minutos por si vuelve alguna unidad.', true);
+  }
+  $('#estados').addEventListener('change', (e) => show(e.target.value, true));
+  show('antes', false);
+
+  /* ---- el contador que no miente: misma regla que presenceLabel() del plan ---- */
+  function presenceLabel(p, now) {
+    if (!p || p.count === null) return null;
+    if (now - p.measuredAt > 60000) return null;
+    if (p.count < 2) return null;
+    const otros = p.count - 1;
+    return `Tú y ${otros} ${otros === 1 ? 'persona' : 'personas'} más tenéis esta pieza abierta ahora.`;
+  }
+  const casos = {
+    ok: { p: { count: 4, ago: 12000 }, why: 'Medida real de hace 12 s y 2 o más: se enseña.' },
+    vieja: { p: { count: 9, ago: 70000 }, why: 'Medida de hace más de 60 s: no se enseña (ni el último número conocido).' },
+    solo: { p: { count: 1, ago: 5000 }, why: 'Solo cuentas tú: no se enseña.' },
+    fallo: { p: null, why: 'Fallo al medir: no se enseña nada. Nunca un número por defecto.' },
+  };
+  function pinta(v) {
+    const c = casos[v];
+    const now = Date.now();
+    const label = presenceLabel(c.p && { count: c.p.count, measuredAt: now - c.p.ago }, now);
+    const out = $('#salida');
+    out.innerHTML = '';
+    const p = document.createElement('p');
+    p.style.margin = '0';
+    if (label) { p.textContent = label; } else { p.className = 'mono'; p.textContent = '(aquí no se pinta nada)'; }
+    const why = document.createElement('p');
+    why.className = 'why'; why.textContent = c.why;
+    out.append(p, why);
+  }
+  $('#medidas').addEventListener('change', (e) => pinta(e.target.value));
+  pinta('ok');
+})();
+</script>
+</body>
+</html>
