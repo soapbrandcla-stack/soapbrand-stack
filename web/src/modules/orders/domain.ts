@@ -42,6 +42,8 @@ export type OrderDetail = Omit<OrderRow, 'lines'> & {
   stock_taken: boolean | null;
   /** Reembolso pedido a Stripe que aún no ha terminado (lo cierra el webhook). */
   refund_pending_id: string | null;
+  /** Reembolsos que Stripe ha dado por fallidos o cancelados: el siguiente intento usa otra clave de idempotencia. */
+  refund_failures: number;
   lines: OrderLine[];
   customer: { id: string; name: string; email: string; nth: number; waitlist_count: number; anonymized: boolean } | null;
   refunds: OrderRefund[]; events: OrderEvent[];

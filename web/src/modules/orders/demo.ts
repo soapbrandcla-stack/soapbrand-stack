@@ -87,6 +87,7 @@ export function demoOrder(number: number): OrderDetail | null {
     // #1042 se cobró sin stock: no descontó ninguna pieza.
     stock_taken: iker ? false : ['paid', 'preparing', 'shipped', 'delivered'].includes(d.status) ? true : null,
     refund_pending_id: null,
+    refund_failures: 0,
     lines: d.lines.map((l) => ({ product_name: l.name, variant_label: l.label, quantity: l.qty, sku: l.sku, unit_cents: l.cents, line_cents: l.cents * l.qty, image_url: null, image_alt: null })),
     customer: d.customer ? { id: d.customer, name: d.name, email: d.email, nth: iker ? 2 : 1, waitlist_count: iker ? 1 : 0, anonymized: false } : null,
     refunds: d.status === 'refunded' ? [{ id: 'r-1038', stripe_refund_id: TODO, amount_cents: d.total, origin: 'panel', created_at: madridIso(11, '10:00') }] : [],

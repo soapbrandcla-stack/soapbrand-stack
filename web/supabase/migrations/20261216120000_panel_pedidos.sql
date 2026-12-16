@@ -60,6 +60,17 @@ create table public.order_refunds (
   created_at timestamptz not null default now()
 );
 create index order_refunds_order_idx on public.order_refunds (order_id);
+
+-- Reembolsos que Stripe ha dado por fallidos o cancelados (uno por id). Sirve para
+-- no reabrir un re_… que ya falló (Stripe repite la respuesta guardada para la misma
+-- clave de idempotencia) y para que el siguiente intento use una clave nueva.
+create table public.order_refund_failures (
+  stripe_refund_id text primary key check (stripe_refund_id ~ '^[a-z]{2,6}_[A-Za-z0-9_]{1,250}$'),
+  order_id uuid not null references public.orders (id),
+  status text not null check (status in ('failed', 'canceled')),
+  created_at timestamptz not null default now()
+);
+create index order_refund_failures_order_idx on public.order_refund_failures (order_id);
 create index order_refunds_at_idx on public.order_refunds (created_at);
 
 -- checkout.session.completed: la misma función de 20261115120000_tienda.sql con
@@ -255,7 +266,7 @@ $$;
 -- Un reembolso que Stripe aún no ha terminado (pending/requires_action) o que no
 -- ha hecho (failed/canceled). No cambia el estado ni los importes del pedido:
 -- deja constancia en el historial y el registro. Devuelve 'pending', 'failed',
--- 'duplicate' o 'invalid_refund'; no lanza.
+-- 'duplicate', 'already_failed' (un pending de un re_… que ya falló) o 'invalid_refund'; no lanza.
 create or replace function private.refund_not_done(p_order uuid, p_amount integer, p_refund_id text, p_status text, p_origin text)
 returns text language plpgsql security definer set search_path = '' as $$
 declare
@@ -273,6 +284,10 @@ begin
   end if;
   v_before := private.order_audit_view(p_order);
   if p_status in ('pending', 'requires_action') then
+    -- Un re_… que ya falló o se canceló no se reabre (Stripe puede repetir su respuesta antigua).
+    if exists (select 1 from public.order_refund_failures where stripe_refund_id = p_refund_id) then
+      return 'already_failed';
+    end if;
     if v_o.refund_pending_id is not distinct from p_refund_id
        or exists (select 1 from public.order_refunds where stripe_refund_id = p_refund_id) then
       return 'duplicate';
@@ -287,8 +302,9 @@ begin
   end if;
 
   -- failed / canceled: una sola vez por reembolso.
-  if exists (select 1 from public.order_events e where e.order_id = p_order and e.kind = 'revisar'
-             and e.body like 'Stripe % reembolso (' || p_refund_id || ')%') then
+  insert into public.order_refund_failures (stripe_refund_id, order_id, status) values (p_refund_id, p_order, p_status)
+    on conflict (stripe_refund_id) do nothing;
+  if not found then
     return 'duplicate';
   end if;
   update public.orders set refund_pending_id = null, updated_at = now() where id = p_order and refund_pending_id = p_refund_id;
@@ -361,6 +377,7 @@ begin
     'paid_amount_cents', v_o.paid_amount_cents, 'stripe_payment_intent', v_o.stripe_payment_intent,
     'carrier', v_o.carrier, 'shipped_at', v_o.shipped_at, 'delivered_at', v_o.delivered_at,
     'stock_taken', v_o.stock_taken, 'refund_pending_id', v_o.refund_pending_id,
+    'refund_failures', (select count(*) from public.order_refund_failures f where f.order_id = v_o.id),
     'refund_requested_by', (select s.name from public.staff s where s.user_id = v_o.refund_requested_by),
     'internal_note', v_o.internal_note,
     'lines', coalesce((
@@ -724,7 +741,8 @@ create trigger orders_forget before update of email on public.orders
 -- -----------------------------------------------------------------------------
 alter table public.order_events enable row level security;
 alter table public.order_refunds enable row level security;
-revoke all on public.order_events, public.order_refunds from anon, authenticated;
+alter table public.order_refund_failures enable row level security;
+revoke all on public.order_events, public.order_refunds, public.order_refund_failures from anon, authenticated;
 
 revoke all on function public.admin_orders(text, text), public.admin_order(bigint), public.admin_order_set_status(uuid, text),
   public.admin_orders_mark_shipped(uuid[]), public.admin_order_tracking(uuid, text, text), public.admin_order_note(uuid, text),

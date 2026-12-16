@@ -14,7 +14,7 @@ export type StripeLike = {
 };
 
 export type RefundError =
-  | 'forbidden' | 'stripe_live' | 'not_refundable' | 'no_payment_intent' | 'stripe_error' | 'record_error' | 'refund_pending' | 'amount_changed';
+  | 'forbidden' | 'stripe_live' | 'not_refundable' | 'no_payment_intent' | 'stripe_error' | 'record_error' | 'refund_pending' | 'amount_changed' | 'refund_retry';
 /** pending: Stripe lo ha aceptado pero aún no lo ha hecho (p. ej. PayPal); lo apunta el webhook al confirmarse. */
 export type RefundResult = { ok: true; pending: boolean; refundId: string; amountCents: number } | { ok: false; error: RefundError };
 
@@ -28,7 +28,7 @@ export type RefundDeps = {
   expectedCents?: number;
 };
 
-type Order = Pick<OrderDetail, 'id' | 'status' | 'paid_amount_cents' | 'refunded_cents' | 'stripe_payment_intent' | 'refunds' | 'refund_pending_id'>;
+type Order = Pick<OrderDetail, 'id' | 'status' | 'paid_amount_cents' | 'refunded_cents' | 'stripe_payment_intent' | 'refunds' | 'refund_pending_id' | 'refund_failures'>;
 
 /** Estados de un reembolso de Stripe: solo «succeeded» es dinero devuelto. */
 const IN_PROGRESS = ['pending', 'requires_action'];
@@ -50,7 +50,8 @@ export async function executeRefund(order: Order, deps: RefundDeps): Promise<Ref
   try {
     refund = await deps.stripe(deps.key!).refunds.create(
       { payment_intent: order.stripe_payment_intent, amount },
-      { idempotencyKey: refundKey(order.id, amount, order.refunds.length + 1) },
+      // Tras un fallo la clave cambia: con la misma, Stripe repetiría la respuesta guardada (el mismo re_… fallido).
+      { idempotencyKey: refundKey(order.id, amount, order.refunds.length + (order.refund_failures ?? 0) + 1) },
     );
   } catch (e) {
     const err = e as { type?: string; code?: string };
@@ -62,13 +63,16 @@ export async function executeRefund(order: Order, deps: RefundDeps): Promise<Ref
   // para revisar; en esos casos el pedido no cambia.
   const status = refund.status ?? 'succeeded';
   const done = status === 'succeeded';
+  let recorded: unknown;
   try {
-    await deps.rpc('admin_order_refund_record', { p_id: order.id, p_amount_cents: refund.amount, p_refund_id: refund.id, p_status: status });
+    recorded = await deps.rpc('admin_order_refund_record', { p_id: order.id, p_amount_cents: refund.amount, p_refund_id: refund.id, p_status: status });
   } catch (e) {
     // Stripe ya lo tiene: reintentar usa la misma clave y apunta el mismo reembolso (no se devuelve dos veces).
     log(`panel: reembolso ${refund.id} (${status}) en Stripe pero sin apuntar: ${(e as Error).message}`);
     return { ok: false, error: 'record_error' };
   }
+  // Stripe ha repetido un reembolso que ya había fallado: no se reabre; la próxima vez la clave es otra.
+  if ((recorded as { status?: string } | null)?.status === 'already_failed') return { ok: false, error: 'refund_retry' };
   if (done) return { ok: true, pending: false, refundId: refund.id, amountCents: refund.amount };
   if (IN_PROGRESS.includes(status)) return { ok: true, pending: true, refundId: refund.id, amountCents: refund.amount };
   log(`panel: reembolso ${refund.id} con estado ${status}`);

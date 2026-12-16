@@ -109,6 +109,8 @@ describe('lectura', () => {
   it('nadie lee las tablas nuevas directamente', async () => {
     await expect(asUser(db, owner, 'select * from public.order_events')).rejects.toThrow(/permission denied/);
     await expect(as(db, 'anon', 'select * from public.order_refunds')).rejects.toThrow(/permission denied/);
+    await expect(as(db, 'anon', 'select * from public.order_refund_failures')).rejects.toThrow(/permission denied/);
+    await expect(as(db, 'authenticated', 'select * from public.order_refund_failures')).rejects.toThrow(/permission denied/);
   });
 });
 

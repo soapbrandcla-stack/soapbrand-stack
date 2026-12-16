@@ -44,6 +44,7 @@ const ERRORES: Record<string, string> = {
   stripe_live: 'El panel solo hace reembolsos con la clave de prueba de Stripe (sk_test_). No se ha devuelto nada.',
   stripe_error: 'Stripe no ha hecho el reembolso. No se ha devuelto nada; si Stripe dio un estado, queda en el historial.',
   refund_pending: 'Ya hay un reembolso en curso en Stripe. Espera a que se confirme antes de pedir otro.',
+  refund_retry: 'Stripe ha repetido un reembolso anterior que había fallado, y no se ha reabierto. No se ha devuelto nada: vuelve a pulsar «Reembolsar» para reintentarlo.',
   amount_changed: 'Lo que queda por devolver ha cambiado desde que lo confirmaste. Revisa el importe y vuelve a confirmar.',
   record_error: 'Stripe ha devuelto el dinero, pero no se ha podido apuntar. Repite el reembolso: no se devuelve dos veces.',
   no_payment_intent: 'Este pedido no tiene pago de Stripe enlazado. Hazlo desde el panel de Stripe.',

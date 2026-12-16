@@ -27,7 +27,7 @@ export async function POST(req: Request) {
   }
   const status = (r.result as { status?: string; order_id?: string } | undefined)?.status;
   const odd = ((r.result as { refunds?: { result?: string }[] } | undefined)?.refunds ?? [])
-    .map((x) => x.result).filter((x) => x === 'not_refundable' || x === 'invalid_refund' || x === 'failed');
+    .map((x) => x.result).filter((x) => x === 'not_refundable' || x === 'invalid_refund' || x === 'failed' || x === 'already_failed');
   if (odd.length) console.warn(`stripe: ${event.type} ${event.id} con reembolsos para revisar en el pedido (${odd.join(', ')})`);
   if (status === 'needs_attention' || status === 'unknown_session') {
     // Hasta que haya panel y emails: que al menos quede en los logs de Vercel.
