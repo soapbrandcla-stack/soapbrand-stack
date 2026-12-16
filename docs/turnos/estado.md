@@ -99,7 +99,11 @@ Rama base: `claude/fase-2` (sale de `main` en `c7c410c` + spec del back-office `
 - El canvas aún enseña Bizum en Ajustes y Finanzas: en el panel no aparece (se quitó a propósito, PR #16).
 
 ### Hecho en este turno
-(se rellena al cerrar cada tarea)
+- **#22** casa en orden (Dependabot y CI a `claude/fase-2`, inventario, docs sin Bizum): fusionado.
+- **#13** panel y CRM (acceso, Inicio parcial, Clientes, Cliente, Customs, Custom): revisión de código y de seguridad (2 críticos, 13 importantes), arreglos y segunda revisión (14 arreglados, 1 parcial: `/customs` sin límite por IP). Fusionado.
+- **#24** Bloque 4: 5 specs y planes, 2 prototipos. Borrador para aprobar.
+- **Pedidos (02) y Pedido (03)**: rama `claude/f2-2026-12-16-pedidos`. Revisión (1 crítico de stock fantasma, 3 importantes de reembolsos y webhook), arreglos y segunda revisión (1 importante nuevo, arreglado). 318 unitarias, 137 e2e.
+- 17:01–19:54 UTC: el límite de uso cortó el trabajo de los subagentes; se retomó sin pérdida (no había commits a medias).
 
 ### Bloqueos
 (ninguno todavía)
