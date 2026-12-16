@@ -6,6 +6,10 @@
 -- Diseño: canvas «SOAPBRXND · Back-office y CRM» (cierre 15/12/2026).
 -- =============================================================================
 
+-- Ninguna función nueva de private nace ejecutable por PUBLIC (anon y
+-- authenticated tienen USAGE en el esquema por las políticas de la tienda).
+alter default privileges in schema private revoke execute on functions from public;
+
 -- -----------------------------------------------------------------------------
 -- Equipo y roles
 -- -----------------------------------------------------------------------------
@@ -703,5 +707,6 @@ grant execute on function public.customs_request_submit(jsonb) to service_role;
 
 revoke all on function private.staff_role(), private.require_role(text[]), private.log(text, uuid, jsonb),
   private.touch_customer(text, text, text, text, text, boolean), private.customer_facts(public.customers),
-  private.custom_summary(public.customs), private.workshop_rate(), private.assert_customer_live(uuid)
+  private.custom_summary(public.customs), private.workshop_rate(), private.assert_customer_live(uuid),
+  private.customers_from_order(), private.customers_from_waitlist()
   from public, anon, authenticated;

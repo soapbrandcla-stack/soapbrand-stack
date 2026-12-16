@@ -1,28 +1,15 @@
 /*
- * Quién está dentro del panel. Roles (diseño «Ajustes y equipo»):
- *   dueño  → todo, finanzas y ajustes
- *   tienda → pedidos, market, clientes, customs, contenido
- *   taller → solo taller y fichas de producción
+ * Quién está dentro del panel (la matriz de roles vive en ./roles.ts).
  * En modo demo (sin Supabase) entra un dueño de ejemplo y no se guarda nada.
  */
 import { redirect } from 'next/navigation';
 import { isDemo } from '@/modules/catalog/source';
 import { supabaseUser } from '@/lib/supabase-server';
+import { canSee, type Role, type Section } from './roles';
 
-export type Role = 'dueno' | 'tienda' | 'taller';
+export { ACCESS, canSee, ROLE_LABEL, type Role, type Section } from './roles';
+
 export type Staff = { name: string; role: Role; demo: boolean };
-
-export const ROLE_LABEL: Record<Role, string> = { dueno: 'Dueño', tienda: 'Tienda', taller: 'Taller' };
-
-/** Secciones del menú y quién las ve (mismo reparto que las funciones admin_*). */
-export type Section = 'inicio' | 'pedidos' | 'market' | 'colecciones' | 'customs' | 'clientes' | 'taller' | 'finanzas' | 'contenido' | 'ajustes';
-export const ACCESS: Record<Section, Role[]> = {
-  inicio: ['dueno', 'tienda', 'taller'],
-  pedidos: ['dueno', 'tienda'], market: ['dueno', 'tienda'], colecciones: ['dueno', 'tienda'],
-  customs: ['dueno', 'tienda'], clientes: ['dueno', 'tienda'],
-  taller: ['dueno', 'tienda', 'taller'], finanzas: ['dueno'], contenido: ['dueno', 'tienda'], ajustes: ['dueno'],
-};
-export const canSee = (role: Role, s: Section) => ACCESS[s].includes(role);
 
 export async function currentStaff(): Promise<Staff | null> {
   if (isDemo()) return { name: 'Albert', role: 'dueno', demo: true };
