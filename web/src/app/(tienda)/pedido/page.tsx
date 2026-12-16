@@ -12,7 +12,7 @@ export const dynamic = 'force-dynamic';
 export const metadata = { title: 'Tu pedido', robots: { index: false } };
 
 const STAMP: Record<string, [string, string]> = {
-  paid: ['Pagado', ''], shipped: ['Enviado', ''], delivered: ['Entregado', ''],
+  paid: ['Pagado', ''], preparing: ['Preparando', ''], shipped: ['Enviado', ''], delivered: ['Entregado', ''],
   pending: ['Confirmando', 'is-wait'], needs_attention: ['En revisión', 'is-wait'],
   expired: ['Caducado', 'is-bad'], cancelled: ['Cancelado', 'is-bad'], refunded: ['Reembolsado', 'is-bad'],
 };
@@ -24,7 +24,7 @@ export default async function Pedido({ searchParams }: { searchParams: Promise<{
     order = await serviceRpc<OrderSummary | null>('order_status', { p_order: id }).catch(() => null);
   }
   if (!order) return (<><h1>Tu pedido</h1><p className="tk-lede">No encontramos ese pedido.</p><p><Link className="tk-btn" href="/">Volver a la lavandería</Link></p></>);
-  const paid = ['paid', 'needs_attention', 'shipped', 'delivered'].includes(order.status);
+  const paid = ['paid', 'preparing', 'needs_attention', 'shipped', 'delivered'].includes(order.status);
   // Solo se vacía la bolsa si este pedido se hizo en este navegador.
   const mine = (await cookies()).get(PENDING_COOKIE)?.value.split(':')[0] === order.order_id;
   const [stamp, stampClass] = STAMP[order.status] ?? [order.status, 'is-wait'];
