@@ -4,8 +4,10 @@ import { PieceCard } from '@/components/expediente/PieceCard';
 import { ESLOGAN, PARTE_DE_HORAS } from '@/data/expediente';
 import { marketItems } from '@/modules/catalog/market';
 import { getCatalog } from '@/modules/catalog/source';
+import { siteUrl } from '@/lib/env';
 
 export const dynamic = 'force-dynamic';
+export const metadata = { alternates: { canonical: '/' } };
 
 /* Portada Expediente. La lavandería pixel vive en /lavanderia. */
 export default async function Home() {
@@ -13,8 +15,11 @@ export default async function Home() {
   const market = marketItems(view).slice(0, 6);
   const next = view.visibleDrops().find((d) => ['llave', 'anunciado'].includes(view.phaseOf(d))) ?? null;
   const total = PARTE_DE_HORAS.reduce((s, r) => s + r.horas, 0);
+  // Datos estructurados de la marca (solo lo que es público en la web: nombre, URL y logotipo).
+  const organization = { '@context': 'https://schema.org', '@type': 'Organization', name: 'SOAPBRXND', url: siteUrl(), logo: `${siteUrl()}/marca/logotipo.webp`, slogan: ESLOGAN };
   return (
     <>
+      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(organization).replace(/</g, '\\u003c') }} />
       <section className="x-hero" aria-label="Portada">
         <div className="x-hero-main">
           <p className="x-mono">ASUNTO:</p>

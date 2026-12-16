@@ -1,9 +1,15 @@
 import type { Metadata, Viewport } from 'next';
+import { IBM_Plex_Mono, IBM_Plex_Sans, Pinyon_Script } from 'next/font/google';
 import { Footer, Header } from '@/components/Header';
 import { StoreChrome } from '@/components/StoreChrome';
 import { isDemo } from '@/modules/catalog/source';
 import { siteUrl } from '@/lib/env';
 import './globals.css';
+
+// Fuentes alojadas en la propia web (sin hoja de estilos de Google que bloquee el primer pintado).
+const sans = IBM_Plex_Sans({ subsets: ['latin'], weight: ['400', '500', '700'], display: 'swap', variable: '--font-sans' });
+const mono = IBM_Plex_Mono({ subsets: ['latin'], weight: ['400', '500', '700'], display: 'swap', variable: '--font-mono' });
+const script = Pinyon_Script({ subsets: ['latin'], weight: '400', display: 'swap', variable: '--font-script' });
 
 export const metadata: Metadata = {
   metadataBase: new URL(siteUrl()),
@@ -15,13 +21,7 @@ export const viewport: Viewport = { themeColor: '#0a0a0a', width: 'device-width'
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="es">
-      <head>
-        <link rel="preconnect" href="https://fonts.googleapis.com" />
-        <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="" />
-        {/* eslint-disable-next-line @next/next/no-page-custom-font */}
-        <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;700&family=Pinyon+Script&family=Silkscreen:wght@400;700&display=swap" rel="stylesheet" />
-      </head>
+    <html lang="es" className={`${sans.variable} ${mono.variable} ${script.variable}`}>
       <body>
         <StoreChrome demo={isDemo() && <p className="tk-demo">Modo demo: catálogo de ejemplo, sin pagos</p>} header={<Header />} footer={<Footer />}>
           {children}

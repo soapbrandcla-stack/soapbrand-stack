@@ -17,8 +17,8 @@ export function CheckoutForm({ requestId, enabled }: { requestId: string; enable
       <label>Ciudad<input name="city" required maxLength={120} autoComplete="address-level2" /></label>
       <label className="is-full">Provincia<input name="province" maxLength={120} autoComplete="address-level1" /></label>
       {state.error && <p className="tk-alert is-full" role="alert">{state.error}</p>}
-      <p className="is-full"><button className="tk-btn" type="submit" disabled={!enabled || pending}>{pending ? 'Preparando el pago…' : 'Pagar con tarjeta'}</button></p>
-      <p className="is-full" style={{ fontSize: 15, color: 'var(--muted)' }}>Guardamos tus piezas 35 minutos mientras pagas. Al pagar aceptas las <Link href="/legal/condiciones">condiciones de venta</Link>.</p>
+      <p className="is-full"><button className="tk-btn" type="submit" disabled={!enabled || pending}>{pending ? 'Preparando el pago…' : 'Pagar'}</button></p>
+      <p className="is-full" style={{ fontSize: 15, color: 'var(--muted)' }}>Tarjeta, Link o PayPal: eliges en la página segura de Stripe. Guardamos tus piezas 35 minutos mientras pagas. Al pagar aceptas las <Link href="/legal/condiciones">condiciones de venta</Link>.</p>
     </form>
   );
 }

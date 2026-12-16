@@ -3,6 +3,10 @@
  * Las piezas cuelgan de una barra, la ficha lleva su etiqueta cosida y la bolsa es un ticket.
  * Todas las clases llevan el prefijo tk- para no chocar con la sala (src/room/room.css).
  */
+/* Silkscreen se aloja aquí con su nombre de siempre: la lavandería la pinta en canvas por nombre (src/room/core.ts). */
+@font-face { font-family: 'Silkscreen'; font-style: normal; font-weight: 400; font-display: swap; src: url('/fuentes/silkscreen-400-latin.woff2') format('woff2'); }
+@font-face { font-family: 'Silkscreen'; font-style: normal; font-weight: 700; font-display: swap; src: url('/fuentes/silkscreen-700-latin.woff2') format('woff2'); }
+
 :root {
   /* Expediente: negro, neón rojo y papeleo. Los nombres antiguos se mantienen para no tocar la tienda. */
   --tile: #0a0a0a;
@@ -19,9 +23,10 @@
   --red: #ff3a2f;
   --ok: #4cc38a;
   --px: 'Silkscreen', ui-monospace, monospace;
-  --sans: 'IBM Plex Sans', 'Helvetica Neue', Arial, sans-serif;
-  --mono: 'IBM Plex Mono', ui-monospace, monospace;
-  --script: 'Pinyon Script', 'Snell Roundhand', cursive;
+  /* --font-*: las fuentes alojadas con next/font (layout.tsx), con su fallback ajustado para no mover el texto. */
+  --sans: var(--font-sans, 'IBM Plex Sans'), 'Helvetica Neue', Arial, sans-serif;
+  --mono: var(--font-mono, 'IBM Plex Mono'), ui-monospace, monospace;
+  --script: var(--font-script, 'Pinyon Script'), 'Snell Roundhand', cursive;
   color-scheme: dark;
 }
 
@@ -317,7 +322,7 @@ body { overflow-x: clip; }
 
 /* colección */
 .x-looks { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 14px; }
-.x-looks img { width: 100%; aspect-ratio: 4 / 5; object-fit: cover; }
+.x-looks img { width: 100%; height: auto; aspect-ratio: 4 / 5; object-fit: cover; }
 .x-cols { columns: 3 260px; column-gap: 20px; }
 .x-cols > * { break-inside: avoid; margin-bottom: 20px; }
 

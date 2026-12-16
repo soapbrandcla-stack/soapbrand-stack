@@ -2,7 +2,7 @@
 
 export const ESLOGAN = "Are you sure you're going to wear this shit???";
 
-export const CONTACTO = { email: 'soapbrand.exe@gmail.com', nif: '[NIF PENDIENTE]', ciudad: '[CIUDAD PENDIENTE]' };
+export const CONTACTO = { email: 'soapbrand.exe@gmail.com', ciudad: '[CIUDAD PENDIENTE]' };
 
 export const FRANJA = ['PIEZAS ÚNICAS', 'NO HAY REPOSICIÓN', 'NO INSISTAS', 'HECHO CON DESGANA', 'LO VENDIDO SE ARCHIVA'];
 
