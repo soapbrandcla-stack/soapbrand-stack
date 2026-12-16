@@ -50,13 +50,21 @@ Reutilizado de L'Atelier (`adhara-web`): dinero en céntimos, bolsa en cookie, z
 4. **Correos (Resend):** verifica tu dominio en Resend y pon `RESEND_API_KEY` y `EMAIL_FROM`. Al confirmarse un pago se manda la confirmación al cliente y, si pones `ORDER_NOTIFY_EMAIL`, un aviso a la tienda (con «REVISAR» en el asunto si el pedido necesita atención). Sin esas variables no se envía nada.
 5. **Fotos reales:** crea en Supabase Storage un bucket público `productos`, sube las fotos y añade una fila por foto en `product_images` (`product_id`, `url`, `alt`, `position`). La ficha y las tarjetas usan las fotos en cuanto existen; sin fotos se enseña el mockup de pixel.
 6. **Prueba completa en modo test:** compra con la tarjeta `4242 4242 4242 4242`, comprueba que el pedido pasa a `paid` y que baja el stock.
+7. **Panel (`/panel`):** ejecuta `supabase/migrations/20261216090000_panel_crm.sql` después de la de la tienda y sigue «Puesta en marcha» del [diseño del panel](../docs/superpowers/specs/2026-12-16-panel-crm-design.md) (correo con código, TOTP, usuarios del equipo). La sesión de 12 h **solo existe si se configura** en *Supabase → Auth → Sessions → Time-box*; el código no la impone.
 
 ## Riesgos conocidos
 
 - **Acaparar stock sin pagar:** está limitado a 3 pagos a medias por email, pero un bot con muchos emails aún puede reservar piezas 45 min. Antes de un drop con mucha demanda: captcha en el checkout (fase D).
 - **Panel a medias:** el CRM (clientes y customs) ya está en `/panel`; los pedidos aún se gestionan desde Stripe y Supabase. Los que necesitan revisión llegan por correo a `ORDER_NOTIFY_EMAIL` y quedan en los logs de Vercel («stripe: pedido a revisar»).
 - **Sin fotos reales** el catálogo usa mockups de pixel: sirven para la demo, no para vender ropa.
+- **Formulario de customs:** guarda en el CRM con freno en la base (3 solicitudes por email en 24 h y 20 por hora en total, con aviso claro). Un bot puede agotar el cupo de la hora y dejar fuera solicitudes legítimas durante esa hora; si pasa, captcha (fase D).
+- **Derecho de supresión fuera de la base:** «Borrar datos» en el panel anonimiza cliente, pedidos, lista de espera, customs y registro de cambios, pero **no** llega a Stripe ni a Resend. Procedimiento a mano tras borrar en el panel: Stripe → *Customers* y *Payments*, buscar por el email y borrar el cliente (los pagos se quedan por obligación fiscal); Resend → *Emails*, buscar por el email (los registros caducan solos según el plan). Los logs de Vercel caducan solos.
+- **Plazos de conservación sin purga automática:** la política de privacidad dice que las solicitudes de custom que no acaban en encargo se borran a los 12 meses; todavía no hay tarea que lo haga. Hasta que exista, hay que revisarlo a mano (o usar «Borrar datos»).
+- **Exportar datos de un cliente** (derecho de acceso y portabilidad) no está en el panel: de momento, consulta en Supabase.
+- **Consentimiento de correos:** solo se activa con prueba (fecha, origen y texto). La lista de espera lleva una columna `marketing_consent`: cuando exista su formulario, debe mandar una casilla explícita y sin marcar; si no, el apunte no da consentimiento.
+- **Datos del responsable sin rellenar:** la política de privacidad y el aviso de `/customs` llevan `[PENDIENTE]` donde van titular, NIF y domicilio. Rellenarlos antes de abrir el formulario al público.
+- **Colores del panel** (verde `#7fd1a8`, ámbar `#f2b84b`, gris `#9a968f`) pendientes del OK del dueño; viven solo en las variables del principio de `src/app/panel/panel.css`.
 
 ## Pendiente (siguientes fases)
 
-Panel: pedidos, market, drops, taller, finanzas, contenido y ajustes · email de envío con seguimiento · llaves de drop validadas en servidor · lista de espera · fotos reales y guía de tallas · textos legales revisados · Daniel con IA.
+Panel: pedidos, market, drops, taller, finanzas, contenido y ajustes (alta de equipo y roles; hoy solo por SQL) · purga automática por plazos y exportar datos de un cliente · email de envío con seguimiento · llaves de drop validadas en servidor · lista de espera · fotos reales y guía de tallas · textos legales revisados · Daniel con IA.
