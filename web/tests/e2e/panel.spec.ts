@@ -47,3 +47,35 @@ test('la tienda sigue con su cabecera y robots no indexa el panel', async ({ pag
   await expect(page.locator('.x-top')).toBeVisible();
   expect(await (await request.get('/robots.txt')).text()).toContain('Disallow: /panel');
 });
+
+test('móvil: el título de Inicio se ve sin hacer scroll y el menú se abre con su botón', async ({ page, isMobile }) => {
+  test.skip(!isMobile, 'solo en móvil');
+  await page.goto('/panel');
+  await expect(page.getByRole('heading', { level: 1 })).toBeInViewport({ ratio: 1 });
+  const menu = page.getByRole('button', { name: 'Menú' });
+  await expect(menu).toHaveAttribute('aria-expanded', 'false');
+  await expect(page.getByRole('link', { name: /^Clientes/ })).toBeHidden();
+  await menu.click();
+  await expect(menu).toHaveAttribute('aria-expanded', 'true');
+  await expect(page.getByText(/^Pronto:/)).toBeVisible();
+  await page.getByRole('link', { name: /^Clientes/ }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Clientes' })).toBeVisible();
+  await expect(menu).toHaveAttribute('aria-expanded', 'false');
+});
+
+test('escritorio: menú lateral siempre a la vista, sin botón', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'solo en escritorio');
+  await page.goto('/panel');
+  await expect(page.getByRole('button', { name: 'Menú' })).toBeHidden();
+  await expect(page.getByRole('link', { name: /^Clientes/ })).toBeVisible();
+});
+
+test('«Saltar al contenido» es lo primero y lleva al contenido', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'teclado');
+  await page.goto('/panel/clientes');
+  await page.keyboard.press('Tab');
+  const skip = page.getByRole('link', { name: 'Saltar al contenido' });
+  await expect(skip).toBeFocused();
+  await skip.press('Enter');
+  await expect(page.locator('#contenido')).toBeFocused();
+});

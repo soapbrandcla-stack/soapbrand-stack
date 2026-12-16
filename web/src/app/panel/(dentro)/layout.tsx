@@ -22,11 +22,12 @@ export default async function PanelLayout({ children }: { children: React.ReactN
   }
   return (
     <div className="pn">
+      <a className="pn-skip" href="#contenido">Saltar al contenido</a>
       <div className="pn-side">
         <PanelNav visible={visible} counts={counts} signOut={signOut}
           me={{ name: me.name, role: me.role, roleLabel: ROLE_LABEL[me.role], initials: initials(me.name, '') }} />
       </div>
-      <main className="pn-main" id="contenido">
+      <main className="pn-main" id="contenido" tabIndex={-1}>
         {me.demo && <p className="pn-banner" role="note">MODO DEMO · datos de ejemplo del diseño, nada se guarda. Con Supabase configurado, el panel pide acceso.</p>}
         {children}
       </main>
