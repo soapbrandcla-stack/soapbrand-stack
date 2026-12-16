@@ -32,7 +32,7 @@ pnpm build && pnpm e2e   # extremo a extremo, escritorio y móvil
 - Precio, stock y total los calcula **la base** (`checkout_create`); el navegador solo manda ids y cantidades.
 - Al empezar el pago se **reservan** las unidades 45 min; la sesión de Stripe caduca 10 min antes, así que quien paga a tiempo siempre tiene su pieza. Disponible = stock − reservas vivas. Dos compras de la última unidad se ponen en fila (`for update`).
 - Si el cliente vuelve de Stripe sin pagar y empieza otro pago, su pedido anterior se libera (cookie `sbx_pedido`) para que su propia reserva no le diga «agotado».
-- Tarjeta, Link, **PayPal y Bizum** (Apple Pay y Google Pay entran como tarjeta): todos confirman al momento; nada de pagos diferidos como SEPA. PayPal y Bizum se activan en *Stripe → Settings → Payment methods*; Bizum pide alta y que el NIF salga en la web (`src/data/expediente.ts`).
+- Tarjeta, Link y **PayPal** (Apple Pay y Google Pay entran como tarjeta): todos confirman al momento; nada de pagos diferidos como SEPA. PayPal se activa en *Stripe → Settings → Payment methods*. Bizum no se ofrece: Stripe pide que el NIF salga en la web y se ha decidido no publicarlo.
 - El pedido solo pasa a pagado con el **webhook firmado** de Stripe. Cada evento se procesa una vez (`stripe_events`).
 - Si el importe no cuadra, o el pago llega cuando ya no hay stock, el pedido queda en `needs_attention` para revisarlo y reembolsar.
 - Como mucho **3 pagos a medias por email**: frena a quien quiera acaparar stock sin pagar.

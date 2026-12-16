@@ -47,7 +47,7 @@ describe('checkoutSessionParams', () => {
     expect(() => checkoutSessionParams({ ...order, reserved_until: '2026-11-15T12:40:00Z' }, 'https://x.test', NOW)).toThrow('hold_too_short');
   });
   it('solo tarjeta (y carteras de tarjeta): nada de pagos diferidos', () => {
-    expect(p.allowed_payment_method_types).toEqual(['card', 'link', 'paypal', 'bizum']);
+    expect(p.allowed_payment_method_types).toEqual(['card', 'link', 'paypal']);
   });
 });
 
