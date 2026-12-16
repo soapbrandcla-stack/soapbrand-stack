@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
-  canMoveOrder, canRefund, canWriteOrders, csvCell, itemsSummary, ORDER_STATUSES, orderHistory, ordersCsv, parseOrderNumber,
-  refundableCents, refundKey, shipDays, STATUS_LABEL, stripeTestUrl, TABS, isStripeTestKey, type OrderDetail,
+  canMoveOrder, canRefund, canWriteOrders, csvCell, itemsSummary, mailtoCustomer, moveIsMain, ORDER_STATUSES, orderAlert, orderHistory,
+  ordersCsv, parseOrderNumber, refundableCents, refundKey, shipDays, STATUS_LABEL, stripeTestUrl, TABS, isStripeTestKey, type OrderDetail,
 } from '@/modules/orders/domain';
 
 describe('estados de un pedido', () => {
@@ -45,6 +45,9 @@ describe('números y resúmenes', () => {
     expect(parseOrderNumber('10a')).toBeNull();
     expect(parseOrderNumber('0')).toBeNull();
     expect(parseOrderNumber('99999999999999999999')).toBeNull();
+    // Un «%» suelto no rompe la página (404 del panel, no «Se ha atascado»).
+    expect(parseOrderNumber('%')).toBeNull();
+    expect(parseOrderNumber('%E0%A4%A')).toBeNull();
   });
 
   it('piezas: una línea con su nombre; varias, cuántas', () => {
@@ -69,6 +72,9 @@ describe('exportar CSV', () => {
     expect(csvCell('-1')).toBe("'-1");
     expect(csvCell('@SUM(A1)')).toBe("'@SUM(A1)");
     expect(csvCell('\tx')).toBe("'\tx");
+    expect(csvCell(' =1+1')).toBe("' =1+1");
+    expect(csvCell('  @x')).toBe("'  @x");
+    expect(csvCell(' Calle')).toBe(' Calle');
     expect(csvCell('Calle; 2')).toBe('"Calle; 2"');
     expect(csvCell('línea\nnueva')).toBe('"línea\nnueva"');
     expect(csvCell(null)).toBe('');
@@ -128,5 +134,41 @@ describe('historial', () => {
       'Stripe confirma el pago de 78 €. Estado: a revisar.',
       'Nota interna actualizada. — Albert',
     ]);
+  });
+});
+
+describe('ficha: aviso de «a revisar» y botón principal', () => {
+  const base = { status: 'needs_attention' as const, paid_amount_cents: 7800, total_cents: 7800, stock_taken: false as boolean | null, attention_text: null };
+
+  it('cobrado sin stock: lo dice y avisa de que pasar a «Preparando» no cambia el stock', () => {
+    const a = orderAlert(base)!;
+    expect(a.title).toBe('Cobrado sin stock.');
+    expect(a.text).toMatch(/solo si tienes otra pieza/);
+  });
+
+  it('cobrado con otro importe (sí descontó): lo dice con las dos cifras', () => {
+    expect(orderAlert({ ...base, stock_taken: true, paid_amount_cents: 7700 })).toMatchObject({ title: 'Cobrado con otro importe.' });
+    expect(orderAlert({ ...base, stock_taken: true, paid_amount_cents: 7700 })!.text).toMatch(/77,00 €.*78,00 €/);
+  });
+
+  it('sin aviso si no está a revisar', () => {
+    expect(orderAlert({ ...base, status: 'paid' })).toBeNull();
+  });
+
+  it('«Pasar a «Preparando»» no es la acción principal si no consta que el pedido tenga su pieza', () => {
+    expect(moveIsMain({ status: 'needs_attention', stock_taken: false }, false)).toBe(false);
+    expect(moveIsMain({ status: 'needs_attention', stock_taken: null }, false)).toBe(false);
+    expect(moveIsMain({ status: 'needs_attention', stock_taken: true }, false)).toBe(true);
+    expect(moveIsMain({ status: 'needs_attention', stock_taken: true }, true)).toBe(false);
+    expect(moveIsMain({ status: 'paid', stock_taken: true }, true)).toBe(true);
+  });
+});
+
+describe('escribir al cliente', () => {
+  it('el email va codificado: no se cuela un CC ni otros campos', () => {
+    const href = mailtoCustomer('ana@x.es?cc=otro%40mal.com&x=', 1042);
+    expect(href.startsWith('mailto:ana%40x.es%3Fcc%3Dotro%2540mal.com%26x%3D?subject=')).toBe(true);
+    expect(href.match(/\?/g)).toHaveLength(1);
+    expect(mailtoCustomer('ana@x.es', 7)).toBe(`mailto:ana%40x.es?subject=${encodeURIComponent('Tu pedido #7 en SOAPBRXND')}`);
   });
 });

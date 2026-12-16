@@ -38,6 +38,10 @@ export type OrderDetail = Omit<OrderRow, 'lines'> & {
   paid_amount_cents: number | null; stripe_payment_intent: string | null;
   carrier: string | null; shipped_at: string | null; delivered_at: string | null;
   refund_requested_by: string | null; internal_note: string | null;
+  /** ¿Descontó este pedido su pieza del stock? false: cobrado sin stock (o ya devuelta); null: no consta. */
+  stock_taken: boolean | null;
+  /** Reembolso pedido a Stripe que aún no ha terminado (lo cierra el webhook). */
+  refund_pending_id: string | null;
   lines: OrderLine[];
   customer: { id: string; name: string; email: string; nth: number; waitlist_count: number; anonymized: boolean } | null;
   refunds: OrderRefund[]; events: OrderEvent[];
@@ -107,7 +111,12 @@ export const canRefund = (r: Role) => r === 'dueno';
 // ---------------------------------------------------------------------------
 /** «1042», «#1042» o «%231042» → 1042. */
 export function parseOrderNumber(raw: string): number | null {
-  const s = decodeURIComponent(raw).trim().replace(/^#/, '');
+  let s: string;
+  try {
+    s = decodeURIComponent(raw).trim().replace(/^#/, '');
+  } catch {
+    return null; // «%» suelto u otra secuencia rota: no es un número de pedido
+  }
   if (!/^\d{1,12}$/.test(s)) return null;
   const n = Number(s);
   return n > 0 ? n : null;
@@ -165,6 +174,37 @@ export function addressLines(a: Address, zone?: string): string[] {
 
 export const isEmail = (s: string) => /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(s);
 
+/** «Escribir al cliente»: el email lo escribió el cliente, así que va codificado (sin CC ni campos colados). */
+export const mailtoCustomer = (email: string, number: number) =>
+  `mailto:${encodeURIComponent(email)}?subject=${encodeURIComponent(`Tu pedido #${number} en SOAPBRXND`)}`;
+
+// ---------------------------------------------------------------------------
+// Ficha: aviso de «a revisar» y acción principal
+// ---------------------------------------------------------------------------
+type AlertInput = Pick<OrderDetail, 'status' | 'paid_amount_cents' | 'total_cents' | 'stock_taken'> & { attention_text?: string | null };
+
+const NO_STOCK_HINT = 'Pásalo a «Preparando» solo si tienes otra pieza: el stock del Market no cambia.';
+
+/** Por qué está «a revisar»: cobrado sin stock (no descontó pieza) o cobrado con otro importe. */
+export function orderAlert(o: AlertInput): { title: string; text: string } | null {
+  if (o.status !== 'needs_attention') return null;
+  if (o.attention_text) return { title: 'Cobrado sin stock.', text: `${o.attention_text} ${NO_STOCK_HINT}` };
+  if (o.stock_taken !== false && o.paid_amount_cents != null && o.paid_amount_cents !== o.total_cents) {
+    return { title: 'Cobrado con otro importe.', text: `Stripe cobró ${eurosExact(o.paid_amount_cents)} y el pedido era de ${eurosExact(o.total_cents)}. Revisa el pago antes de prepararlo, o reembólsalo.` };
+  }
+  return { title: 'Cobrado sin stock.', text: `El pago llegó cuando la pieza ya no estaba libre (la reserva había caducado). Reembolsa el importe completo u ofrece otra pieza antes de 48 h. ${NO_STOCK_HINT}` };
+}
+
+/**
+ * ¿El siguiente paso es el botón principal? En «a revisar» no, si no consta
+ * que el pedido descontara su pieza (cobrado sin stock) o si el dueño puede
+ * reembolsarlo (entonces lo principal es «Reembolsar»).
+ */
+export function moveIsMain(o: Pick<OrderDetail, 'status' | 'stock_taken'>, ownerCanRefund: boolean): boolean {
+  if (o.status !== 'needs_attention') return true;
+  return o.stock_taken === true && !ownerCanRefund;
+}
+
 // ---------------------------------------------------------------------------
 // Historial
 // ---------------------------------------------------------------------------
@@ -203,10 +243,11 @@ export function stripeTestUrl(pi: string | null | undefined): string | null {
 // ---------------------------------------------------------------------------
 // Exportar CSV (para Excel en español: punto y coma, UTF-8 con BOM)
 // ---------------------------------------------------------------------------
-/** Celda segura: lo que empieza por = + - @ (o tabulador/retorno) se prefija con «'» para que no sea una fórmula. */
+/** Celda segura: lo que empieza por = + - @ (o tabulador/retorno), aun tras espacios, se prefija con «'» para que no sea una fórmula. */
 export function csvCell(v: unknown): string {
   let s = v == null ? '' : String(v);
-  if (/^[=+\-@\t\r]/.test(s)) s = `'${s}`;
+  // También con espacios delante (« =1+1»): algunas hojas de cálculo los recortan.
+  if (/^[=+\-@\t\r]/.test(s.trimStart()) || /^[\t\r]/.test(s)) s = `'${s}`;
   return /[";\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 }
 

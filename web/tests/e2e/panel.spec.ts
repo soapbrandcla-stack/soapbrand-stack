@@ -124,9 +124,10 @@ test('pedido #1042: cobrado sin stock, reembolso con confirmación (sin JS) y en
   await page.goto('/panel/pedidos/1042');
   await expect(page.getByRole('heading', { level: 1, name: /Pedido #1042/ })).toBeVisible();
   await expect(page.getByRole('alert').filter({ hasText: 'Cobrado sin stock.' })).toBeVisible();
+  await expect(page.getByRole('alert').filter({ hasText: 'Cobrado sin stock.' })).toContainText('solo si tienes otra pieza');
   await expect(page.getByText('Sin foto')).toBeVisible();
   await expect(page.getByRole('link', { name: /Ver ficha/ })).toHaveAttribute('href', '/panel/clientes/c-iker');
-  await expect(page.getByRole('link', { name: 'Escribir al cliente' })).toHaveAttribute('href', /^mailto:iker\.s@correo\.es/);
+  await expect(page.getByRole('link', { name: 'Escribir al cliente' })).toHaveAttribute('href', /^mailto:iker\.s%40correo\.es\?subject=/);
   await page.getByRole('link', { name: 'Reembolsar 78 €' }).click();
   const dialog = page.getByRole('region', { name: 'Confirmar reembolso' });
   await expect(dialog).toContainText('Se devolverán 78,00 €');

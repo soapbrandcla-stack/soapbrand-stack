@@ -4,8 +4,8 @@ import { Flash } from '@/components/panel/Flash';
 import { euros } from '@/modules/crm/domain';
 import { moveOrder, refundOrder, requestRefund, saveOrderNote, saveTracking } from '@/modules/orders/actions';
 import {
-  addressLines, canRefund, canWriteOrders, eurosExact, isEmail, longStamp, NEXT_LABEL, nextStatus, orderHistory, parseOrderNumber,
-  PAYMENT_LABEL, refundableCents, shortStamp, STATUS_CHIP, STATUS_LABEL, stripeTestUrl, ZONE_LABEL, type OrderDetail,
+  addressLines, canRefund, canWriteOrders, eurosExact, isEmail, longStamp, mailtoCustomer, moveIsMain, NEXT_LABEL, nextStatus, orderAlert,
+  orderHistory, parseOrderNumber, PAYMENT_LABEL, refundableCents, shortStamp, STATUS_CHIP, STATUS_LABEL, stripeTestUrl, ZONE_LABEL,
 } from '@/modules/orders/domain';
 import { getOrder } from '@/modules/orders/source';
 import { requireStaff } from '@/modules/panel/auth';
@@ -13,14 +13,6 @@ import { requireStaff } from '@/modules/panel/auth';
 export const metadata = { title: 'Pedido' };
 
 type Search = { aviso?: string; error?: string; reembolsar?: string };
-
-function attention(o: OrderDetail): { title: string; text: string } {
-  if (o.attention_text) return { title: 'Cobrado sin stock.', text: o.attention_text };
-  if (o.paid_amount_cents != null && o.paid_amount_cents !== o.total_cents) {
-    return { title: 'Cobrado con otro importe.', text: `Stripe cobró ${eurosExact(o.paid_amount_cents)} y el pedido era de ${eurosExact(o.total_cents)}. Revisa el pago antes de prepararlo, o reembólsalo.` };
-  }
-  return { title: 'Cobrado sin stock.', text: 'El pago llegó cuando la pieza ya no estaba libre (la reserva había caducado). Reembolsa el importe completo u ofrece otra pieza antes de 48 h.' };
-}
 
 const ordinal = (n: number) => `${n}.º pedido`;
 
@@ -38,13 +30,16 @@ export default async function Pedido({ params, searchParams }: { params: Promise
   const next = nextStatus(o.status);
   const stripe = stripeTestUrl(o.stripe_payment_intent);
   const method = o.payment_method ? PAYMENT_LABEL[o.payment_method] ?? null : null;
-  const confirm = owner && left > 0 && sp.reembolsar === '1';
+  // Con un reembolso en curso en Stripe no se pide otro: lo cierra el webhook.
+  const pending = o.refund_pending_id;
+  const canRefundNow = owner && left > 0 && !pending;
+  const confirm = canRefundNow && sp.reembolsar === '1';
   const history = orderHistory(o);
   const fee = o.fee_cents ?? null;
   const paid = o.paid_amount_cents;
   const hidden = <><input type="hidden" name="id" value={o.id} /><input type="hidden" name="numero" value={o.number} /></>;
   const canTrack = write && ['paid', 'preparing', 'needs_attention', 'shipped'].includes(o.status);
-  const alert = o.status === 'needs_attention' ? attention(o) : null;
+  const alert = orderAlert(o);
 
   return (
     <>
@@ -56,13 +51,13 @@ export default async function Pedido({ params, searchParams }: { params: Promise
         </div>
         <div className="pn-actions">
           {stripe && <a className="pn-btn" href={stripe} target="_blank" rel="noopener noreferrer">Ver en Stripe<span className="pn-sr"> (modo prueba, se abre en otra pestaña)</span></a>}
-          {isEmail(o.email) && <a className="pn-btn" href={`mailto:${o.email}?subject=${encodeURIComponent(`Tu pedido #${o.number} en SOAPBRXND`)}`}>Escribir al cliente</a>}
+          {isEmail(o.email) && <a className="pn-btn" href={mailtoCustomer(o.email, o.number)}>Escribir al cliente</a>}
           {write && next && (next !== 'shipped' || o.tracking_number) && (
             <form action={moveOrder}>{hidden}<input type="hidden" name="estado" value={next} />
-              <button className={'pn-btn' + (owner && left > 0 && o.status === 'needs_attention' ? '' : ' is-main')} type="submit">{NEXT_LABEL[next]}</button>
+              <button className={'pn-btn' + (moveIsMain(o, canRefundNow) ? ' is-main' : '')} type="submit">{NEXT_LABEL[next]}</button>
             </form>
           )}
-          {owner && left > 0 && <Link className="pn-btn is-main" href={`/panel/pedidos/${o.number}?reembolsar=1#reembolso`}>Reembolsar {euros(left)}</Link>}
+          {canRefundNow && <Link className="pn-btn is-main" href={`/panel/pedidos/${o.number}?reembolsar=1#reembolso`}>Reembolsar {euros(left)}</Link>}
           {write && !owner && left > 0 && !o.refund_requested_at && (
             <form action={requestRefund}>{hidden}<button className="pn-btn" type="submit">Pedir reembolso</button></form>
           )}
@@ -76,6 +71,9 @@ export default async function Pedido({ params, searchParams }: { params: Promise
           <div><strong>{alert.title}</strong> <span>{alert.text}</span></div>
         </div>
       )}
+      {pending && (
+        <p className="pn-note" role="status">Reembolso en curso en Stripe (<span className="pn-mono">{pending}</span>). Se apuntará cuando Stripe lo confirme; si falla, quedará en el historial.</p>
+      )}
       {o.refund_requested_at && o.status !== 'refunded' && (
         <p className="pn-note is-bad" role="status">Reembolso pedido{o.refund_requested_by ? ` por ${o.refund_requested_by}` : ''} el {shortStamp(o.refund_requested_at)}.{owner ? ' Revísalo y hazlo con «Reembolsar».' : ' Lo hace el dueño.'}</p>
       )}
@@ -86,7 +84,7 @@ export default async function Pedido({ params, searchParams }: { params: Promise
           <p>Se devolverán <strong>{eurosExact(left)}</strong> {o.card_last4 ? `a la tarjeta terminada en ${o.card_last4}` : 'al mismo medio de pago con el que se cobró'}. No se puede deshacer.</p>
           <div className="pn-actions">
             <Link className="pn-btn" href={`/panel/pedidos/${o.number}`}>Cancelar</Link>
-            <form action={refundOrder}>{hidden}<button className="pn-btn is-main" type="submit">Confirmar reembolso</button></form>
+            <form action={refundOrder}>{hidden}<input type="hidden" name="importe" value={left} /><button className="pn-btn is-main" type="submit">Confirmar reembolso</button></form>
           </div>
         </section>
       )}
