@@ -1,6 +1,6 @@
 /* Formularios del Market → datos para las funciones admin_product* / admin_variant_save / admin_stock_adjust. Puro y probado. */
 import { euroInput } from '@/modules/crm/forms';
-import { EDITIONS, type Edition } from './domain';
+import { EDITIONS, slugify, type Edition } from './domain';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const line = (f: FormData, k: string, max: number) => String(f.get(k) ?? '').replace(/\s+/g, ' ').trim().slice(0, max);
@@ -29,7 +29,8 @@ export type FormResult<T> = { ok: true; data: T } | { ok: false; error: string }
 export function readPiece(f: FormData): FormResult<PieceData> {
   const name = line(f, 'nombre', 120);
   if (!name) return { ok: false, error: 'invalid_name' };
-  const slug = line(f, 'slug', 80).toLowerCase();
+  // Sin URL escrita, sale del nombre («Hoodie Organic Fusion» → «hoodie-organic-fusion»).
+  const slug = line(f, 'slug', 80).toLowerCase() || slugify(name);
   if (!/^[a-z0-9]+(-[a-z0-9]+)*$/.test(slug) || slug.length < 3) return { ok: false, error: 'invalid_slug' };
   const [drop_id, artwork_id, support_id] = ['coleccion', 'arte', 'soporte'].map((k) => line(f, k, 36));
   if (![drop_id, artwork_id, support_id].every((x) => UUID.test(x!))) return { ok: false, error: 'invalid_reference' };

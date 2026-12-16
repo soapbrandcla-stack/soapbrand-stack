@@ -1,5 +1,6 @@
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
+import { PieceThumb } from '@/components/panel/PieceThumb';
 import { Flash } from '@/components/panel/Flash';
 import { euros } from '@/modules/crm/domain';
 import { moveOrder, refundOrder, requestRefund, saveOrderNote, saveTracking } from '@/modules/orders/actions';
@@ -100,9 +101,7 @@ export default async function Pedido({ params, searchParams }: { params: Promise
                   {o.lines.map((l, i) => (
                     <tr key={i}>
                       <th scope="row"><span className="pn-piece">
-                        {l.image_url
-                          ? <img className="pn-thumb" src={l.image_url} alt={l.image_alt ?? ''} width={48} height={48} loading="lazy" />
-                          : <span className="pn-thumb is-empty" aria-hidden="true">Sin foto</span>}
+                        <PieceThumb url={l.image_url} alt={l.image_alt} />
                         <span className="pn-stack-tight"><span className="pn-pin pn-piece-name">{l.product_name}</span>{l.variant_label && <span className="pn-dim pn-xsmall">{l.variant_label}</span>}<span className="pn-dim pn-xsmall pn-mono pn-show-narrow">{l.sku}</span></span>
                       </span></th>
                       <td className="pn-mono pn-dim pn-xsmall pn-hide-narrow">{l.sku}</td>

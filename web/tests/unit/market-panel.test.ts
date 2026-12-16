@@ -106,6 +106,8 @@ describe('formularios', () => {
     expect(readPiece(form({ ...BASE, quedan: '' }))).toMatchObject({ ok: true, data: { show_left: false } });
     expect(readPiece(form({ ...BASE, nombre: ' ' }))).toEqual({ ok: false, error: 'invalid_name' });
     expect(readPiece(form({ ...BASE, slug: 'Mal Slug' }))).toEqual({ ok: false, error: 'invalid_slug' });
+    expect(readPiece(form({ ...BASE, slug: '', nombre: 'Lámina Sábana Tendida' }))).toMatchObject({ ok: true, data: { slug: 'lamina-sabana-tendida' } });
+    expect(readPiece(form({ ...BASE, slug: '', nombre: '¡¡' }))).toEqual({ ok: false, error: 'invalid_slug' });
     expect(readPiece(form({ ...BASE, coleccion: 'x' }))).toEqual({ ok: false, error: 'invalid_reference' });
     expect(readPiece(form({ ...BASE, tirada: 'otra' }))).toEqual({ ok: false, error: 'invalid_edition' });
     expect(readPiece(form({ ...BASE, unidades: '0' }))).toEqual({ ok: false, error: 'invalid_edition' });

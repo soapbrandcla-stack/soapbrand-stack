@@ -254,6 +254,47 @@ textarea.pn-in { padding: 10px 12px; resize: vertical; min-height: 72px; }
   .pn-label-no { color: #000; }
 }
 
+/* ---------- market y pieza (04 y 05) ---------- */
+.pn-warn { color: var(--pn-warn); }
+.pn-kpi strong.pn-warn { color: var(--pn-warn); }
+.pn-photos { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin: 0; padding: 0; list-style: none; }
+.pn-photo { display: flex; flex-direction: column; gap: 6px; min-width: 0; margin: 0; }
+.pn-photo img { display: block; width: 100%; aspect-ratio: 3 / 4; object-fit: cover; border: 1px solid var(--pn-line); border-radius: 2px; background: #1a1a1a; }
+.pn-photo figcaption { display: flex; flex-direction: column; gap: 6px; font-size: 12px; color: var(--pn-dim); overflow-wrap: anywhere; }
+.pn-photo .pn-actions { gap: 6px; }
+.pn-upload { display: grid; grid-template-columns: 1fr; gap: 12px; align-items: end; padding-top: 14px; border-top: 1px solid var(--pn-line2); }
+.pn-upload input[type='file'] { min-height: 44px; padding: 10px 0; color: var(--pn-soft); font: 13px var(--sans); }
+.pn-check { display: flex; justify-content: space-between; align-items: center; gap: 12px; min-height: 44px; font-size: 14px; }
+.pn-check input { width: 22px; height: 22px; margin: 0; accent-color: var(--pn-neon); flex: none; }
+.pn-money { display: flex; justify-content: space-between; align-items: center; gap: 12px; font-size: 14px; }
+.pn-money .pn-in { width: 120px; flex: none; text-align: right; font-family: var(--mono); }
+.pn-meter { height: 8px; background: var(--pn-line2); border-radius: 2px; overflow: hidden; }
+.pn-meter > span { display: block; height: 100%; background: var(--pn-ink); }
+.pn-piece-title { margin: 0; font-size: 44px; font-weight: 400; line-height: 1.05; }
+.pn-preview { padding: 0; }
+.pn-preview .x-card { animation: none; }
+.pn-radios { display: flex; flex-wrap: wrap; gap: 8px 18px; margin: 0; padding: 0; border: 0; }
+.pn-radios label { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; font-size: 14px; }
+.pn-radios input { width: 20px; height: 20px; margin: 0; accent-color: var(--pn-neon); }
+.pn-thumb.is-empty { text-align: center; line-height: 1.2; }
+@media (min-width: 600px) {
+  .pn-photos { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .pn-upload { grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr) auto; }
+}
+@media (min-width: 900px) { .pn-piece-title { font-size: 64px; } }
+
+/* Lista del Market en móvil: cada pieza es una tarjeta con sus datos etiquetados. */
+@media (max-width: 899px) {
+  .pn-t.is-pieces { min-width: 0; }
+  .pn-t.is-pieces thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+  .pn-t.is-pieces tbody tr { display: flex; flex-direction: column; gap: 6px; padding: 14px 16px; border-bottom: 1px solid var(--pn-line2); }
+  .pn-t.is-pieces tbody tr:last-child { border-bottom: 0; }
+  .pn-t.is-pieces tbody th, .pn-t.is-pieces tbody td { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 0; border: 0; text-align: right; }
+  .pn-t.is-pieces tbody th { text-align: left; }
+  .pn-t.is-pieces tbody td::before { content: attr(data-label); font: 500 11px var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--pn-dim); text-align: left; }
+  .pn-t.is-pieces tbody th a { min-height: 44px; }
+}
+
 /* Va al final para ganar a las reglas de base (mismo peso, orden posterior). */
 /* ---------- menú lateral desde 900 px ---------- */
 @media (min-width: 900px) {
