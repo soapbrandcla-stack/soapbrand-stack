@@ -217,12 +217,12 @@ describe('reembolsos', () => {
 
   it('el webhook de Stripe apunta reembolsos sin contar dos veces los del panel', async () => {
     const a = await paidOrder();
-    const hook = (evt: string, refunds: object[]) => as<{ r: { status: string } }>(db, 'service_role',
+    const hook = (evt: string, refunds: object[]) => as<{ r: Record<string, unknown> }>(db, 'service_role',
       'select public.orders_refund_from_stripe($1, $2, $3, $4::jsonb) as r', [evt, 'refund.created', a.pi, JSON.stringify(refunds)]).then((x) => x[0]!.r);
     await record(owner, a.id, 500, 're_panel');
-    expect(await hook('evt_r1', [{ id: 're_panel', amount: 500 }])).toMatchObject({ status: 'paid' });
+    expect(await hook('evt_r1', [{ id: 're_panel', amount: 500 }])).toMatchObject({ status: 'refund_seen', order_status: 'paid', refunds: [{ result: 'duplicate' }] });
     expect(await hook('evt_r1', [{ id: 're_panel', amount: 500 }])).toEqual({ status: 'duplicate' });
-    expect(await hook('evt_r2', [{ id: 're_dash', amount: a.total - 500 }])).toMatchObject({ status: 'refunded' });
+    expect(await hook('evt_r2', [{ id: 're_dash', amount: a.total - 500 }])).toMatchObject({ status: 'refund_seen', order_status: 'refunded' });
     expect((await detail(owner, a.number)).refunds.map((r: { origin: string }) => r.origin)).toEqual(['panel', 'stripe']);
     expect(await hook('evt_r3', [{ id: 're_more', amount: 1 }])).toMatchObject({ refunds: [{ id: 're_more', result: 'not_refundable' }] });
     expect((await as<{ r: { status: string } }>(db, 'service_role', `select public.orders_refund_from_stripe('evt_r4', 'refund.created', 'pi_nadie', '[]') as r`))[0]!.r)

@@ -478,7 +478,9 @@ begin
     v_res := private.apply_refund(v_order.id, (v_r ->> 'amount')::integer, v_r ->> 'id', 'stripe');
     v_done := v_done || jsonb_build_object('id', v_r ->> 'id', 'result', v_res);
   end loop;
-  return jsonb_build_object('status', (select status from public.orders where id = v_order.id), 'order_id', v_order.id, 'refunds', v_done);
+  -- 'status' nunca es un estado de pedido: el webhook solo manda correos con 'paid'/'needs_attention'.
+  return jsonb_build_object('status', 'refund_seen', 'order_status', (select status from public.orders where id = v_order.id),
+                            'order_id', v_order.id, 'refunds', v_done);
 end;
 $$;
 

@@ -25,7 +25,8 @@ export async function POST(req: Request) {
     // Hasta que haya panel y emails: que al menos quede en los logs de Vercel.
     console.error('stripe: pedido a revisar', event.id, JSON.stringify(r.result));
   }
-  if (mailConfigured()) {
+  // Correos solo al confirmar un pago (no con reembolsos ni otros eventos).
+  if (mailConfigured() && event.type.startsWith('checkout.session.')) {
     await notifyOrder(r.result as { status?: string; order_id?: string } | undefined, {
       getOrder: (id) => serviceRpc<OrderSummary | null>('order_status', { p_order: id }),
       send: (mail) => sendMail(mail, { apiKey: process.env.RESEND_API_KEY!, from: process.env.EMAIL_FROM! }),
