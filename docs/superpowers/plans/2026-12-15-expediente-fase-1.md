@@ -2,6 +2,8 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
+> **Estado (16/12/2026):** hecha y fusionada en `main` (PR #1). Bizum se quitó después a propósito (PR #16: exigiría publicar el NIF); los métodos de pago son tarjeta, Link y PayPal. Las menciones a Bizum de abajo son históricas.
+
 **Goal:** La tienda `web/` con la identidad Expediente, las seis secciones y pago con PayPal y Bizum.
 
 **Architecture:** Re-tema por variables CSS sobre las clases `tk-` existentes y clases nuevas `x-` para lo nuevo. Contenido editorial en `src/data/`. Catálogo, bolsa y checkout sin cambios salvo los métodos de pago.

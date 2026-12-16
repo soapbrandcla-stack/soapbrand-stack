@@ -55,3 +55,51 @@ Informe completo: `docs/turnos/2026-12-15-informe.md`.
 ### Supuestos
 - Las tareas del plan sin marcar (`- [ ]`) se dan por hechas porque el código y sus tests existen y pasan (commit `6c0e547`).
 - Precios y nombres de la semilla (`src/data/seed.ts`) son datos de ejemplo del modo demo que ya estaban; no se tocan ni se inventan nuevos.
+
+---
+
+## Fase 2 · turno autónomo 2026-12-16 (15:30 UTC →)
+
+Rama base: `claude/fase-2` (sale de `main` en `c7c410c` + spec del back-office `fa797c3`). Cada tarea en `claude/f2-2026-12-16-<tarea>` con PR hacia `claude/fase-2`.
+
+### Punto de partida (`claude/fase-2`, `fa797c3`)
+- `pnpm lint` verde · `pnpm test` 19 ficheros, 164 pruebas verde · `pnpm build` verde · `pnpm typecheck` verde · `pnpm e2e` 82 pasan, 2 saltadas.
+
+### Inventario del back-office (spec `2026-12-15-backoffice-crm-design.md`, canvas de 15 paneles)
+| # | Panel | Estado al empezar | Dónde |
+|---|---|---|---|
+| — | Menú | Hecho | PR #13 (`PanelNav`), sin fusionar |
+| 00 | Acceso | Hecho | PR #13: correo → código del correo → código TOTP (aal2) |
+| 01 | Inicio | Parcial | PR #13: saludo, customs, lo urgente, clientes. Faltan ventas y margen |
+| 02 | Pedidos | Pendiente | Tabla `orders` existe (tienda); falta panel, estados y `admin_*` |
+| 03 | Pedido | Pendiente | Falta ficha, seguimiento y reembolso |
+| 04 | Market y stock | Pendiente | `products`/`variants` existen; falta panel |
+| 05 | Pieza | Pendiente | Falta alta/edición, fotos, coste y margen |
+| 06 | Colecciones y drops | Pendiente | `drops`, `drop_keys` y `waitlist` existen; falta gestión |
+| 07 | Customs (embudo) | Hecho | PR #13. Falta arrastrar tarjetas (bloque 3) |
+| 08 | Custom | Hecho | PR #13. Faltan enlace de señal y PDF (bloque 3) |
+| 09 | Clientes | Hecho | PR #13. Falta correo a segmento (bloque 3) |
+| 10 | Cliente | Hecho | PR #13 |
+| 11 | Taller | Pendiente | — |
+| 12 | Finanzas | Pendiente | — |
+| 13 | Contenido web | Pendiente | — |
+| 14 | Ajustes | Pendiente | — |
+
+### Cola del turno (orden de la misión)
+- **Bloque 0** · 1 Dependabot y CI a `claude/fase-2` · 2 PR #13 a `claude/fase-2` (merge desde `main`, revisión de código y seguridad) · 3 docs sin Bizum ni «Fase 1 en curso».
+- **Bloque 1** · 4 Pedidos + Pedido · 5 Market y stock + Pieza · 6 Colecciones y drops (llaves con hash, lista de espera) · 7 Inicio con ventas y margen.
+- **Bloque 2** · 8 Taller · 9 Finanzas · 10 Contenido web · 11 Ajustes y equipo.
+- **Bloque 3** · 12 enlace de señal · 13 PDF del presupuesto · 14 correos a segmentos (vista previa) · 15 arrastrar tarjetas.
+- **Bloque 4** (solo specs y planes, un PR en borrador) · 16 cuentas de cliente · 17 cola del drop · 18 misiones diarias · 19 easter eggs en envíos · 20 Daniel con IA.
+- Si sobra: JS de la portada (TBT) y `as unknown as` de `PAYMENT_METHODS`.
+
+### Decisiones y supuestos del turno
+- **Dependabot**: GitHub solo lee `.github/dependabot.yml` de la rama por defecto (`main`). El cambio a `target-branch: claude/fase-2` va en esta rama y se activará cuando la Fase 2 llegue a `main`. Por eso **no cierro** los 5 PR viejos (#17–#21): si los cierro ahora, Dependabot los reabriría contra `claude/expediente-fase-1` (lo que dice `main`) o los daría por ignorados. Se cierran cuando el cambio esté en `main`.
+- Preguntas hechas al dueño al empezar (sin respuesta, se sigue con el supuesto): acceso en 3 pasos como el PR #13; precios con IVA 21 % incluido; fotos de piezas en Supabase Storage (bucket público de lectura, escritura solo desde el panel).
+- El canvas aún enseña Bizum en Ajustes y Finanzas: en el panel no aparece (se quitó a propósito, PR #16).
+
+### Hecho en este turno
+(se rellena al cerrar cada tarea)
+
+### Bloqueos
+(ninguno todavía)
