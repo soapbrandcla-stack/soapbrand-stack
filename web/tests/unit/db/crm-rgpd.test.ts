@@ -121,3 +121,52 @@ describe('derecho de supresión', () => {
     await expect(one(shop, 'public.admin_crm_custom_note($1::uuid, $2, $3)', [nobody, 'hola', 'nota'])).rejects.toThrow(/unknown_custom/);
   });
 });
+
+describe('consentimiento de correos', () => {
+  const dropId = async () => (await db.query<{ id: string }>(`select id from public.drops limit 1`)).rows[0]!.id;
+  type Detail = { marketing_consent: boolean; consent_at: string | null; consents: { granted: boolean; source: string; wording: string; at: string }[] };
+
+  it('apuntarse a un drop no es aceptar correos; solo una casilla explícita, y queda la prueba', async () => {
+    const drop = await dropId();
+    await db.query(`insert into public.waitlist (email, drop_id, consent) values ('pau@correo.es', $1, true)`, [drop]);
+    const pau = await one<Detail>(shop, 'public.admin_crm_customer($1::uuid)', [await customerOf('pau@correo.es')]);
+    expect(pau.marketing_consent).toBe(false);
+    expect(pau.consents).toEqual([]);
+
+    await db.query(`insert into public.waitlist (email, drop_id, consent, marketing_consent) values ('Bea@Correo.es', $1, true, true)`, [drop]);
+    const bea = await one<Detail>(shop, 'public.admin_crm_customer($1::uuid)', [await customerOf('bea@correo.es')]);
+    expect(bea.marketing_consent).toBe(true);
+    expect(bea.consent_at).toBeTruthy();
+    expect(bea.consents).toHaveLength(1);
+    expect(bea.consents[0]).toMatchObject({ granted: true, source: 'lista de espera' });
+    expect(bea.consents[0]!.wording.length).toBeGreaterThan(10);
+  });
+
+  it('el panel lo retira a petición del cliente, con registro; nunca lo da', async () => {
+    const drop = await dropId();
+    await db.query(`insert into public.waitlist (email, drop_id, consent, marketing_consent) values ('bea@correo.es', $1, true, true)`, [drop]);
+    const id = await customerOf('bea@correo.es');
+    await expect(one(shop, 'public.admin_crm_customer_consent_withdraw($1::uuid, $2)', [id, 'paloma mensajera'])).rejects.toThrow(/invalid_consent/);
+    await one(shop, 'public.admin_crm_customer_consent_withdraw($1::uuid, $2)', [id, 'correo']);
+    const bea = await one<Detail>(shop, 'public.admin_crm_customer($1::uuid)', [id]);
+    expect(bea.marketing_consent).toBe(false);
+    expect(bea.consents.map((c) => c.granted)).toEqual([false, true]);
+    expect(bea.consents[0]!.source).toContain('correo');
+    const audit = (await db.query<{ user_id: string; origin: string }>(`select user_id, origin from private.audit where action = 'consent_withdraw'`)).rows;
+    expect(audit).toEqual([{ user_id: shop, origin: 'panel' }]);
+    // Ni el formulario de customs ni una edición lo vuelven a activar.
+    await submit({ email: 'bea@correo.es', texto: 'Un pañuelo bordado con mi nombre' });
+    await one(shop, 'public.admin_crm_customer_save($1::uuid, $2::jsonb)', [id, JSON.stringify({ name: 'Bea', marketing_consent: true })]);
+    expect((await one<Detail>(shop, 'public.admin_crm_customer($1::uuid)', [id])).marketing_consent).toBe(false);
+  });
+});
+
+describe('qué entra en el CRM', () => {
+  it('un pedido sin pagar no crea ficha; al pagarse, sí', async () => {
+    const order = await createOrder(db, [{ variant_id: variantId('gorro-espuma', 'ÚNICA'), quantity: 1 }]);
+    expect((await db.query('select * from public.customers')).rows).toHaveLength(0);
+    await db.query(`update public.orders set status = 'paid' where id = $1`, [order.order_id]);
+    const rows = (await db.query<{ email: string; name: string }>('select email, name from public.customers')).rows;
+    expect(rows).toEqual([{ email: 'ana@example.com', name: 'Ana Pompa' }]);
+  });
+});

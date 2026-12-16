@@ -117,6 +117,9 @@ export function demoCustomer(id: string, now: Date = new Date()): CustomerDetail
       id: x.id, number: x.number, title: x.title, stage: x.stage, quote_cents: x.quote_cents, created_at: x.created_at, updated_at: x.updated_at,
     })),
     waitlist: c.waitlist_count ? [{ drop: 'Sweet Temptation', created_at: at(now, 5), consent: c.marketing_consent }] : [],
+    consents: c.marketing_consent
+      ? [{ granted: true, source: 'lista de espera', wording: 'Casilla aparte y explícita al apuntarse a la lista de espera: acepta recibir comunicaciones de SOAPBRXND.', at: c.consent_at ?? at(now, 5) }]
+      : [],
     notes: lucia ? [{ id: 'n1', body: 'Compra siempre en la primera hora del drop. Pidió aviso si vuelve la camiseta en L.', created_at: at(now, 4), author: 'Albert' }] : [],
   };
 }

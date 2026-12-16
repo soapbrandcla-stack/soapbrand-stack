@@ -49,31 +49,31 @@ describe('acceso al CRM', () => {
 });
 
 describe('un email, una ficha', () => {
-  it('un pedido crea la ficha; la lista de espera y un custom se suman a la misma', async () => {
-    await createOrder(db, [{ variant_id: variantId('gorro-espuma', 'ÚNICA'), quantity: 1 }], { contact: {
+  it('un pedido pagado crea la ficha; la lista de espera y un custom se suman a la misma', async () => {
+    const order = await createOrder(db, [{ variant_id: variantId('gorro-espuma', 'ÚNICA'), quantity: 1 }], { contact: {
       email: 'Lucia.M@Correo.es', full_name: 'Lucía M.', phone: '600 000 000',
       address_line1: 'Calle 1', postal_code: '46001', city: 'Valencia', province: 'Valencia',
     } });
+    await db.query(`update public.orders set status = 'paid' where id = $1`, [order.order_id]);
     const drop = (await db.query<{ id: string }>(`select id from public.drops limit 1`)).rows[0]!.id;
-    await db.query(`insert into public.waitlist (email, drop_id, consent) values ('lucia.m@correo.es', $1, true)`, [drop]);
+    await db.query(`insert into public.waitlist (email, drop_id, consent, marketing_consent) values ('lucia.m@correo.es', $1, true, true)`, [drop]);
     await submit({ email: 'LUCIA.M@correo.es', nombre: 'Otro nombre', tipo: 'Prenda a medida', texto: 'Una chaqueta pintada a mano, por favor' });
 
     const list = await one<Array<Record<string, unknown>>>(shop, 'public.admin_crm_customers()');
     expect(list).toHaveLength(1);
     const c = list[0]!;
     expect(c).toMatchObject({ email: 'lucia.m@correo.es', name: 'Lucía M.', city: 'Valencia', marketing_consent: true, waitlist_count: 1, customs_count: 1 });
-    // El pedido está pendiente de pago: no cuenta como compra.
-    expect(c.orders_count).toBe(0);
+    expect(c.orders_count).toBe(1);
 
     const detail = await one<Record<string, unknown>>(shop, 'public.admin_crm_customer($1::uuid)', [c.id]);
-    expect((detail.orders as unknown[]).length).toBe(0); // los pendientes no se enseñan
+    expect((detail.orders as unknown[]).length).toBe(1);
     expect((detail.customs as unknown[]).length).toBe(1);
     expect((detail.waitlist as unknown[]).length).toBe(1);
   });
 
   it('el consentimiento solo se activa, nunca se quita por la puerta de atrás', async () => {
     const drop = (await db.query<{ id: string }>(`select id from public.drops limit 1`)).rows[0]!.id;
-    await db.query(`insert into public.waitlist (email, drop_id, consent) values ('pau@correo.es', $1, true)`, [drop]);
+    await db.query(`insert into public.waitlist (email, drop_id, consent, marketing_consent) values ('pau@correo.es', $1, true, true)`, [drop]);
     await submit({ email: 'pau@correo.es', texto: 'Un pañuelo bordado con mi nombre' });
     const [c] = await one<Array<{ marketing_consent: boolean }>>(owner, 'public.admin_crm_customers()');
     expect(c!.marketing_consent).toBe(true);
@@ -109,7 +109,8 @@ describe('un email, una ficha', () => {
   });
 
   it('borrar datos: solo el dueño; se van los datos personales y se quedan los importes', async () => {
-    await createOrder(db, [{ variant_id: variantId('gorro-espuma', 'ÚNICA'), quantity: 1 }]);
+    const created = await createOrder(db, [{ variant_id: variantId('gorro-espuma', 'ÚNICA'), quantity: 1 }]);
+    await db.query(`update public.orders set status = 'paid' where id = $1`, [created.order_id]);
     const [c] = await one<Array<{ id: string }>>(owner, 'public.admin_crm_customers()');
     await one(owner, 'public.admin_crm_customer_note($1::uuid, $2)', [c!.id, 'Le gusta el rojo']);
     await expect(one(shop, 'public.admin_crm_customer_forget($1::uuid)', [c!.id])).rejects.toThrow(/forbidden/);

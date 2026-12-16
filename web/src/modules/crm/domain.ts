@@ -26,8 +26,15 @@ export type CustomerDetail = CustomerFacts & {
   orders: { id: string; number: number; status: string; total_cents: number; created_at: string; lines: string }[];
   customs: { id: string; number: number; title: string; stage: Stage; quote_cents: number | null; created_at: string; updated_at: string }[];
   waitlist: { drop: string; created_at: string; consent: boolean }[];
+  consents: Consent[];
   notes: { id: string; body: string; created_at: string; author: string | null }[];
 };
+
+/** Prueba de consentimiento de correos: qué, cuándo, de dónde y con qué texto. */
+export type Consent = { granted: boolean; source: string; wording: string; at: string };
+
+/** Cómo pidió el cliente retirar el consentimiento (lista cerrada, igual que en la base). */
+export const CONSENT_VIA = ['correo', 'teléfono', 'en persona', 'otro'] as const;
 
 export type CustomSummary = {
   id: string; number: number; title: string; stage: Stage; request_type: string | null;

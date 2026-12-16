@@ -141,3 +141,5 @@ textarea.pn-in { padding: 10px 12px; resize: vertical; min-height: 72px; }
   .pn-head h1 { font-size: 28px; }
 }
 @media (prefers-reduced-motion: reduce) { .pn * { transition: none !important; animation: none !important; } }
+.pn-consents { margin: 12px 0 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 8px; font-size: 13px; }
+.pn-gap-top { margin-top: 12px; }

@@ -7,11 +7,11 @@ import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
 import { currentStaff } from '@/modules/panel/auth';
 import { supabaseUser } from '@/lib/supabase-server';
-import { canMove, type Stage } from './domain';
+import { canMove, CONSENT_VIA, type Stage } from './domain';
 import { EMAIL_RE, readCustomData, readCustomer, readItems, readNewCustom, readQuoteLines } from './forms';
 
 const KNOWN = ['forbidden', 'custom_closed', 'reason_required', 'reopen_to_solicitud', 'quote_required', 'invalid_stage',
-  'quote_locked', 'invalid_email', 'invalid_note', 'invalid_custom', 'invalid_customer', 'unknown_customer', 'unknown_custom'];
+  'quote_locked', 'invalid_email', 'invalid_note', 'invalid_custom', 'invalid_customer', 'unknown_customer', 'unknown_custom', 'invalid_consent'];
 
 /** Error de la base → código corto para la URL (?error=…). */
 function code(message: string): string {
@@ -61,6 +61,15 @@ export async function forgetCustomer(f: FormData): Promise<void> {
   await call('admin_crm_customer_forget', { p_id: id }, `/panel/clientes/${id}`);
   revalidatePath('/panel/clientes');
   redirect('/panel/clientes?aviso=borrado');
+}
+
+export async function withdrawConsent(f: FormData): Promise<void> {
+  const id = idOf(f);
+  const via = String(f.get('via') ?? '');
+  if (!(CONSENT_VIA as readonly string[]).includes(via)) redirect(`/panel/clientes/${id}?error=invalid_consent`);
+  await call('admin_crm_customer_consent_withdraw', { p_id: id, p_via: via }, `/panel/clientes/${id}`);
+  revalidatePath(`/panel/clientes/${id}`);
+  redirect(`/panel/clientes/${id}?aviso=consentimiento`);
 }
 
 // --------------------------------------------------------------------------- customs

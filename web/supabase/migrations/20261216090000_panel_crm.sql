@@ -42,19 +42,23 @@ begin
 end;
 $$;
 
--- Registro de quién cambió qué. Solo lo escriben las funciones admin_*.
+-- Registro de quién cambió qué: las funciones admin_* (origen «panel», con
+-- usuario), el formulario público (origen «web») y los triggers (origen
+-- «trigger»; usuario nulo salvo que el cambio venga de una sesión).
 create table private.audit (
   id bigint generated always as identity primary key,
   user_id uuid,
+  origin text not null default 'panel' check (origin in ('panel', 'web', 'trigger')),
   action text not null,
   target uuid,
   detail jsonb not null default '{}'::jsonb,
   at timestamptz not null default now()
 );
 
-create or replace function private.log(p_action text, p_target uuid, p_detail jsonb default '{}'::jsonb)
+create or replace function private.log(p_action text, p_target uuid, p_detail jsonb default '{}'::jsonb, p_origin text default 'panel')
 returns void language sql security definer set search_path = '' as $$
-  insert into private.audit (user_id, action, target, detail) values (auth.uid(), p_action, p_target, p_detail)
+  insert into private.audit (user_id, origin, action, target, detail)
+  values (auth.uid(), p_origin, p_action, p_target, coalesce(p_detail, '{}'::jsonb))
 $$;
 
 -- -----------------------------------------------------------------------------
@@ -86,35 +90,85 @@ create table public.customer_notes (
 );
 create index customer_notes_customer_idx on public.customer_notes (customer_id, created_at desc);
 
--- Crea o completa la ficha de un email. Nunca borra lo que ya hay; el
--- consentimiento solo se activa (retirarlo es una acción explícita).
+-- Historial de consentimientos (prueba: qué, cuándo, de dónde y con qué
+-- texto). customers.marketing_consent es solo el estado actual.
+create table public.customer_consents (
+  id uuid primary key default gen_random_uuid(),
+  customer_id uuid not null references public.customers (id) on delete cascade,
+  purpose text not null default 'comunicaciones' check (purpose in ('comunicaciones')),
+  granted boolean not null,
+  source text not null check (char_length(source) between 1 and 80),
+  wording text not null check (char_length(wording) between 1 and 500),
+  author uuid,
+  at timestamptz not null default now()
+);
+create index customer_consents_idx on public.customer_consents (customer_id, at desc);
+
+-- Lista de espera: «avísame de este drop» (consent) no es aceptar correos en
+-- general. Solo una casilla aparte y explícita (marketing_consent) activa el
+-- consentimiento de comunicaciones en la ficha.
+alter table public.waitlist add column marketing_consent boolean not null default false;
+
+-- Crea o completa la ficha de un email. Nunca pisa lo que ya hay: solo rellena
+-- lo vacío. No toca el consentimiento (ver private.set_consent).
 create or replace function private.touch_customer(
   p_email text, p_name text default null, p_phone text default null, p_city text default null,
-  p_source text default null, p_consent boolean default null
+  p_source text default null, p_origin text default 'panel'
 )
 returns uuid language plpgsql security definer set search_path = '' as $$
 declare
   v_email text := lower(btrim(coalesce(p_email, '')));
-  v_id uuid;
+  v_name text := left(coalesce(btrim(p_name), ''), 120);
+  v_phone text := left(nullif(btrim(p_phone), ''), 30);
+  v_city text := left(nullif(btrim(p_city), ''), 120);
+  v_c public.customers;
+  v_filled text[] := '{}';
 begin
   -- Las fichas borradas llevan un email fantasma: nadie puede volver a colgarse de ellas.
   if v_email !~ '^[^@[:space:]]+@[^@[:space:]]+\.[^@[:space:]]+$' or char_length(v_email) > 254
      or v_email like '%@anonimo.invalid' then
     return null;
   end if;
-  insert into public.customers as c (email, name, phone, city, source, marketing_consent, consent_at)
-  values (v_email, left(coalesce(btrim(p_name), ''), 120), left(nullif(btrim(p_phone), ''), 30),
-          left(nullif(btrim(p_city), ''), 120), left(p_source, 80), coalesce(p_consent, false),
-          case when p_consent then now() end)
-  on conflict (email) do update set
-    name = case when c.name = '' then excluded.name else c.name end,
-    phone = coalesce(c.phone, excluded.phone),
-    city = coalesce(c.city, excluded.city),
-    marketing_consent = c.marketing_consent or excluded.marketing_consent,
-    consent_at = case when not c.marketing_consent and excluded.marketing_consent then now() else c.consent_at end,
+  insert into public.customers (email, name, phone, city, source)
+  values (v_email, v_name, v_phone, v_city, left(p_source, 80))
+  on conflict (email) do nothing
+  returning * into v_c;
+  if v_c.id is not null then
+    perform private.log('customer_create', v_c.id, jsonb_build_object('source', left(p_source, 80)), p_origin);
+    return v_c.id;
+  end if;
+
+  select * into v_c from public.customers where email = v_email for update;
+  if v_c.name = '' and v_name <> '' then v_filled := array_append(v_filled, 'name'); end if;
+  if v_c.phone is null and v_phone is not null then v_filled := array_append(v_filled, 'phone'); end if;
+  if v_c.city is null and v_city is not null then v_filled := array_append(v_filled, 'city'); end if;
+  update public.customers set
+    name = case when name = '' then v_name else name end,
+    phone = coalesce(phone, v_phone),
+    city = coalesce(city, v_city),
     updated_at = now()
-  returning c.id into v_id;
-  return v_id;
+  where id = v_c.id;
+  perform private.log('customer_touch', v_c.id,
+    jsonb_build_object('source', left(p_source, 80), 'completa', to_jsonb(v_filled)), p_origin);
+  return v_c.id;
+end;
+$$;
+
+-- Cambia el consentimiento de comunicaciones y deja la prueba. Sin cambio, no hace nada.
+create or replace function private.set_consent(p_customer uuid, p_granted boolean, p_source text, p_wording text, p_origin text)
+returns void language plpgsql security definer set search_path = '' as $$
+declare
+  v_now boolean;
+begin
+  select marketing_consent into v_now from public.customers where id = p_customer for update;
+  if v_now is null or v_now = p_granted then
+    return;
+  end if;
+  insert into public.customer_consents (customer_id, granted, source, wording, author)
+  values (p_customer, p_granted, left(p_source, 80), left(p_wording, 500), auth.uid());
+  update public.customers set marketing_consent = p_granted, consent_at = now(), updated_at = now() where id = p_customer;
+  perform private.log(case when p_granted then 'consent_grant' else 'consent_withdraw' end, p_customer,
+    jsonb_build_object('source', left(p_source, 80)), p_origin);
 end;
 $$;
 
@@ -132,31 +186,40 @@ $$;
 create index orders_email_lower_idx on public.orders (lower(btrim(email)));
 create index waitlist_email_lower_idx on public.waitlist (lower(btrim(email)));
 
--- Cada pedido y cada alta en lista de espera aparece en el CRM sin hacer nada.
+-- Cada pedido pagado y cada alta en lista de espera aparece en el CRM sin
+-- hacer nada. Un pedido abandonado antes de pagar no crea ficha.
 create or replace function private.customers_from_order()
 returns trigger language plpgsql security definer set search_path = '' as $$
 begin
-  perform private.touch_customer(new.email, new.full_name, new.phone, new.address ->> 'city', 'tienda', null);
+  if new.status in ('paid', 'needs_attention', 'shipped', 'delivered')
+     and (tg_op = 'INSERT' or old.status not in ('paid', 'needs_attention', 'shipped', 'delivered')) then
+    perform private.touch_customer(new.email, new.full_name, new.phone, new.address ->> 'city', 'tienda', 'trigger');
+  end if;
   return new;
 end;
 $$;
-create trigger orders_touch_customer after insert on public.orders
+create trigger orders_touch_customer after insert or update of status on public.orders
   for each row execute function private.customers_from_order();
 
 create or replace function private.customers_from_waitlist()
 returns trigger language plpgsql security definer set search_path = '' as $$
+declare
+  v_id uuid := private.touch_customer(new.email, null, null, null, 'lista de espera', 'trigger');
 begin
-  perform private.touch_customer(new.email, null, null, null, 'lista de espera', new.consent);
+  if v_id is not null and new.marketing_consent then
+    perform private.set_consent(v_id, true, 'lista de espera',
+      'Casilla aparte y explícita al apuntarse a la lista de espera: acepta recibir comunicaciones de SOAPBRXND.', 'trigger');
+  end if;
   return new;
 end;
 $$;
 create trigger waitlist_touch_customer after insert on public.waitlist
   for each row execute function private.customers_from_waitlist();
 
--- Lo que ya existe antes del panel.
-select private.touch_customer(o.email, o.full_name, o.phone, o.address ->> 'city', 'tienda', null)
-from public.orders o order by o.created_at;
-select private.touch_customer(w.email, null, null, null, 'lista de espera', w.consent)
+-- Lo que ya existe antes del panel (la casilla de comunicaciones es nueva: nadie la tiene).
+select private.touch_customer(o.email, o.full_name, o.phone, o.address ->> 'city', 'tienda', 'trigger')
+from public.orders o where o.status in ('paid', 'needs_attention', 'shipped', 'delivered') order by o.created_at;
+select private.touch_customer(w.email, null, null, null, 'lista de espera', 'trigger')
 from public.waitlist w order by w.created_at;
 
 -- -----------------------------------------------------------------------------
@@ -319,6 +382,10 @@ begin
     'waitlist', coalesce((
       select jsonb_agg(jsonb_build_object('drop', d.name, 'created_at', w.created_at, 'consent', w.consent) order by w.created_at desc)
       from public.waitlist w join public.drops d on d.id = w.drop_id where lower(btrim(w.email)) = v_c.email), '[]'::jsonb),
+    'consents', coalesce((
+      select jsonb_agg(jsonb_build_object('granted', k.granted, 'source', k.source, 'wording', k.wording, 'at', k.at)
+                       order by k.at desc, k.id)
+      from public.customer_consents k where k.customer_id = v_c.id), '[]'::jsonb),
     'notes', coalesce((
       select jsonb_agg(jsonb_build_object('id', n.id, 'body', n.body, 'created_at', n.created_at,
                                           'author', (select s.name from public.staff s where s.user_id = n.author))
@@ -400,7 +467,7 @@ begin
   into v_tags from jsonb_array_elements_text(coalesce(p_data -> 'tags', '[]'::jsonb)) t;
 
   if v_id is null then
-    v_id := private.touch_customer(p_data ->> 'email', p_data ->> 'name', p_data ->> 'phone', p_data ->> 'city', 'panel', null);
+    v_id := private.touch_customer(p_data ->> 'email', p_data ->> 'name', p_data ->> 'phone', p_data ->> 'city', 'panel', 'panel');
     if v_id is null then
       raise exception 'invalid_email' using errcode = '22023';
     end if;
@@ -444,6 +511,20 @@ begin
 end;
 $$;
 
+-- Retirar el consentimiento de correos a petición del cliente. Darlo, solo
+-- lo da el cliente (lista de espera con casilla explícita); el panel no.
+create or replace function public.admin_crm_customer_consent_withdraw(p_id uuid, p_via text)
+returns void language plpgsql security definer set search_path = '' as $$
+begin
+  perform private.require_role(array['dueno', 'tienda']);
+  if p_via is null or p_via not in ('correo', 'teléfono', 'en persona', 'otro') then
+    raise exception 'invalid_consent' using errcode = '22023';
+  end if;
+  perform private.assert_customer_live(p_id);
+  perform private.set_consent(p_id, false, 'panel · ' || p_via, 'Lo retira a petición del cliente (' || p_via || ').', 'panel');
+end;
+$$;
+
 -- Derecho de supresión: se borran o neutralizan los datos personales de la
 -- ficha, sus pedidos, su lista de espera, sus notas y sus customs (títulos,
 -- briefing, conversación, conceptos del presupuesto y nombres de piezas, que
@@ -463,6 +544,7 @@ begin
   end if;
   v_ghost := 'borrado-' || replace(v_c.id::text, '-', '') || '@anonimo.invalid';
   v_customs := array(select id from public.customs where customer_id = v_c.id);
+  perform private.set_consent(v_c.id, false, 'supresión', 'Retirado al borrar sus datos personales.', 'panel');
 
   update public.orders set email = v_ghost, full_name = 'Cliente borrado', phone = null,
     address = jsonb_build_object('postal_code', address ->> 'postal_code', 'country', address ->> 'country'),
@@ -500,7 +582,7 @@ begin
     raise exception 'invalid_custom' using errcode = '22023';
   end if;
   v_customer := coalesce((p_data ->> 'customer_id')::uuid,
-                         private.touch_customer(p_data ->> 'email', p_data ->> 'name', null, null, 'custom', null));
+                         private.touch_customer(p_data ->> 'email', p_data ->> 'name', null, null, 'custom', 'panel'));
   if v_customer is null then
     raise exception 'invalid_email' using errcode = '22023';
   end if;
@@ -660,7 +742,7 @@ begin
   if jsonb_typeof(p_data) is distinct from 'object' or char_length(v_text) not between 10 and 4000 then
     raise exception 'invalid_request' using errcode = '22023';
   end if;
-  v_customer := private.touch_customer(p_data ->> 'email', p_data ->> 'nombre', null, null, 'formulario customs', null);
+  v_customer := private.touch_customer(p_data ->> 'email', p_data ->> 'nombre', null, null, 'formulario customs', 'web');
   if v_customer is null then
     raise exception 'invalid_email' using errcode = '22023';
   end if;
@@ -684,29 +766,31 @@ alter table public.custom_quote_lines enable row level security;
 alter table public.custom_items enable row level security;
 alter table public.custom_events enable row level security;
 alter table public.settings enable row level security;
+alter table public.customer_consents enable row level security;
 
 revoke all on public.staff, public.customers, public.customer_notes, public.customs, public.custom_quote_lines,
-  public.custom_items, public.custom_events, public.settings from anon, authenticated;
+  public.custom_items, public.custom_events, public.settings, public.customer_consents from anon, authenticated;
 revoke all on private.audit from public, anon, authenticated;
 
 revoke all on function public.admin_whoami(), public.admin_crm_customers(text), public.admin_crm_customer(uuid),
   public.admin_crm_customs(), public.admin_crm_custom(uuid), public.admin_crm_customer_save(uuid, jsonb),
   public.admin_crm_customer_note(uuid, text), public.admin_crm_customer_forget(uuid), public.admin_crm_custom_create(jsonb),
   public.admin_crm_custom_move(uuid, text, text), public.admin_crm_custom_note(uuid, text, text),
-  public.admin_crm_custom_save(uuid, jsonb), public.customs_request_submit(jsonb)
+  public.admin_crm_custom_save(uuid, jsonb), public.admin_crm_customer_consent_withdraw(uuid, text),
+  public.customs_request_submit(jsonb)
   from public, anon;
 -- Las admin_* las llama el usuario con su sesión: cada una comprueba rol y aal2.
 grant execute on function public.admin_whoami(), public.admin_crm_customers(text), public.admin_crm_customer(uuid),
   public.admin_crm_customs(), public.admin_crm_custom(uuid), public.admin_crm_customer_save(uuid, jsonb),
   public.admin_crm_customer_note(uuid, text), public.admin_crm_customer_forget(uuid), public.admin_crm_custom_create(jsonb),
   public.admin_crm_custom_move(uuid, text, text), public.admin_crm_custom_note(uuid, text, text),
-  public.admin_crm_custom_save(uuid, jsonb)
+  public.admin_crm_custom_save(uuid, jsonb), public.admin_crm_customer_consent_withdraw(uuid, text)
   to authenticated;
 revoke all on function public.customs_request_submit(jsonb) from authenticated;
 grant execute on function public.customs_request_submit(jsonb) to service_role;
 
-revoke all on function private.staff_role(), private.require_role(text[]), private.log(text, uuid, jsonb),
-  private.touch_customer(text, text, text, text, text, boolean), private.customer_facts(public.customers),
+revoke all on function private.staff_role(), private.require_role(text[]), private.log(text, uuid, jsonb, text),
+  private.touch_customer(text, text, text, text, text, text), private.set_consent(uuid, boolean, text, text, text), private.customer_facts(public.customers),
   private.custom_summary(public.customs), private.workshop_rate(), private.assert_customer_live(uuid),
   private.customers_from_order(), private.customers_from_waitlist()
   from public, anon, authenticated;

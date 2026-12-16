@@ -6,6 +6,7 @@ const AVISOS: Record<string, string> = {
   nota: 'Nota añadida.',
   fase: 'Fase cambiada.',
   creado: 'Encargo abierto. Ahora, el briefing.',
+  consentimiento: 'Consentimiento retirado. Ya no se le escribirá.',
   borrado: 'Datos personales borrados, también los de sus customs. Los importes se conservan para las facturas.',
 };
 
@@ -18,6 +19,7 @@ const ERRORES: Record<string, string> = {
   invalid_customer: 'Revisa los datos del cliente.',
   unknown_customer: 'Ese cliente no existe (o se borró).',
   unknown_custom: 'Ese encargo no existe.',
+  invalid_consent: 'Elige cómo lo pidió el cliente.',
   confirmar: 'Para borrar, escribe BORRAR en la casilla.',
   error: 'No se ha podido guardar. Inténtalo otra vez; si sigue, avisa.',
 };

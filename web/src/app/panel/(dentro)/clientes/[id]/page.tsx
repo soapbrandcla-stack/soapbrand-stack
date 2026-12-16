@@ -1,8 +1,8 @@
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { Flash } from '@/components/panel/Flash';
-import { addCustomerNote, forgetCustomer, saveCustomer } from '@/modules/crm/actions';
-import { customCode, euros, initials, KIND_LABEL, segmentsOf, shortDate, STAGE_LABEL, type CustomerDetail } from '@/modules/crm/domain';
+import { addCustomerNote, forgetCustomer, saveCustomer, withdrawConsent } from '@/modules/crm/actions';
+import { CONSENT_VIA, customCode, euros, initials, KIND_LABEL, segmentsOf, shortDate, STAGE_LABEL, type CustomerDetail } from '@/modules/crm/domain';
 import { getCustomer } from '@/modules/crm/source';
 import { requireStaff } from '@/modules/panel/auth';
 
@@ -94,9 +94,25 @@ export default async function Cliente({ params, searchParams }: { params: Promis
           <section className="pn-card" aria-labelledby="cons">
             <h2 id="cons">Consentimientos</h2>
             <div className="pn-pairs">
-              <div><span className="pn-dim">Correos de drops</span><span>{c.marketing_consent ? `Sí · ${shortDate(c.consent_at)}` : 'No'}</span></div>
+              <div><span className="pn-dim">Correos</span><span>{c.marketing_consent ? `Sí · ${shortDate(c.consent_at)}` : 'No'}</span></div>
               <div><span className="pn-dim">Lista de espera</span><span>{c.waitlist.map((w) => w.drop).join(', ') || '—'}</span></div>
             </div>
+            {c.consents.length > 0 && (
+              <ol className="pn-consents" aria-label="Historial de consentimiento">
+                {c.consents.map((k, i) => (
+                  <li key={i}><time dateTime={k.at}>{shortDate(k.at)}</time> · {k.granted ? 'Lo da' : 'Lo retira'} · {k.source}<br /><span className="pn-dim">{k.wording}</span></li>
+                ))}
+              </ol>
+            )}
+            {c.marketing_consent && !c.anonymized && (
+              <form action={withdrawConsent} className="pn-inline pn-gap-top">
+                <input type="hidden" name="id" value={c.id} />
+                <label className="pn-field"><span className="pn-m">Lo pidió por</span>
+                  <select className="pn-in" name="via" defaultValue="correo">{CONSENT_VIA.map((v) => <option key={v} value={v}>{v}</option>)}</select>
+                </label>
+                <button className="pn-btn" type="submit">Retirar consentimiento</button>
+              </form>
+            )}
             <p className="pn-dim" style={{ fontSize: 13, margin: '12px 0 0' }}>Si pide borrar sus datos, se anonimizan sus pedidos y customs y se conservan los importes el tiempo legal.</p>
           </section>
           {!c.anonymized && (
