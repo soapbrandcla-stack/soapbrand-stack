@@ -233,9 +233,9 @@ export function depositPlan(c: Pick<CustomSummary, 'quote_cents' | 'deposit_cent
   return { depositCents, pendingCents };
 }
 
-/** Ticket medio de la tienda: solo pedidos cobrados (pagados, enviados o entregados). */
+/** Ticket medio de la tienda: solo pedidos cobrados (pagados, preparando, enviados o entregados). */
 export function avgOrderCents(orders: { status: string; total_cents: number }[]): number | null {
-  const paid = orders.filter((o) => ['paid', 'shipped', 'delivered'].includes(o.status));
+  const paid = orders.filter((o) => ['paid', 'preparing', 'shipped', 'delivered'].includes(o.status));
   return paid.length ? Math.round(paid.reduce((a, o) => a + o.total_cents, 0) / paid.length) : null;
 }
 

@@ -3,6 +3,7 @@ import { redirect } from 'next/navigation';
 import { PanelNav } from '@/components/panel/PanelNav';
 import { attention, initials } from '@/modules/crm/domain';
 import { listCustoms } from '@/modules/crm/source';
+import { listOrders } from '@/modules/orders/source';
 import { signOut } from '@/modules/panel/access';
 import { ACCESS, canSee, currentStaff, ROLE_LABEL, type Section } from '@/modules/panel/auth';
 import '../panel.css';
@@ -19,6 +20,11 @@ export default async function PanelLayout({ children }: { children: React.ReactN
     const customs = await listCustoms().catch(() => []);
     const open = customs.filter((c) => c.stage === 'solicitud' || attention(c));
     counts.customs = { n: open.length, hot: customs.some((c) => attention(c)) };
+  }
+  if (canSee(me.role, 'pedidos')) {
+    // Por hacer: pagados, preparando y a revisar. En neón si hay alguno a revisar.
+    const k = (await listOrders().catch(() => null))?.counts;
+    if (k) counts.pedidos = { n: (k.paid ?? 0) + (k.preparing ?? 0) + (k.needs_attention ?? 0), hot: (k.needs_attention ?? 0) > 0 };
   }
   return (
     <div className="pn">

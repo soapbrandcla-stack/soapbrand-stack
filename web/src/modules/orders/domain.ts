@@ -45,6 +45,8 @@ export type OrderDetail = Omit<OrderRow, 'lines'> & {
   fee_cents?: number | null;
   /** Aviso del caso concreto (solo datos de ejemplo del diseño). */
   attention_text?: string | null;
+  /** Últimas cifras de la tarjeta, si se conocen (hoy solo en los datos de ejemplo). */
+  card_last4?: string | null;
 };
 
 export type ExportRow = {
@@ -143,7 +145,14 @@ export function longStamp(iso: string): string {
   return `${m.day} ${MONTHS[m.month - 1]} ${m.year} · ${two(m.hour)}:${two(m.minute)}`;
 }
 
-export const ZONE_LABEL: Record<string, string> = { peninsula: 'Península', baleares: 'Baleares' };
+/** Siempre con céntimos: «78,00 €» (dinero que se devuelve o se cobra). */
+export function eurosExact(cents: number): string {
+  const abs = Math.abs(Math.round(cents));
+  const whole = String(Math.floor(abs / 100)).replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+  return `${cents < 0 ? '−' : ''}${whole},${two(abs % 100)} €`;
+}
+
+export const ZONE_LABEL:Record<string, string> = { peninsula: 'Península', baleares: 'Baleares' };
 export const PAYMENT_LABEL: Record<string, string> = { card: 'Tarjeta', link: 'Link', paypal: 'PayPal' };
 
 /** Dirección en líneas (para la ficha y las etiquetas). */

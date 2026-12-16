@@ -10,7 +10,7 @@ import { requireStaff } from '@/modules/panel/auth';
 export const metadata = { title: 'Ficha de cliente' };
 
 const ORDER_STATUS: Record<string, [string, string]> = {
-  paid: ['Por preparar', 'is-warn'], needs_attention: ['A revisar', 'is-hot'], shipped: ['Enviado', ''], delivered: ['Entregado', 'is-ok'],
+  paid: ['Pagado', 'is-warn'], preparing: ['Preparando', 'is-warn'], needs_attention: ['A revisar', 'is-hot'], shipped: ['Enviado', ''], delivered: ['Entregado', 'is-ok'],
   refunded: ['Reembolsado', ''], expired: ['Caducado', ''], cancelled: ['Cancelado', ''],
 };
 
@@ -19,7 +19,7 @@ type Line = { at: string; kind: 'ped' | 'cus' | 'act'; label: string; chip: stri
 function timeline(c: CustomerDetail): Line[] {
   const lines: Line[] = [
     ...c.orders.map((o) => ({ at: o.created_at, kind: 'ped' as const, label: 'Pedido', chip: ORDER_STATUS[o.status]?.[1] ?? '',
-      text: `#${o.number} · ${o.lines || 'pedido'} · ${(ORDER_STATUS[o.status]?.[0] ?? o.status).toLowerCase()}`, amount: euros(o.total_cents) })),
+      text: <><Link href={`/panel/pedidos/${o.number}`}>#{o.number}</Link> · {o.lines || 'pedido'} · {(ORDER_STATUS[o.status]?.[0] ?? o.status).toLowerCase()}</>, amount: euros(o.total_cents) })),
     ...c.customs.map((x) => ({ at: x.created_at, kind: 'cus' as const, label: 'Custom', chip: x.stage === 'cobrado' ? 'is-ok' : x.stage === 'perdido' ? '' : 'is-warn',
       text: <Link href={`/panel/customs/${x.id}`}>{customCode(x.number)} · {x.title} · {STAGE_LABEL[x.stage].toLowerCase()}</Link>, amount: euros(x.quote_cents) })),
     ...c.waitlist.map((w) => ({ at: w.created_at, kind: 'act' as const, label: 'Lista', chip: '', text: `Se apunta a ${w.drop}`, amount: '' })),

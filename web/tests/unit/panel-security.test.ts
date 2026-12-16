@@ -27,4 +27,11 @@ describe('CSP del panel', () => {
     expect(directive('object-src')).toBe("object-src 'none'");
     expect(directive('base-uri')).toBe("base-uri 'self'");
   });
+
+  it('fotos reales de las piezas: solo el origen de Supabase (Storage), sin rutas ni comodines', () => {
+    const withImg = panelCsp('n', false, 'https://abc.supabase.co/');
+    expect(withImg.split(';').map((d) => d.trim()).find((d) => d.startsWith('img-src '))).toBe("img-src 'self' data: https://abc.supabase.co");
+    expect(panelCsp('n', false, 'no es una url')).toContain("img-src 'self' data:;");
+    expect(panelCsp('n', false, 'http://inseguro.example')).toContain("img-src 'self' data:;");
+  });
 });
