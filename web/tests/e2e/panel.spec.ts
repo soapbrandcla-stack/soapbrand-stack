@@ -79,3 +79,26 @@ test('«Saltar al contenido» es lo primero y lleva al contenido', async ({ page
   await skip.press('Enter');
   await expect(page.locator('#contenido')).toBeFocused();
 });
+
+test('el panel no se indexa y lleva su CSP con nonce (también en demo), sin romper Next', async ({ page }) => {
+  const refused: string[] = [];
+  page.on('console', (m) => { if (/Content Security Policy|Refused to/i.test(m.text())) refused.push(m.text()); });
+  const res = await page.goto('/panel/customs/cu-gira');
+  const h = res!.headers();
+  expect(h['x-robots-tag']).toContain('noindex');
+  expect(h['cache-control']).toContain('no-store');
+  expect(h['content-security-policy']).toMatch(/script-src 'self' 'nonce-[^']+' 'strict-dynamic'/);
+  expect(h['content-security-policy']).toContain("frame-ancestors 'none'");
+  await expect(page.locator('meta[name="robots"]')).toHaveAttribute('content', /noindex/);
+  expect(await page.locator('script[nonce]').count()).toBeGreaterThan(0);
+  // Una acción de servidor (POST) sigue funcionando bajo la CSP.
+  await page.getByRole('button', { name: /Pasar a «Entregado»/ }).click();
+  await expect(page.getByText('Modo demo: no se guarda nada.')).toBeVisible();
+  expect(refused).toEqual([]);
+});
+
+test('la tienda no lleva la CSP del panel', async ({ request }) => {
+  const res = await request.get('/customs');
+  expect(res.headers()['content-security-policy']).toBeUndefined();
+  expect(res.headers()['x-robots-tag']).toBeUndefined();
+});

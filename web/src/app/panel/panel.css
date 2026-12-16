@@ -176,3 +176,7 @@ textarea.pn-in { padding: 10px 12px; resize: vertical; min-height: 72px; }
 .pn-small { margin: 0; font-size: 13px; }
 .pn-grow { flex: 1 1 120px; }
 .pn-grow2 { flex: 2 1 160px; }
+.pn-gap { gap: 14px; }
+.pn-flat { margin: 0; }
+.pn-break { word-break: break-all; }
+.pn-door-title { margin: 0 0 6px; font-size: 28px; font-weight: 500; }
