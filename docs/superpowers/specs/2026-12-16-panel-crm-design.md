@@ -1,0 +1,62 @@
+# Panel interno y CRM · diseño de código (primer bloque)
+
+**Fecha:** 2026-12-16 · **Estado:** propuesta en PR borrador, pendiente de revisión del dueño
+**Fuente:** canvas «SOAPBRXND · Back-office y CRM» (cierre de diseño del 15/12/2026, 16 pantallas y 4 notas).
+El chat «CRM y panel» del proyecto *web soap* no era accesible desde la sesión que escribió esto; todo sale del canvas y del repo. Lo que el canvas no dice está marcado como **supuesto**.
+
+## Qué entra en este bloque
+
+El canvas agrupa el panel en tres bloques: *Operación* (pedidos, market, colecciones), *CRM* (customs y clientes) y *Control* (taller, finanzas, contenido, ajustes). Este PR hace **el CRM completo y el esqueleto común**:
+
+| Pantalla del canvas | Ruta | Estado |
+|---|---|---|
+| 00 · Acceso | `/panel/acceso` | Hecho: email → código del correo → código de la app (TOTP). Alta del factor la primera vez. |
+| Componente · Menú | `src/components/panel/PanelNav.tsx` | Hecho, con las secciones por rol; las que faltan salen como «pronto». |
+| 01 · Inicio | `/panel` | Parcial: saludo, customs abiertos, lo urgente, clientes. Ventas/margen esperan a Pedidos y Finanzas. |
+| 07 · Customs · embudo | `/panel/customs` | Hecho: tablero por fases, filtro por tipo de cliente, vista lista, KPIs (en juego, cierre, ticket medio, plazo), perdidos del trimestre. |
+| 08 · Custom | `/panel/customs/[id]` | Hecho: fases, briefing, piezas con horas y material, conversación, presupuesto por líneas, señal y pendiente, rentabilidad real, mover/perder. |
+| — | `/panel/customs/nuevo` | Hecho. |
+| 09 · Clientes | `/panel/clientes` | Hecho: segmentos (repiten, VIP, customs, solo lista de espera, dormidos 6 m), búsqueda, KPIs. |
+| 10 · Cliente | `/panel/clientes/[id]` | Hecho: historial unificado (pedidos, customs, lista de espera, notas), preferencias, consentimientos, notas, editar, borrar datos. |
+| — | `/panel/clientes/nuevo` | Hecho. |
+| 02–06, 11–14 | — | Siguientes bloques (ver abajo). |
+
+Además: el formulario público `/customs` **guarda la solicitud en el CRM** (fase «Solicitud» del tablero) y sigue mandando el correo; basta con que una de las dos cosas funcione.
+
+## Decisiones
+
+1. **Un cliente = un email** (nota del canvas). Tabla `customers` con email en minúsculas y único. Se rellena sola: un trigger en `orders` y otro en `waitlist`, más el formulario de customs. Las fichas salen de pedidos **pagados** (o a revisar, enviados, entregados), no de checkouts a medias. Emails comparados con `lower(btrim())`. Nunca se pisa un dato ya puesto, tampoco al «Añadir cliente» con un email que ya existe (solo se rellenan huecos y se suman etiquetas y preferencias). El consentimiento de correos solo se activa con **prueba** (fecha, origen y texto, tabla `customer_consents`); la lista de espera no lo da salvo casilla explícita (`waitlist.marketing_consent`). Retirarlo es una acción del panel (`admin_crm_customer_consent_withdraw`, con la vía: correo, teléfono, en persona u otro) que también queda en el registro.
+2. **Toda escritura por funciones `admin_*`** (nota del canvas y Fase D de `EQUIPO.md`). Las tablas del CRM no tienen permisos para `anon` ni `authenticated`; las funciones son `security definer`, comprueban rol con `private.require_role()` y exigen sesión **aal2** (segundo factor). El navegador nunca ve la clave de servicio: el panel usa la sesión del usuario (`@supabase/ssr`).
+3. **Roles** (nota y pantalla 14): dueño, tienda, taller, con el reparto del diseño general: Dueño todo; Tienda pedidos, market, drops, clientes, customs y contenido; Taller solo Taller y ver pedidos (`src/modules/panel/roles.ts`, con test). CRM = dueño y tienda. Borrar datos personales = solo dueño. Tabla `staff`, enlazada a `auth.users`; altas y cambios de rol, de momento por SQL (quedan en el registro). Un test recorre todas las funciones `admin_*` con cada perfil (taller aal2, dueño sin segundo factor, staff inactivo, usuario sin staff y anónimo).
+4. **Fases de un custom**: `solicitud → briefing → presupuesto → senal → produccion → entregado → cobrado`, más `perdido` (con motivo) desde cualquier fase abierta. Sin presupuesto no se pasa a señal, y desde señal el presupuesto no puede quedar vacío ni a cero (`quote_required`); un total negativo es `invalid_quote`; desde entregado ya no se toca. Cobrado es final (ficha en solo lectura). Perdido solo se reabre como solicitud. **Pasar a «señal» equivale a señal cobrada** (`deposit_paid_at`): no hay todavía registro de pagos ni tabla `custom_payments`; eso llega con el enlace de pago de la señal (segunda vuelta del CRM). Las piezas conservan su id al guardar. La regla está en SQL (`admin_crm_custom_move`) y en TS (`canMove`); un test recorre todas las combinaciones y comprueba que dicen lo mismo.
+5. **Tablero de 5 columnas** como el canvas: Solicitud (incluye briefing), Presupuesto enviado, Aceptado · señal, En producción, Entregado (incluye cobrado).
+6. **Segmentos calculados en TypeScript** (`segmentsOf`) a partir de hechos que da la base, para que la regla viva en un solo sitio. VIP = 300 € gastados o etiqueta «VIP» (**supuesto**: el canvas no da umbral).
+7. **Rentabilidad real** (nota del canvas): precio − materiales − horas de taller × tarifa (12 €/h, de la pantalla de Finanzas; tabla `settings`). Comisión de pasarela y envío entran cuando exista Finanzas. **Supuesto:** el margen previsto usa las horas previstas, o las reales si ya se pasaron.
+8. **Derecho de supresión** (pantalla 10): se anonimizan cliente, pedidos (nombre, email, teléfono, dirección salvo código postal) y lista de espera; se borran las notas; en los customs se borran título, briefing, conversación, conceptos del presupuesto y nombres de piezas; se retira el consentimiento y se limpia el registro de cambios de esa ficha. Se conservan los importes para las facturas. Una ficha borrada no admite más escrituras (`customer_anonymized`); sus customs solo pueden cerrarse. Stripe y Resend quedan fuera: procedimiento a mano en el README.
+9. **Registro de cambios** en `private.audit` (quién, qué, cuándo y desde dónde: `panel`, `web` o `trigger`) para las escrituras del panel, el formulario público, los triggers de pedidos y lista de espera y los cambios en `staff`. El detalle guarda «antes/después» de cada campo; los textos largos (más de 80 caracteres) solo como «cambiado».
+10. **Marco propio** (corregido tras la revisión del PR): las páginas de la tienda viven en el grupo de rutas `src/app/(tienda)/`, cuyo `layout.tsx` pone el aviso de demo, la cabecera, `<main className="tk-main">` y el pie (`StoreFrame`). El layout raíz solo lleva `<html><body>`, fuentes y metadatos comunes, así que el panel (`src/app/panel/`) ni ejecuta ni envía la cabecera ni el pie de la tienda. Las URLs públicas no cambian. La 404 general pone el marco de la tienda; dentro del panel hay una 404 propia. `robots.txt`, la metaetiqueta y la cabecera `X-Robots-Tag` (también en modo demo) lo excluyen. `proxy.ts` solo corre en `/panel`: refresca la sesión y pone la CSP del panel.
+11. **Modo demo**: sin Supabase, el panel entra como «Albert · Dueño» con los datos de ejemplo del canvas, un aviso fijo y ninguna escritura. Con Supabase configurado, siempre pide acceso.
+12. **Colores**: verde estado `#7fd1a8`, ámbar aviso `#f2b84b` y gris de texto secundario `#9a968f` solo en el panel, como propone el canvas (**pendientes de tu OK**), definidos una sola vez como variables al principio de `src/app/panel/panel.css`. Neón para urgente y acción principal. El panel es **móvil primero**: barra con botón «Menú», lateral fijo desde 900 px, «Saltar al contenido».
+13. **Formulario público `/customs`**: tipos de una lista cerrada, tamaños máximos en el servidor y en SQL, honeypot y freno en la base (3 por email en 24 h, 20 por hora en total). Aviso de privacidad (art. 13 RGPD) junto al formulario y política de privacidad que cubre el CRM; los datos del responsable que faltan van como `[PENDIENTE]`.
+14. **Sesión y cabeceras**: cookies de sesión `httpOnly`, `secure` en producción y `sameSite=lax`; ningún cliente de Supabase en el navegador. `/panel` lleva CSP con nonce por petición (`src/modules/panel/csp.ts`), `noindex` y `no-store`. El alta del TOTP es una acción POST y solo después de comprobar que el usuario es del equipo.
+15. **Preferencias**: pares clave/valor editables en «Editar datos»; como mucho 20 claves, 40 caracteres por clave y 200 por valor, comprobado en el formulario y en la base.
+
+## Supuestos que conviene confirmar
+
+- Acceso en **tres pasos** (código por correo y luego código de app). El canvas dibuja email → código de app; Supabase necesita un primer factor, y con código por correo no hay contraseñas que guardar.
+- Sesión de 12 h: se configura en Supabase (*Auth → Sessions → Time-box*), no en código; sin esa opción la sesión dura lo que diga Supabase. Por eso la pantalla de acceso no promete las 12 h.
+- Arrastrar tarjetas en el tablero: de momento se mueve desde la ficha del encargo (botón «Pasar a…» y selector). El arrastre es una mejora de interfaz encima de la misma función.
+- «Presupuesto PDF», «Enviar enlace de pago» (Stripe Payment Link para la señal) y «Correo al segmento» del canvas quedan para el siguiente bloque.
+
+## Puesta en marcha (cuando toque, en un proyecto de prueba)
+
+1. Ejecutar `web/supabase/migrations/20261216090000_panel_crm.sql` después de la de la tienda.
+2. Supabase → *Auth → Providers → Email*: activar, desactivar «Allow new users to sign up» y poner en la plantilla del correo el código (`{{ .Token }}`).
+3. Supabase → *Auth → Multi-Factor*: activar TOTP. Opcional: time-box de sesión a 12 h.
+4. Crear los usuarios del equipo en *Auth → Users* y darles rol: `insert into public.staff (user_id, name, role) values ('<uuid>', 'Albert', 'dueno');`
+
+## Siguientes bloques (propuesta)
+
+1. **Operación**: Pedidos (estados preparando/enviado, a revisar y reembolso por Stripe en modo test), Market y stock, Colecciones y drops.
+2. **Control**: Taller (órdenes y fichaje de horas, que alimenta `custom_items`), Finanzas (gastos, comisiones, margen por colección), Contenido web, Ajustes y equipo (invitar, roles, tarifas).
+3. CRM, segunda vuelta: enlace de pago de la señal, PDF de presupuesto, correos a segmentos solo con consentimiento, arrastre en el tablero.

@@ -10,7 +10,7 @@ https://claude.ai/artifact/JPPJR64G7pAAix6vkFm4zr
 - **Tono:** serio con guiños. Dinero, pagos, envíos y legales siempre claros; el humor va en saludos y estados vacíos.
 - **Roles:** Dueño (todo), Tienda (pedidos, market, drops, clientes, customs, contenido; pide reembolsos), Taller (solo Taller y ver pedidos). Acceso con email + código de app (MFA), sesión de 12 h.
 - **Sin Bizum** (16/12, PR #16): el canvas lo enseña en Ajustes y en «Cobros por método» de Finanzas, pero el panel no lo muestra. Métodos: tarjeta, Link y PayPal.
-- **Escrituras:** siempre por funciones `admin_*` en Supabase (`security definer`, RLS, grant solo a `service_role`), nunca con la clave de servicio en el navegador.
+- **Escrituras:** siempre por funciones `admin_*` en Supabase (`security definer`, RLS), nunca con la clave de servicio en el navegador. Las funciones se conceden a `authenticated` y cada una comprueba rol de `staff` y sesión **aal2** (segundo factor); `anon` no puede ejecutarlas. Detalle en el [diseño del panel](2026-12-16-panel-crm-design.md), decisión 2.
 
 ## Paneles
 

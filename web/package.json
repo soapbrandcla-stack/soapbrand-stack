@@ -15,6 +15,7 @@
     "imagenes": "node --experimental-strip-types scripts/imagenes.ts"
   },
   "dependencies": {
+    "@supabase/ssr": "0.12.7",
     "@supabase/supabase-js": "2.117.2",
     "next": "16.4.6",
     "react": "19.3.0",

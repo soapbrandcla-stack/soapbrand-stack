@@ -1,0 +1,78 @@
+/*
+ * Frontera de permisos del panel: TODAS las funciones admin_* (las de hoy y
+ * las que se añadan) fallan para quien no debe usarlas. Se listan desde
+ * pg_proc, así que una función nueva sin require_role rompe este test.
+ */
+import { randomUUID } from 'node:crypto';
+import { beforeAll, describe, expect, it } from 'vitest';
+import type { PGlite } from '@electric-sql/pglite';
+import { addStaff, as, asUser, freshDb } from './pg';
+
+let db: PGlite;
+let fns: { name: string; call: string }[];
+const ids: Record<string, string> = {};
+
+beforeAll(async () => {
+  db = await freshDb();
+  ids.owner = await addStaff(db, 'dueno', 'Albert');
+  ids.shop = await addStaff(db, 'tienda', 'Tienda');
+  ids.workshop = await addStaff(db, 'taller', 'Taller');
+  ids.inactive = await addStaff(db, 'dueno', 'Antiguo');
+  await db.query('update public.staff set active = false where user_id = $1', [ids.inactive]);
+  ids.stranger = randomUUID();
+  await db.query('insert into auth.users (id, email) values ($1, $2)', [ids.stranger, 'cliente@correo.es']);
+  // admin_whoami no exige segundo factor a propósito (el acceso lo usa para saber qué paso toca) y solo devuelve lo propio.
+  const rows = (await db.query<{ name: string; args: string }>(`
+    select p.proname as name, oidvectortypes(p.proargtypes) as args from pg_proc p
+    where p.pronamespace = 'public'::regnamespace and p.proname like 'admin\\_%' and p.proname <> 'admin_whoami'
+    order by 1`)).rows;
+  fns = rows.map((r) => ({ name: r.name, call: `public.${r.name}(${r.args ? r.args.split(', ').map((t) => `null::${t}`).join(', ') : ''})` }));
+}, 60_000);
+
+describe('permisos de las funciones admin_*', () => {
+  it('encuentra todas las funciones del panel', () => {
+    const names = fns.map((f) => f.name);
+    for (const n of ['admin_crm_customers', 'admin_crm_customer', 'admin_crm_customs', 'admin_crm_custom', 'admin_crm_customer_save',
+      'admin_crm_customer_note', 'admin_crm_customer_forget', 'admin_crm_custom_create', 'admin_crm_custom_move',
+      'admin_crm_custom_note', 'admin_crm_custom_save']) expect(names).toContain(n);
+  });
+
+  // Hoy todas son de dueño y tienda. Cuando llegue una para el taller, sácala de esta lista a propósito.
+  const personas: [string, () => string | null, string][] = [
+    ['taller con segundo factor', () => ids.workshop!, 'aal2'],
+    ['dueño sin segundo factor', () => ids.owner!, 'aal1'],
+    ['staff inactivo', () => ids.inactive!, 'aal2'],
+    ['usuario autenticado que no es del equipo', () => ids.stranger!, 'aal2'],
+    ['sesión sin usuario', () => null, 'aal2'],
+  ];
+  for (const [who, user, aal] of personas) {
+    it(`${who}: todas fallan con forbidden`, async () => {
+      for (const f of fns) {
+        await expect(asUser(db, user(), `select ${f.call}`, [], aal), f.name).rejects.toThrow(/forbidden/);
+      }
+    });
+  }
+
+  it('anónimo: ni siquiera puede ejecutarlas', async () => {
+    for (const f of fns) await expect(as(db, 'anon', `select ${f.call}`), f.name).rejects.toThrow(/permission denied/);
+    await expect(as(db, 'anon', 'select public.admin_whoami()')).rejects.toThrow(/permission denied/);
+  });
+
+  it('borrar datos personales es solo del dueño', async () => {
+    await expect(asUser(db, ids.shop!, `select public.admin_crm_customer_forget($1::uuid)`, [randomUUID()])).rejects.toThrow(/forbidden/);
+    await expect(asUser(db, ids.owner!, `select public.admin_crm_customer_forget($1::uuid)`, [randomUUID()])).rejects.toThrow(/unknown_customer/);
+  });
+});
+
+describe('esquema private', () => {
+  // Funciones de la tienda que el catálogo público usa a través de vistas y políticas (migración de la tienda).
+  const TIENDA = ['drop_open', 'drop_visible', 'held', 'order_summary', 'shipping_cents', 'shipping_zone'];
+
+  it('ninguna función del panel se puede ejecutar como anon o authenticated', async () => {
+    const open = (await db.query<{ name: string }>(`
+      select p.proname as name from pg_proc p where p.pronamespace = 'private'::regnamespace
+        and (has_function_privilege('anon', p.oid, 'execute') or has_function_privilege('authenticated', p.oid, 'execute'))
+      order by 1`)).rows.map((r) => r.name).filter((n) => !TIENDA.includes(n));
+    expect(open).toEqual([]);
+  });
+});

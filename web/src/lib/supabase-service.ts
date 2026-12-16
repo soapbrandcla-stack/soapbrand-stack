@@ -1,6 +1,6 @@
 /*
  * Cliente con la clave de servicio: solo en el servidor y solo para llamar a
- * las funciones checkout_* / order_status / holds_release_expired.
+ * las funciones checkout_* / order_status / holds_release_expired / customs_request_submit.
  */
 import { createClient } from '@supabase/supabase-js';
 

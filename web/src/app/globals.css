@@ -317,6 +317,8 @@ body { overflow-x: clip; }
 .x-form .wide { grid-column: 1 / -1; }
 .x-form input, .x-form textarea, .x-form select { min-height: 46px; padding: 10px 12px; background: var(--tile); border: 1px solid #3a3a3a; color: var(--ink); font: 400 16px var(--sans); }
 .x-form textarea { resize: vertical; min-height: 140px; }
+.x-privacy { margin: 0; font-size: 13px; line-height: 1.5; color: var(--muted); }
+.x-privacy a { color: var(--soft); }
 .x-note { padding: 14px 18px; border: 1px solid var(--neon); color: var(--ink); max-width: 820px; }
 .x-note.is-bad { border-style: dashed; }
 
