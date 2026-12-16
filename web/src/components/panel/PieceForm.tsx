@@ -93,11 +93,11 @@ export function CostCard({ piece, rateCents }: { piece: PieceDetail | null; rate
       <div className="pn-money"><span>Precio de venta{piece && severalPrices(piece) ? ' (el más bajo)' : ''}</span>
         <span className="pn-mono">{price == null ? 'Sin tallas' : eurosExact(price)}</span></div>
       <label className="pn-money"><span>Materiales (€)</span>
-        <input form="pieza" className="pn-in" name="materiales" inputMode="decimal" defaultValue={euroField(piece?.cost?.materials_cents)} placeholder="21,00" /></label>
+        <input form="pieza" className="pn-in" name="materiales" inputMode="decimal" defaultValue={euroField(piece?.cost?.materials_cents)} placeholder="0,00" /></label>
       <label className="pn-money"><span>Horas de taller × {rate}</span>
-        <input form="pieza" className="pn-in" name="horas" inputMode="decimal" defaultValue={hoursField(piece?.cost?.minutes)} placeholder="2,5" /></label>
+        <input form="pieza" className="pn-in" name="horas" inputMode="decimal" defaultValue={hoursField(piece?.cost?.minutes)} placeholder="0" /></label>
       <label className="pn-money"><span>Packaging (€)</span>
-        <input form="pieza" className="pn-in" name="packaging" inputMode="decimal" defaultValue={euroField(piece?.cost?.packaging_cents)} placeholder="2,50" /></label>
+        <input form="pieza" className="pn-in" name="packaging" inputMode="decimal" defaultValue={euroField(piece?.cost?.packaging_cents)} placeholder="0,00" /></label>
       {m ? (
         <>
           <dl className="pn-pairs">

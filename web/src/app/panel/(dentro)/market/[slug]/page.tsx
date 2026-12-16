@@ -23,15 +23,15 @@ type Search = { aviso?: string; error?: string; talla?: string };
 /** La tarjeta del Market de la tienda, con los datos de esta pieza (foto real o «Foto pendiente»). */
 function preview(p: PieceDetail) {
   const variants = p.variants.filter((v) => v.active);
+  const product = { id: p.id, slug: p.slug, dropId: p.drop.id, artworkId: p.artwork?.id ?? '', supportId: p.support.id, name: p.name,
+    description: p.description, care: p.care, color: '#1a1a1e', showLeft: p.show_left, images: p.images.map((i) => ({ url: i.url, alt: i.alt, position: i.position })) };
+  // Solo se usan la foto, las tallas y el precio de la pieza (sin fases del drop: la vista previa sale aunque sea un borrador).
   const view = new CatalogView({
-    drops: [{ id: p.drop.id, slug: p.drop.slug, number: p.drop.number, name: p.drop.name, copy: '', draft: false, announceAt: null, keyOpensAt: null, opensAt: null, archivedAt: null }],
-    artworks: [], supports: [],
-    products: [{ id: p.id, slug: p.slug, dropId: p.drop.id, artworkId: p.artwork?.id ?? '', supportId: p.support.id, name: p.name, description: p.description,
-      care: p.care, color: '#1a1a1e', showLeft: p.show_left, images: p.images.map((i) => ({ url: i.url, alt: i.alt, position: i.position })) }],
+    drops: [], artworks: [], supports: [], products: [product],
     variants: variants.map((v) => ({ id: v.id, productId: p.id, sku: v.sku, options: v.options, priceCents: v.price_cents, stock: v.stock, available: availableOf(v) })),
   });
   const left = piecesLeft(p), total = variants.reduce((a, v) => a + v.stock, 0);
-  return { view, item: { product: view.products()[0] ?? null, left, total, label: unitsLabel(left, total) } };
+  return { view, item: variants.length ? { product, left, total, label: unitsLabel(left, total) } : null };
 }
 
 export default async function Pieza({ params, searchParams }: { params: Promise<{ slug: string }>; searchParams: Promise<Search> }) {
@@ -60,8 +60,9 @@ export default async function Pieza({ params, searchParams }: { params: Promise<
           <h1 className="pn-pin pn-piece-title">{p.name}</h1>
         </div>
         <div className="pn-actions">
-          <span className={`pn-chip ${STATE_CHIP[st]}`}>{STATE_LABEL[st]}</span>
-          {last.length > 0 && st !== 'out' && <span className="pn-chip is-warn">Última unidad en {last.join(', ')}</span>}
+          {st === 'last' && last.length
+            ? <span className="pn-chip is-warn">Última unidad en {last.join(', ')}</span>
+            : <span className={`pn-chip ${STATE_CHIP[st]}`}>{STATE_LABEL[st]}</span>}
           {published && <Link className="pn-btn" href={`/p/${p.slug}`}>Ver en la web</Link>}
           {!published && <button className="pn-btn" type="submit" form="pieza" name="intencion" value="borrador">Guardar borrador</button>}
           <button className="pn-btn is-main" type="submit" form="pieza" name="intencion" value="publicar">Publicar cambios</button>
@@ -128,7 +129,7 @@ export default async function Pieza({ params, searchParams }: { params: Promise<
                     {p.variants.map((v) => (
                       <tr key={v.id}>
                         <th scope="row">{v.label || 'Única'}{!v.active && <> <span className="pn-chip">Inactiva</span></>}</th>
-                        <td className="pn-mono pn-dim pn-xsmall">{v.sku}</td>
+                        <td className="pn-mono pn-dim pn-xsmall pn-nowrap">{v.sku}</td>
                         <td className="pn-mono pn-num">{euros(v.price_cents)}</td>
                         <td className={'pn-mono pn-num' + (v.active && availableOf(v) === 1 ? ' pn-warn' : '')}>{v.stock}</td>
                         <td className="pn-mono pn-num pn-dim">{v.held}</td>
@@ -193,9 +194,9 @@ export default async function Pieza({ params, searchParams }: { params: Promise<
           <CostCard piece={p} rateCents={form.rate_cents} />
           <section className="pn-card pn-stack" aria-labelledby="asi-sale">
             <h2 id="asi-sale" className="pn-flat">Así sale en el Market</h2>
-            {pv.item.product ? (
+            {pv.item ? (
               <div className="pn-preview" inert>
-                <PieceCard item={{ ...pv.item, product: pv.item.product }} view={pv.view} index={0} />
+                <PieceCard item={pv.item} view={pv.view} index={0} />
               </div>
             ) : <p className="pn-dim pn-flat">Sin tallas activas: no sale en el Market.</p>}
           </section>

@@ -70,3 +70,18 @@ test('SEO: la portada declara la organización y cada sección tiene su URL can�
     await expect(page.locator('link[rel="canonical"]')).toHaveAttribute('href', path === '/' ? /^https?:\/\/[^/]+\/?$/ : new RegExp(`${path}$`));
   }
 });
+
+// Decisión del dueño (2026-12-16): en la tienda, fotos reales de la prenda o «Foto pendiente»; el mockup pixel solo vive en la lavandería.
+test('las piezas sin foto real enseñan «Foto pendiente», nunca el mockup pixel', async ({ page }) => {
+  for (const path of ['/market', '/archivo']) {
+    await page.goto(path);
+    await expect(page.getByRole('img', { name: /^Foto pendiente: / }).first()).toBeVisible();
+    await expect(page.locator('svg[shape-rendering="crispEdges"]')).toHaveCount(0);
+  }
+  await page.goto('/colecciones/organic-fusion');
+  await expect(page.locator('svg[shape-rendering="crispEdges"]')).toHaveCount(0);
+  await page.goto('/market');
+  await page.getByRole('link', { name: /^La quiero:/ }).first().click();
+  await expect(page.getByRole('img', { name: /^Foto pendiente: / }).first()).toBeVisible();
+  await expect(page.locator('svg[shape-rendering="crispEdges"]')).toHaveCount(0);
+});

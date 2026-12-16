@@ -118,7 +118,7 @@ textarea.pn-in { padding: 10px 12px; resize: vertical; min-height: 72px; }
 .pn-note.is-bad { border-left-color: var(--pn-neon); }
 
 /* ---------- tablas ---------- */
-.pn-scroll { overflow-x: auto; }
+.pn-scroll { overflow-x: auto; position: relative; }
 .pn-t { width: 100%; min-width: 760px; border-collapse: separate; border-spacing: 0; font-size: 14px; }
 .pn-t th { padding: 10px 12px; border-bottom: 1px solid var(--pn-line); text-align: left; font: 500 11px var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--pn-dim); }
 .pn-t tbody th { font: 500 14px var(--sans); letter-spacing: 0; text-transform: none; color: var(--pn-ink); }
@@ -184,6 +184,7 @@ textarea.pn-in { padding: 10px 12px; resize: vertical; min-height: 72px; }
 
 /* ---------- pedidos (02 y 03) ---------- */
 .pn-sr { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+.pn-nowrap { white-space: nowrap; }
 .pn-flush { padding: 0; }
 .pn-pad { padding: 18px 20px 6px; }
 .pn-num, .pn-t .pn-num { text-align: right; white-space: nowrap; }
@@ -276,7 +277,10 @@ textarea.pn-in { padding: 10px 12px; resize: vertical; min-height: 72px; }
 .pn-radios { display: flex; flex-wrap: wrap; gap: 8px 18px; margin: 0; padding: 0; border: 0; }
 .pn-radios label { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; font-size: 14px; }
 .pn-radios input { width: 20px; height: 20px; margin: 0; accent-color: var(--pn-neon); }
-.pn-thumb.is-empty { text-align: center; line-height: 1.2; }
+.pn-thumb.is-empty { text-align: center; line-height: 1.15; font-size: 7px; letter-spacing: 0; padding: 2px; text-decoration: none; overflow: hidden; overflow-wrap: anywhere; }
+a.pn-piece { text-decoration: none; }
+a.pn-piece .pn-piece-name { text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 4px; }
+a.pn-piece:hover .pn-piece-name { color: var(--pn-neon); }
 @media (min-width: 600px) {
   .pn-photos { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   .pn-upload { grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr) auto; }
