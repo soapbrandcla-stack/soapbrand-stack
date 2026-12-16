@@ -1,0 +1,249 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Prototipo · Daniel en la Expediente (ventanilla) · SOAPBRXND</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;700&family=Pinyon+Script&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --tile: #0a0a0a; --paper: #111111; --line: #262626; --ink: #e8e6e1;
+    --soft: #b4b1ab; --muted: #9a9893; --neon: #ff3a2f;
+    --sans: 'IBM Plex Sans', 'Helvetica Neue', Arial, sans-serif;
+    --mono: 'IBM Plex Mono', ui-monospace, monospace;
+    --script: 'Pinyon Script', 'Snell Roundhand', cursive;
+  }
+  * { box-sizing: border-box; }
+  html { background: var(--tile); color: var(--ink); font-family: var(--sans); font-size: 16px; line-height: 1.5; }
+  body { margin: 0; }
+  a { color: var(--ink); }
+  :focus-visible { outline: 2px solid var(--neon); outline-offset: 3px; }
+  .skip { position: absolute; left: -999px; top: 8px; background: var(--neon); color: var(--tile); padding: 10px 16px; font-weight: 700; z-index: 99; }
+  .skip:focus { left: 8px; }
+  .wrap { max-width: 1080px; margin: 0 auto; padding-left: clamp(16px, 3vw, 40px); padding-right: clamp(16px, 3vw, 40px); }
+  .mono { font-family: var(--mono); font-size: 12px; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+  .red { color: var(--neon); }
+  .proto { background: #1a1a1a; border-bottom: 1px dashed #444; padding: 10px 0; }
+  .proto p { margin: 0; }
+  .bar { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px 24px; padding-top: 10px; padding-bottom: 10px; border-bottom: 1px solid var(--line); }
+  .logo { font-weight: 700; letter-spacing: .06em; }
+  .todo { display: inline-block; font-family: var(--mono); font-size: 11px; letter-spacing: .06em; color: var(--tile); background: #ffd36b; padding: 1px 6px; vertical-align: middle; }
+  .hero { padding: clamp(40px, 7vw, 80px) 0; border-bottom: 1px solid var(--line); }
+  .hero h1 { margin: 8px 0 16px; font-size: clamp(30px, 4vw, 46px); font-weight: 500; letter-spacing: -.02em; line-height: 1.1; max-width: 24ch; }
+  .lede { max-width: 56ch; color: var(--soft); font-size: 18px; }
+  .piece { display: grid; grid-template-columns: minmax(0, 1fr); gap: 24px; padding: 32px 0 120px; }
+  @media (min-width: 760px) { .piece { grid-template-columns: 1fr 1fr; } }
+  .pic { aspect-ratio: 4 / 5; background: #1a1a1a; border: 1px solid var(--line); display: grid; place-items: center; color: var(--muted); font-family: var(--mono); font-size: 12px; }
+  .piece h2 { margin: 0; font-family: var(--script); font-weight: 400; font-size: 52px; line-height: 1.05; }
+  .linkbtn { background: none; border: 0; padding: 0; color: var(--neon); font: inherit; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; min-height: 44px; }
+  fieldset { border: 1px solid var(--line); padding: 12px 16px 16px; margin: 0; }
+  legend { padding: 0 6px; }
+  .seg { display: flex; flex-wrap: wrap; gap: 8px; }
+  .seg label { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 14px; border: 1px solid var(--line); background: var(--paper); cursor: pointer; font-family: var(--mono); font-size: 13px; }
+  .seg input { accent-color: var(--neon); width: 18px; height: 18px; }
+  .seg label:has(input:checked) { border-color: var(--neon); }
+
+  /* Ventanilla */
+  .vent-btn { position: fixed; right: clamp(12px, 3vw, 28px); bottom: clamp(12px, 3vw, 28px); z-index: 30; display: inline-flex; align-items: center; gap: 10px; min-height: 52px; padding: 0 18px; background: var(--paper); color: var(--ink); border: 1px solid var(--neon); font: 500 13px var(--mono); letter-spacing: .06em; text-transform: uppercase; cursor: pointer; box-shadow: 0 0 18px rgba(255, 58, 47, .25); }
+  .vent-btn:hover { background: #181818; }
+  .vent-btn b { display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: var(--neon); }
+  dialog { padding: 0; border: 1px solid var(--line); background: var(--paper); color: var(--ink); width: min(440px, 100vw); max-height: min(720px, 100dvh); margin: auto 0 0 auto; }
+  @media (min-width: 600px) { dialog { margin: auto clamp(12px, 3vw, 28px) clamp(80px, 10vh, 96px) auto; } }
+  @media (max-width: 599px) { dialog { width: 100vw; max-width: 100vw; height: 100dvh; max-height: 100dvh; margin: 0; border: 0; } }
+  dialog::backdrop { background: rgba(0, 0, 0, .6); }
+  .v { display: flex; flex-direction: column; height: 100%; max-height: inherit; }
+  .v-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; padding: 14px 16px; border-bottom: 1px solid var(--line); }
+  .v-head h2 { margin: 2px 0 0; font-size: 20px; font-weight: 500; }
+  .close { min-width: 44px; min-height: 44px; background: none; border: 1px solid var(--line); color: var(--ink); font: 500 13px var(--mono); cursor: pointer; }
+  .notice { margin: 0; padding: 10px 16px; border-bottom: 1px solid var(--line); font-size: 13px; color: var(--soft); }
+  .log { flex: 1; overflow-y: auto; padding: 16px; display: flex; flex-direction: column; gap: 12px; list-style: none; margin: 0; min-height: 240px; }
+  .msg { max-width: 88%; padding: 10px 12px; border: 1px solid var(--line); }
+  .msg p { margin: 0; }
+  .msg.me { align-self: flex-end; background: #1a1a1a; }
+  .msg.dan { align-self: flex-start; border-color: #3a3a3a; }
+  .who { display: block; font-family: var(--mono); font-size: 11px; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); margin-bottom: 4px; }
+  .src { display: block; margin-top: 8px; font-family: var(--mono); font-size: 11px; color: var(--muted); }
+  .src .tag { color: var(--tile); background: var(--muted); padding: 0 5px; margin-right: 6px; }
+  .src .tag.fija { background: #ffd36b; }
+  .msg a { color: var(--neon); }
+  .quick { display: flex; flex-wrap: nowrap; overflow-x: auto; gap: 6px; padding: 0 16px 10px; }
+  .quick button { flex: none; }
+  .quick button { min-height: 36px; padding: 0 10px; background: none; border: 1px solid var(--line); color: var(--soft); font: 12px var(--mono); cursor: pointer; }
+  .quick button:hover { color: var(--ink); border-color: var(--soft); }
+  form.ask { display: flex; gap: 8px; padding: 12px 16px 6px; border-top: 1px solid var(--line); }
+  form.ask input { flex: 1; min-width: 0; min-height: 48px; padding: 0 12px; background: var(--tile); border: 1px solid #3a3a3a; color: var(--ink); font: 16px var(--sans); }
+  form.ask button { min-height: 48px; padding: 0 16px; background: var(--neon); color: var(--tile); border: 0; font: 700 15px var(--sans); cursor: pointer; }
+  .meta { display: flex; justify-content: space-between; gap: 8px; padding: 0 16px 12px; }
+  .typing { color: var(--muted); font-family: var(--mono); font-size: 12px; }
+  .typing i { display: inline-block; animation: blink 1s steps(2) infinite; }
+  @keyframes blink { 50% { opacity: 0; } }
+  .controls { padding: 24px 0; border-bottom: 1px solid var(--line); display: grid; gap: 12px; }
+  .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
+</style>
+</head>
+<body>
+<a class="skip" href="#main">Saltar al contenido</a>
+
+<div class="proto" role="note">
+  <div class="wrap">
+    <p class="mono"><span class="red">PROTOTIPO</span> · Spec <code>2026-12-16-daniel-ia-design.md</code>. Las respuestas están guionizadas en esta página (no hay IA detrás). Precios y unidades son los de la semilla de demo del repo, que también son de ejemplo.</p>
+  </div>
+</div>
+
+<header class="wrap bar">
+  <span class="logo">SOAPBRXND</span>
+  <span class="mono"><span class="red" aria-hidden="true">● </span>FICHADO 09:00 · LLEVO 6H 12MIN ODIANDO ESTO</span>
+</header>
+
+<main id="main" class="wrap">
+  <section class="controls" aria-label="Controles del prototipo">
+    <fieldset>
+      <legend class="mono">Modo de Daniel (control del prototipo)</legend>
+      <div class="seg" id="modo">
+        <label><input type="radio" name="modo" value="ia" checked> Con IA</label>
+        <label><input type="radio" name="modo" value="fija"> Respuestas fijas (IA caída o sin presupuesto)</label>
+      </div>
+    </fieldset>
+    <fieldset>
+      <legend class="mono">Sesión de «Tu expediente» (control del prototipo)</legend>
+      <div class="seg" id="sesion">
+        <label><input type="radio" name="sesion" value="no" checked> Sin sesión</label>
+        <label><input type="radio" name="sesion" value="si"> Con sesión</label>
+      </div>
+    </fieldset>
+  </section>
+
+  <section class="piece" aria-labelledby="pieza">
+    <div class="pic">FOTO · TODO-MATERIAL</div>
+    <div>
+      <p class="mono">PIEZA DE LA SEMILLA DE DEMO · QUEDAN 10/10</p>
+      <h2 id="pieza">Hoodie Ajedrez Lavandería</h2>
+      <p class="lede">Motivo de la incidencia: <span class="todo">TODO-MATERIAL</span> (la descripción ácida real).</p>
+      <p><button class="linkbtn" type="button" data-open="¿Qué talla me pido? Mido 175">¿Dudas con la talla? Pregúntale a Daniel</button></p>
+    </div>
+  </section>
+</main>
+
+<button class="vent-btn" type="button" id="abrir" aria-haspopup="dialog"><b aria-hidden="true"></b> Atención al cliente · a regañadientes</button>
+
+<dialog id="ventanilla" aria-labelledby="v-titulo" aria-describedby="v-aviso">
+  <div class="v">
+    <div class="v-head">
+      <div>
+        <span class="mono">VENTANILLA · DANIEL</span>
+        <h2 id="v-titulo">¿Qué quieres? (con cariño)</h2>
+      </div>
+      <button class="close" type="button" id="cerrar" aria-label="Cerrar la ventanilla">Esc</button>
+    </div>
+    <p class="notice" id="v-aviso">Daniel es una IA (Claude, de Anthropic). Lo que dice de precios, stock y pedidos sale de la tienda en el momento. No le des datos personales: no los necesita.</p>
+    <ol class="log" id="log" aria-label="Conversación con Daniel"></ol>
+    <p class="sr" aria-live="polite" id="vivo"></p>
+    <div class="quick" aria-label="Preguntas rápidas">
+      <button type="button" data-say="Mido 175, ¿qué talla?">Mido 175, ¿qué talla?</button>
+      <button type="button" data-say="¿Queda la hoodie ajedrez?">¿Queda la hoodie ajedrez?</button>
+      <button type="button" data-say="¿Cuánto cuesta el envío?">¿Envíos?</button>
+      <button type="button" data-say="¿Dónde está mi pedido?">¿Dónde está mi pedido?</button>
+      <button type="button" data-say="Dame un descuento">Dame un descuento</button>
+    </div>
+    <form class="ask" id="form">
+      <label class="sr" for="q">Mensaje para Daniel</label>
+      <input id="q" name="q" maxlength="300" autocomplete="off" placeholder="Tallas, piezas, drops, envíos, tu pedido…">
+      <button type="submit">Enviar</button>
+    </form>
+    <div class="meta">
+      <span class="mono" id="quedan">Te quedan 20 mensajes en esta conversación</span>
+      <span class="typing" id="typing" hidden>Daniel escribe<i>…</i></span>
+    </div>
+  </div>
+</dialog>
+
+<script>
+(() => {
+  const $ = (s) => document.querySelector(s);
+  const dlg = $('#ventanilla'), log = $('#log'), vivo = $('#vivo');
+  let opener = null, left = 20, greeted = false;
+  const modo = () => document.querySelector('input[name="modo"]:checked').value;
+  const sesion = () => document.querySelector('input[name="sesion"]:checked').value === 'si';
+
+  function open(prefill, from) {
+    opener = from || document.activeElement;
+    dlg.showModal();
+    if (!greeted) { greeted = true; add('dan', 'Buenas. Soy Daniel, el de la lavandería. Tallas, piezas, drops, envíos o tu pedido. Lo demás no lo sé y no me pagan por saberlo.', null); }
+    if (prefill) ask(prefill); else $('#q').focus();
+  }
+  dlg.addEventListener('close', () => { if (opener instanceof HTMLElement) opener.focus(); });
+  $('#abrir').addEventListener('click', (e) => open(null, e.currentTarget));
+  $('#cerrar').addEventListener('click', () => dlg.close());
+  document.querySelectorAll('[data-open]').forEach((b) => b.addEventListener('click', (e) => open(b.dataset.open, e.currentTarget)));
+
+  function add(who, text, src, link) {
+    const li = document.createElement('li');
+    li.className = `msg ${who === 'me' ? 'me' : 'dan'}`;
+    const w = document.createElement('span'); w.className = 'who'; w.textContent = who === 'me' ? 'Tú' : 'Daniel';
+    const p = document.createElement('p'); p.textContent = text;
+    li.append(w, p);
+    if (link) { const a = document.createElement('a'); a.href = '#pieza'; a.textContent = link; a.addEventListener('click', () => dlg.close()); const p2 = document.createElement('p'); p2.style.marginTop = '6px'; p2.append(a); li.append(p2); }
+    if (src) {
+      const s = document.createElement('span'); s.className = 'src';
+      const t = document.createElement('span'); t.className = `tag${src.fija ? ' fija' : ''}`; t.textContent = src.fija ? 'RESPUESTAS FIJAS' : 'DATO DE LA TIENDA';
+      s.append(t, document.createTextNode(src.txt));
+      li.append(s);
+    }
+    log.append(li);
+    li.scrollIntoView({ block: 'end', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+    if (who !== 'me') { vivo.textContent = ''; setTimeout(() => { vivo.textContent = `Daniel: ${text}`; }, 50); }
+  }
+
+  const plain = (s) => s.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
+  // Guion de la IA: cada respuesta lleva la herramienta de la que saldría el dato.
+  function replyIA(q) {
+    const t = plain(q);
+    const cm = (t.match(/\b(1[5-9]\d|20\d)\b/) || [])[1];
+    if (cm) return { text: `Con ${cm} cm yo cogería la ${cm < 165 ? 'S' : cm < 178 ? 'M' : cm < 188 ? 'L' : 'XL'}. El corte es boxy: si dudas entre dos, la pequeña. Medidas en centímetros todavía no tengo; cuando las haya, te las doy.`, src: { txt: 'guia_tallas · regla orientativa del corte' } };
+    if (/hoodie|sudadera|queda|stock/.test(t)) return { text: 'Hoodie Ajedrez Lavandería: 65,00 €. Quedan 3 en S, 5 en M y 2 en L; la XL está agotada. Agotado es agotado.', src: { txt: 'ver_pieza · consultado hace 1 s' }, link: 'Ver la pieza' };
+    if (/envi|llega|gastos/.test(t)) return { text: 'Península: 4,90 €, gratis desde 100 €. Baleares: 7,90 €. Precios con IVA incluido. Canarias, Ceuta y Melilla, de momento no.', src: { txt: 'envios_y_devoluciones' } };
+    if (/pedido|ticket|donde esta/.test(t)) {
+      if (!sesion()) return { text: 'Para eso entra en tu expediente: solo te enseño pedidos de tu email. Los de los demás no los miro; bastante tengo con los míos.', src: { txt: 'estado_pedido · sin sesión' } };
+      return { text: 'Tu ticket nº [número] está ENVIADO desde el [fecha]. Seguimiento: [enlace del transportista].', src: { txt: 'estado_pedido · pedido de tu email (datos de ejemplo)' } };
+    }
+    if (/descuento|rebaja|cupon|codigo|gratis/.test(t)) return { text: 'No tengo descuentos. Ni horas extra. Lo que hay es lo que ves en el Market, al precio que ves.', src: null };
+    if (/devol|cambio|desist/.test(t)) return { text: 'Tienes 14 días para desistir desde que lo recibes. La tela cortada a medida no se devuelve. Para empezar una devolución, escribe al email de contacto.', src: { txt: 'envios_y_devoluciones' } };
+    return { text: 'Eso no lo sé, y no me lo voy a inventar. Pregúntame por tallas, piezas, drops, envíos o tu pedido.', src: null };
+  }
+  // Respaldo: el mismo tipo de reglas que danielReply() de hoy.
+  function replyFija(q) {
+    const t = plain(q);
+    const cm = (t.match(/\b(1[5-9]\d|20\d)\b/) || [])[1];
+    if (cm) return { text: `Con ${cm} cm yo cogería la ${cm < 165 ? 'S' : cm < 178 ? 'M' : cm < 188 ? 'L' : 'XL'}. El corte es boxy: si dudas entre dos, la pequeña.` };
+    if (/envi|llega/.test(t)) return { text: 'Península 4,90 € (gratis desde 100 €). Baleares, 7,90 €.' };
+    if (/devol|cambio/.test(t)) return { text: 'Tienes 14 días para devolver. La tela cortada a medida no se devuelve.' };
+    if (/hoodie|queda|stock/.test(t)) return { text: 'Hoodie Ajedrez Lavandería: 65,00 €. Hay stock en S, M y L.' };
+    return { text: 'Ahora mismo voy con respuestas fijas: sé de tallas, drops, envíos y precios. Prueba con «mido 175».' };
+  }
+
+  function ask(q) {
+    q = q.trim();
+    if (!q) return;
+    if (left <= 0) { add('dan', 'Llevamos 20 mensajes. Yo ya no cobro horas extra. Vuelve mañana o escribe al email de contacto.', null); return; }
+    left -= 1;
+    $('#quedan').textContent = `Te quedan ${left} ${left === 1 ? 'mensaje' : 'mensajes'} en esta conversación`;
+    add('me', q, null);
+    const typing = $('#typing');
+    typing.hidden = false;
+    setTimeout(() => {
+      typing.hidden = true;
+      if (modo() === 'fija') { const r = replyFija(q); add('dan', r.text, { fija: true, txt: ' · Daniel ha fichado la salida' }); }
+      else { const r = replyIA(q); add('dan', r.text, r.src, r.link); }
+      $('#q').focus();
+    }, 700);
+  }
+  $('#form').addEventListener('submit', (e) => { e.preventDefault(); const i = $('#q'); const v = i.value; i.value = ''; ask(v); });
+  document.querySelector('.quick').addEventListener('click', (e) => { const b = e.target.closest('[data-say]'); if (b) ask(b.dataset.say); });
+})();
+</script>
+</body>
+</html>
