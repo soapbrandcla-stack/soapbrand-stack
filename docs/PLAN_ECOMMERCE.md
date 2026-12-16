@@ -181,7 +181,7 @@ Seguridad: políticas RLS en Supabase para que el cliente solo lea catálogo pú
 
 ## 6. Pago, envíos, impuestos y legal (España)
 
-- **Pago:** Redsys (BBVA), que ya tenéis integrado en L'Atelier, o Stripe. Redsys suele salir más barato con el banco; Stripe da Apple Pay / Google Pay / Bizum más fácil y su checkout es muy rápido de montar. Decisión vuestra (§10).
+- **Pago:** Redsys (BBVA), que ya tenéis integrado en L'Atelier, o Stripe. Redsys suele salir más barato con el banco; Stripe da Apple Pay / Google Pay / Bizum más fácil (16/12: elegido Stripe, y **sin Bizum**, que exigiría publicar el NIF) y su checkout es muy rápido de montar. Decisión vuestra (§10).
 - **IVA:** precios mostrados con IVA (21 %). Si se vende a otros países de la UE y se pasa del umbral de ventas a distancia, hay que registrarse en ventanilla única (OSS): consultarlo con la gestoría antes de abrir fuera de España.
 - **Envíos:** tarifas por zona y peso; los cuadros necesitan embalaje rígido y tarifa propia. Reutilizar el panel de envíos de L'Atelier.
 - **Emails:** confirmación de pedido, envío con seguimiento, aviso de drop, lista de espera, carrito abandonado (con consentimiento).

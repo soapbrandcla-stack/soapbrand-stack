@@ -1,6 +1,6 @@
 # Web SOAPBRXND · dirección «Expediente» — diseño
 
-**Fecha:** 2026-12-15 · **Estado:** aprobado (conversación del 15/12, canvas «SOAPBRXND web: tres direcciones», artboard C2)
+**Fecha:** 2026-12-15 · **Estado:** aprobado (conversación del 15/12, canvas «SOAPBRXND web: tres direcciones», artboard C2) e implementado: Fase 1 fusionada en `main` el 16/12 (PR #1)
 
 ## Intención
 

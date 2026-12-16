@@ -5,7 +5,7 @@ on:
     branches: [dev, main, 'claude/**']
     paths: ['web/**', '.github/workflows/web.yml']
   push:
-    branches: [dev, main, 'claude/expediente-fase-1']
+    branches: [dev, main, 'claude/fase-2']
     paths: ['web/**', '.github/workflows/web.yml']
   workflow_dispatch:
 

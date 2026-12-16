@@ -9,6 +9,7 @@ https://claude.ai/artifact/JPPJR64G7pAAix6vkFm4zr
 - **Colores añadidos solo para el panel (pendientes de OK):** verde estado `#7fd1a8` y ámbar aviso `#f2b84b`. El neón queda para lo urgente y la acción principal. Texto secundario `#9a968f` (pasa AA sobre `#111`).
 - **Tono:** serio con guiños. Dinero, pagos, envíos y legales siempre claros; el humor va en saludos y estados vacíos.
 - **Roles:** Dueño (todo), Tienda (pedidos, market, drops, clientes, customs, contenido; pide reembolsos), Taller (solo Taller y ver pedidos). Acceso con email + código de app (MFA), sesión de 12 h.
+- **Sin Bizum** (16/12, PR #16): el canvas lo enseña en Ajustes y en «Cobros por método» de Finanzas, pero el panel no lo muestra. Métodos: tarjeta, Link y PayPal.
 - **Escrituras:** siempre por funciones `admin_*` en Supabase (`security definer`, RLS, grant solo a `service_role`), nunca con la clave de servicio en el navegador.
 
 ## Paneles
@@ -43,4 +44,4 @@ https://claude.ai/artifact/JPPJR64G7pAAix6vkFm4zr
 
 - OK a los dos colores de estado.
 - Versión móvil (375 px) de Inicio, Pedidos y Taller.
-- Recuperar la rama `claude/expediente-fase-1`: no está en GitHub ni en `~/SOAPBRXND` (ese clon es del 17/11).
+- ~~Recuperar la rama `claude/expediente-fase-1`~~ Resuelto el 16/12: la Fase 1 está fusionada en `main` (PR #1).
