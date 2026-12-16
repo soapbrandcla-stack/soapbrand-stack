@@ -363,6 +363,8 @@ $$;
 -- -----------------------------------------------------------------------------
 -- Escrituras del panel
 -- -----------------------------------------------------------------------------
+-- Alta (p_id nulo) o edición. El alta con un email que ya existe solo
+-- completa lo vacío y suma etiquetas: nunca pisa un dato ya puesto.
 create or replace function public.admin_crm_customer_save(p_id uuid, p_data jsonb)
 returns uuid language plpgsql security definer set search_path = '' as $$
 declare
@@ -382,16 +384,24 @@ begin
     if v_id is null then
       raise exception 'invalid_email' using errcode = '22023';
     end if;
+    update public.customers c set
+      kind = case when c.kind = 'particular' then v_kind else c.kind end,
+      tags = (array(select t from unnest(c.tags) t
+                    union all
+                    select t from unnest(v_tags) t where lower(t) not in (select lower(x) from unnest(c.tags) x)))[1:20],
+      updated_at = now()
+    where c.id = v_id and c.anonymized_at is null;
+  else
+    update public.customers set
+      name = left(coalesce(btrim(p_data ->> 'name'), name), 120),
+      phone = case when p_data ? 'phone' then left(nullif(btrim(p_data ->> 'phone'), ''), 30) else phone end,
+      city = case when p_data ? 'city' then left(nullif(btrim(p_data ->> 'city'), ''), 120) else city end,
+      kind = v_kind,
+      tags = case when p_data ? 'tags' then v_tags else tags end,
+      preferences = case when jsonb_typeof(p_data -> 'preferences') = 'object' then p_data -> 'preferences' else preferences end,
+      updated_at = now()
+    where id = v_id and anonymized_at is null;
   end if;
-  update public.customers set
-    name = left(coalesce(btrim(p_data ->> 'name'), name), 120),
-    phone = case when p_data ? 'phone' then left(nullif(btrim(p_data ->> 'phone'), ''), 30) else phone end,
-    city = case when p_data ? 'city' then left(nullif(btrim(p_data ->> 'city'), ''), 120) else city end,
-    kind = v_kind,
-    tags = case when p_data ? 'tags' then v_tags else tags end,
-    preferences = case when jsonb_typeof(p_data -> 'preferences') = 'object' then p_data -> 'preferences' else preferences end,
-    updated_at = now()
-  where id = v_id and anonymized_at is null;
   if not found then
     raise exception 'unknown_customer' using errcode = '22023';
   end if;

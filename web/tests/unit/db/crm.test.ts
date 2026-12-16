@@ -88,6 +88,26 @@ describe('un email, una ficha', () => {
     expect(await one<unknown[]>(shop, `public.admin_crm_customers('nadie')`)).toHaveLength(0);
   });
 
+  it('«Añadir cliente» con un email que ya existe completa la ficha, nunca la pisa', async () => {
+    const full = { email: 'marta@correo.es', name: 'Marta R.', phone: '600111222', city: 'Valencia', kind: 'artista', tags: ['VIP', 'Boda'] };
+    const id = await one<string>(shop, `public.admin_crm_customer_save(null, $1::jsonb)`, [JSON.stringify(full)]);
+    // Lo que manda el formulario «Nuevo cliente» con solo el email.
+    const again = await one<string>(shop, `public.admin_crm_customer_save(null, $1::jsonb)`, [JSON.stringify({ email: 'Marta@Correo.es ', name: '', phone: '', city: '', kind: 'particular', tags: [] })]);
+    expect(again).toBe(id);
+    const after = await one<Record<string, unknown>>(shop, 'public.admin_crm_customer($1::uuid)', [id]);
+    expect(after).toMatchObject({ name: 'Marta R.', phone: '600111222', city: 'Valencia', kind: 'artista' });
+    expect([...(after.tags as string[])].sort()).toEqual(['Boda', 'VIP']);
+    // Y con datos distintos: solo suma etiquetas nuevas, no cambia lo puesto.
+    await one(shop, `public.admin_crm_customer_save(null, $1::jsonb)`, [JSON.stringify({ email: 'marta@correo.es', name: 'Otra', phone: '699', city: 'Cádiz', kind: 'empresa', tags: ['vip', 'Nuevo'] })]);
+    const third = await one<Record<string, unknown>>(shop, 'public.admin_crm_customer($1::uuid)', [id]);
+    expect(third).toMatchObject({ name: 'Marta R.', phone: '600111222', city: 'Valencia', kind: 'artista' });
+    expect([...(third.tags as string[])].sort()).toEqual(['Boda', 'Nuevo', 'VIP']);
+    // Una ficha vacía sí se completa.
+    const bare = await one<string>(shop, `public.admin_crm_customer_save(null, $1::jsonb)`, [JSON.stringify({ email: 'pau@correo.es' })]);
+    await one(shop, `public.admin_crm_customer_save(null, $1::jsonb)`, [JSON.stringify({ email: 'pau@correo.es', name: 'Pau', phone: '611', city: 'Reus', kind: 'empresa', tags: [] })]);
+    expect(await one(shop, 'public.admin_crm_customer($1::uuid)', [bare])).toMatchObject({ name: 'Pau', phone: '611', city: 'Reus', kind: 'empresa' });
+  });
+
   it('borrar datos: solo el dueño; se van los datos personales y se quedan los importes', async () => {
     await createOrder(db, [{ variant_id: variantId('gorro-espuma', 'ÚNICA'), quantity: 1 }]);
     const [c] = await one<Array<{ id: string }>>(owner, 'public.admin_crm_customers()');
