@@ -8,7 +8,8 @@ import { redirect } from 'next/navigation';
 import { currentStaff } from '@/modules/panel/auth';
 import { supabaseUser } from '@/lib/supabase-server';
 import { canMove, CONSENT_VIA, type Stage } from './domain';
-import { EMAIL_RE, readCustomData, readCustomer, readItems, readNewCustom, readQuoteLines } from './forms';
+import { EMAIL_RE } from '@/lib/email';
+import { readCustomData, readCustomer, readItems, readNewCustom, readQuoteLines } from './forms';
 
 const KNOWN = ['forbidden', 'custom_closed', 'reason_required', 'reopen_to_solicitud', 'quote_required', 'invalid_stage',
   'quote_locked', 'invalid_email', 'invalid_note', 'invalid_custom', 'invalid_customer', 'unknown_customer', 'unknown_custom', 'invalid_consent'];

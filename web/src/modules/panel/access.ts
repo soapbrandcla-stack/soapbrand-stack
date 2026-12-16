@@ -8,9 +8,9 @@
  */
 import { redirect } from 'next/navigation';
 import { isDemo } from '@/modules/catalog/source';
+import { EMAIL_RE as EMAIL } from '@/lib/email';
 import { supabaseUser } from '@/lib/supabase-server';
 
-const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 const CODE = /^\d{6}$/;
 const go = (q: string) => redirect(`/panel/acceso?${q}`);
 

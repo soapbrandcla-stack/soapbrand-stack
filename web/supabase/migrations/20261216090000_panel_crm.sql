@@ -225,12 +225,20 @@ from public.waitlist w order by w.created_at;
 -- -----------------------------------------------------------------------------
 -- Customs: del «¿me hacéis algo?» a la factura cobrada
 -- -----------------------------------------------------------------------------
+-- Tipos de encargo: lista cerrada, la misma que TIPOS_CUSTOM en src/modules/customs/form.ts.
+create or replace function private.custom_types()
+returns text[] language sql immutable set search_path = '' as $$
+  select array['Prenda a medida', 'Pieza para un evento', 'Arreglo de una pieza mía', 'Diseño gráfico',
+               'Newsletter / contraseña de drops', 'Otra cosa']
+$$;
+
 create table public.customs (
   id uuid primary key default gen_random_uuid(),
   number integer generated always as identity unique,
   customer_id uuid not null references public.customers (id),
+  origin text not null default 'panel' check (origin in ('panel', 'web')),
   title text not null check (char_length(title) between 1 and 160),
-  request_type text check (char_length(request_type) <= 80),
+  request_type text check (request_type = any (private.custom_types())),
   stage text not null default 'solicitud'
     check (stage in ('solicitud', 'briefing', 'presupuesto', 'senal', 'produccion', 'entregado', 'cobrado', 'perdido')),
   event_label text check (char_length(event_label) <= 120),
@@ -251,6 +259,7 @@ create table public.customs (
 );
 create index customs_customer_idx on public.customs (customer_id);
 create index customs_stage_idx on public.customs (stage);
+create index customs_origin_idx on public.customs (origin, created_at);
 
 create table public.custom_quote_lines (
   id uuid primary key default gen_random_uuid(),
@@ -588,7 +597,7 @@ begin
   end if;
   perform private.assert_customer_live(v_customer);
   insert into public.customs (customer_id, title, request_type, event_label, event_date, due_date, brief)
-  values (v_customer, btrim(p_data ->> 'title'), left(p_data ->> 'request_type', 80), left(p_data ->> 'event_label', 120),
+  values (v_customer, btrim(p_data ->> 'title'), nullif(btrim(coalesce(p_data ->> 'request_type', '')), ''), left(p_data ->> 'event_label', 120),
           nullif(p_data ->> 'event_date', '')::date, nullif(p_data ->> 'due_date', '')::date, left(coalesce(p_data ->> 'brief', ''), 8000))
   returning id into v_id;
   insert into public.custom_events (custom_id, kind, body, author) values (v_id, 'fase', 'Encargo abierto desde el panel.', auth.uid());
@@ -731,26 +740,42 @@ end;
 $$;
 
 -- Formulario público /customs → solicitud en el tablero. Solo el servidor.
+-- Valida tipos y tamaños otra vez, frena el abuso (3 por email en 24 h y 20 en
+-- total por hora: si se pasa, no se guarda nada) y nunca pisa datos de una
+-- ficha que ya existe (touch_customer solo rellena lo vacío).
 create or replace function public.customs_request_submit(p_data jsonb)
 returns uuid language plpgsql security definer set search_path = '' as $$
 declare
   v_customer uuid;
   v_id uuid;
+  v_email text := lower(btrim(coalesce(p_data ->> 'email', '')));
+  v_name text := btrim(coalesce(p_data ->> 'nombre', ''));
   v_text text := btrim(coalesce(p_data ->> 'texto', ''));
   v_type text := nullif(btrim(coalesce(p_data ->> 'tipo', '')), '');
+  v_budget text := nullif(btrim(coalesce(p_data ->> 'presupuesto', '')), '');
 begin
-  if jsonb_typeof(p_data) is distinct from 'object' or char_length(v_text) not between 10 and 4000 then
+  if jsonb_typeof(p_data) is distinct from 'object' or char_length(v_text) not between 10 and 4000
+     or char_length(v_name) > 120 or char_length(v_budget) > 60
+     or (v_type is not null and not (v_type = any (private.custom_types()))) then
     raise exception 'invalid_request' using errcode = '22023';
   end if;
-  v_customer := private.touch_customer(p_data ->> 'email', p_data ->> 'nombre', null, null, 'formulario customs', 'web');
+  -- Un envío a la vez, para que el freno cuente bien.
+  perform pg_advisory_xact_lock(hashtext('customs_request_submit'));
+  if (select count(*) from public.customs c join public.customers k on k.id = c.customer_id
+      where c.origin = 'web' and k.email = v_email and c.created_at > now() - interval '24 hours') >= 3
+     or (select count(*) from public.customs c where c.origin = 'web' and c.created_at > now() - interval '1 hour') >= 20 then
+    raise exception 'rate_limited' using errcode = '22023';
+  end if;
+  v_customer := private.touch_customer(v_email, v_name, null, null, 'formulario customs', 'web');
   if v_customer is null then
     raise exception 'invalid_email' using errcode = '22023';
   end if;
-  insert into public.customs (customer_id, title, request_type, brief, budget_hint)
-  values (v_customer, left(coalesce(v_type, 'Solicitud') || ' · ' || regexp_replace(v_text, '\s+', ' ', 'g'), 160),
-          left(v_type, 80), v_text, left(nullif(btrim(coalesce(p_data ->> 'presupuesto', '')), ''), 60))
+  insert into public.customs (customer_id, origin, title, request_type, brief, budget_hint)
+  values (v_customer, 'web', left(coalesce(v_type, 'Solicitud') || ' · ' || regexp_replace(v_text, '\s+', ' ', 'g'), 160),
+          v_type, v_text, v_budget)
   returning id into v_id;
   insert into public.custom_events (custom_id, kind, body) values (v_id, 'web', v_text);
+  perform private.log('custom_request', v_id, jsonb_build_object('customer', v_customer, 'type', v_type), 'web');
   return v_id;
 end;
 $$;
@@ -791,6 +816,6 @@ grant execute on function public.customs_request_submit(jsonb) to service_role;
 
 revoke all on function private.staff_role(), private.require_role(text[]), private.log(text, uuid, jsonb, text),
   private.touch_customer(text, text, text, text, text, text), private.set_consent(uuid, boolean, text, text, text), private.customer_facts(public.customers),
-  private.custom_summary(public.customs), private.workshop_rate(), private.assert_customer_live(uuid),
+  private.custom_summary(public.customs), private.workshop_rate(), private.assert_customer_live(uuid), private.custom_types(),
   private.customers_from_order(), private.customers_from_waitlist()
   from public, anon, authenticated;
