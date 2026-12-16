@@ -393,8 +393,9 @@ $$;
 -- -----------------------------------------------------------------------------
 -- Escrituras del panel (dueño y tienda)
 -- -----------------------------------------------------------------------------
+-- Devuelve true si el pedido ha cambiado de estado (false si ya estaba así).
 create or replace function private.order_set_status(p_id uuid, p_status text)
-returns void language plpgsql security definer set search_path = '' as $$
+returns boolean language plpgsql security definer set search_path = '' as $$
 declare
   v_o public.orders;
   v_err text;
@@ -409,7 +410,7 @@ begin
     raise exception '%', v_err using errcode = '22023', detail = v_o.number::text;
   end if;
   if p_status = v_o.status then
-    return;
+    return false;
   end if;
   v_before := private.order_audit_view(p_id);
   update public.orders set status = p_status,
@@ -423,6 +424,7 @@ begin
     when 'delivered' then 'Entregado.'
     else 'Pasa a «' || p_status || '».' end);
   perform private.log('order_status', p_id, private.diff(v_before, private.order_audit_view(p_id)));
+  return true;
 end;
 $$;
 
@@ -434,7 +436,8 @@ begin
 end;
 $$;
 
--- «Marcar como enviados» con selección múltiple: o todos o ninguno.
+-- «Marcar como enviados» con selección múltiple: o todos o ninguno. Devuelve
+-- cuántos han cambiado (los que ya estaban enviados no cuentan).
 create or replace function public.admin_orders_mark_shipped(p_ids uuid[])
 returns integer language plpgsql security definer set search_path = '' as $$
 declare
@@ -448,8 +451,9 @@ begin
   -- Bloqueo en orden fijo, y luego cada uno con la misma regla que uno solo.
   perform 1 from public.orders where id = any (p_ids) order by id for update;
   for v_id in select distinct x from unnest(p_ids) x order by 1 loop
-    perform private.order_set_status(v_id, 'shipped');
-    v_n := v_n + 1;
+    if private.order_set_status(v_id, 'shipped') then
+      v_n := v_n + 1;
+    end if;
   end loop;
   return v_n;
 end;
@@ -513,6 +517,7 @@ returns void language plpgsql security definer set search_path = '' as $$
 declare
   v_o public.orders;
   v_reason text := nullif(btrim(coalesce(p_reason, '')), '');
+  v_before jsonb;
 begin
   perform private.require_role(array['dueno', 'tienda']);
   select * into v_o from public.orders where id = p_id for update;
@@ -529,9 +534,11 @@ begin
   if v_o.refund_requested_at is not null then
     return;
   end if;
+  v_before := private.order_audit_view(p_id);
   update public.orders set refund_requested_at = now(), refund_requested_by = auth.uid(), updated_at = now() where id = p_id;
   perform private.order_event(p_id, 'reembolso', 'Reembolso pedido' || coalesce(': ' || v_reason, '.'));
-  perform private.log('order_refund_request', p_id, jsonb_build_object('motivo', v_reason is not null));
+  perform private.log('order_refund_request', p_id,
+    private.diff(v_before, private.order_audit_view(p_id)) || jsonb_build_object('motivo', v_reason is not null));
 end;
 $$;
 
@@ -583,9 +590,13 @@ begin
   into v_rows
   from (select * from public.orders o
         where case when p_ids is not null then o.id = any (p_ids)
-                   else private.order_in_tab(o.status, p_status) and private.order_matches(o, p_query) end
+                   else private.order_in_tab(o.status, p_status) and private.order_matches(o, p_query)
+                        -- Etiquetas sin selección: solo lo que está por enviar (minimización de datos).
+                        and (p_purpose <> 'etiquetas' or o.status in ('paid', 'preparing')) end
         order by o.created_at desc limit 2000) o;
+  -- Qué pedidos salieron (los números, no los datos): para contestar «¿quién sacó mis datos?».
   perform private.log('orders_export', null, jsonb_build_object('para', p_purpose, 'pedidos', jsonb_array_length(v_rows),
+    'numeros', coalesce((select jsonb_agg(r -> 'number') from jsonb_array_elements(v_rows) r), '[]'::jsonb),
     'estado', p_status, 'busqueda', p_query is not null and btrim(p_query) <> '', 'seleccion', p_ids is not null));
   return v_rows;
 end;
@@ -685,14 +696,19 @@ end;
 $$;
 
 -- Derecho de supresión: cuando admin_crm_customer_forget anonimiza un pedido,
--- también se van su nota interna, el texto libre de su historial y los valores
--- del registro de cambios de ese pedido (se quedan importes, fechas y estados).
+-- también se van su nota interna, su nº de seguimiento (con él se consulta la
+-- entrega en la web del transportista), el texto libre de su historial y los
+-- valores del registro de cambios de ese pedido (se quedan importes, fechas y estados).
 create or replace function private.orders_forget()
 returns trigger language plpgsql security definer set search_path = '' as $$
 begin
   if new.email like '%@anonimo.invalid' and old.email not like '%@anonimo.invalid' then
     new.internal_note := null;
     new.refund_requested_by := null;
+    new.tracking_number := null;
+    update public.order_events set body = 'Nº de seguimiento borrado (derecho de supresión).' where order_id = new.id and kind = 'envio';
+    update public.order_events set body = 'Enviado (seguimiento borrado por derecho de supresión).'
+      where order_id = new.id and kind = 'estado' and body like 'Enviado%Seguimiento:%';
     update public.order_events set body = 'Contenido borrado (derecho de supresión).' where order_id = new.id and kind in ('nota', 'reembolso')
       and body not like 'Reembolso de %' and body not like 'Stock devuelto%';
     update private.audit set detail = private.redact(detail) where target = new.id;

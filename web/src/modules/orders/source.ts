@@ -30,7 +30,11 @@ export async function getOrder(number: number): Promise<OrderDetail | null> {
 /** Datos personales para CSV o etiquetas: la base comprueba el rol y lo apunta en el registro. */
 export async function exportOrders(opts: { ids?: string[] | null; tab?: string; q?: string; purpose: 'csv' | 'etiquetas' }): Promise<ExportRow[]> {
   const tab = opts.tab ?? 'todos', q = opts.q ?? '';
-  if (isDemo()) return demoExport(opts.ids ?? null, tab, q);
+  if (isDemo()) {
+    const rows = demoExport(opts.ids?.length ? opts.ids : null, tab, q);
+    // Como la base: etiquetas sin selección, solo lo que está por enviar.
+    return opts.purpose === 'etiquetas' && !opts.ids?.length ? rows.filter((r) => r.status === 'paid' || r.status === 'preparing') : rows;
+  }
   return ordersRpc<ExportRow[]>('admin_orders_export', {
     p_ids: opts.ids?.length ? opts.ids : null, p_status: tabArg(tab), p_query: queryArg(q), p_purpose: opts.purpose,
   });

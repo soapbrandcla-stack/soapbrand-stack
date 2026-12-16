@@ -160,6 +160,17 @@ test('exportar CSV: UTF-8 con BOM, punto y coma, sin caché', async ({ request }
   const text = body.toString('utf8').slice(1);
   expect(text.split('\r\n')[0]).toMatch(/^Nº;Fecha;Estado;Nombre;Email/);
   expect(text).toContain('1042;');
+  // Con pedidos marcados, solo esos.
+  const sel = (await (await request.get('/panel/pedidos/exportar?estado=todos&ids=o-1042')).body()).toString('utf8').slice(1);
+  expect(sel.trim().split('\r\n')).toHaveLength(2);
+  expect(sel).toContain('1042;');
+});
+
+test('etiquetas sin marcar nada: solo los pedidos por enviar', async ({ page }) => {
+  await page.goto('/panel/pedidos/etiquetas?estado=todos');
+  const labels = page.getByRole('list', { name: 'Etiquetas' }).getByRole('listitem');
+  await expect(labels).toHaveCount(4);
+  await expect(labels.filter({ hasText: 'Pedido #1039' })).toHaveCount(0);
 });
 
 test('una dirección que no existe bajo /panel se queda en el panel (404 propio, sin la tienda)', async ({ page }) => {

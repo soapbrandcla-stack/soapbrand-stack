@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   canMoveOrder, canRefund, canWriteOrders, csvCell, itemsSummary, mailtoCustomer, moveIsMain, ORDER_STATUSES, orderAlert, orderHistory,
-  ordersCsv, parseOrderNumber, refundableCents, refundKey, shipDays, STATUS_LABEL, stripeTestUrl, TABS, isStripeTestKey, type OrderDetail,
+  ordersCsv, parseOrderIds, parseOrderNumber, refundableCents, refundKey, shipDays, STATUS_LABEL, stripeTestUrl, TABS, isStripeTestKey, type OrderDetail,
 } from '@/modules/orders/domain';
 
 describe('estados de un pedido', () => {
@@ -170,5 +170,14 @@ describe('escribir al cliente', () => {
     expect(href.startsWith('mailto:ana%40x.es%3Fcc%3Dotro%2540mal.com%26x%3D?subject=')).toBe(true);
     expect(href.match(/\?/g)).toHaveLength(1);
     expect(mailtoCustomer('ana@x.es', 7)).toBe(`mailto:ana%40x.es?subject=${encodeURIComponent('Tu pedido #7 en SOAPBRXND')}`);
+  });
+});
+
+describe('selección de pedidos (etiquetas y CSV)', () => {
+  it('?ids=a&ids=b o ?ids=a,b; solo ids con forma de serlo; como mucho 300', () => {
+    const u = '6f1c2a4e-1b2c-4d3e-8f90-123456789abc';
+    expect(parseOrderIds([u, 'o-1042,o-1045', 'x; drop', ''])).toEqual([u, 'o-1042', 'o-1045']);
+    expect(parseOrderIds(undefined)).toEqual([]);
+    expect(parseOrderIds(Array.from({ length: 400 }, (_, i) => `o-${i}`))).toHaveLength(300);
   });
 });

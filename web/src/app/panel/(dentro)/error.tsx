@@ -10,7 +10,7 @@ export default function PanelError({ error, retry }: { error: unknown; retry: ()
   return (
     <div className="pn-empty" role="alert">
       <h1 className="pn-pin">Se ha atascado</h1>
-      <p className="pn-dim">No hemos podido cargar esta pantalla. No se ha guardado ni cobrado nada a medias.</p>
+      <p className="pn-dim">No hemos podido cargar esta pantalla. Si estabas guardando algo, vuelve a abrir el pedido o la ficha y comprueba qué quedó guardado antes de repetirlo.</p>
       {digest && <p className="pn-dim pn-xsmall">Referencia: <span className="pn-mono">{digest}</span></p>}
       <p className="pn-actions">
         <button className="pn-btn is-main" type="button" onClick={() => retry()}>Volver a intentarlo</button>

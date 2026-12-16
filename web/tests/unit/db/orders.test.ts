@@ -146,6 +146,8 @@ describe('estados y envío', () => {
     await expect(one(workshop, 'public.admin_orders_mark_shipped($1::uuid[])', [[a.id, b.id]])).rejects.toThrow(/forbidden/);
     expect(await one(shop, 'public.admin_orders_mark_shipped($1::uuid[])', [[a.id, b.id, a.id]])).toBe(2);
     expect((await list(owner, 'shipped')).orders).toHaveLength(2);
+    // Los que ya estaban enviados no cuentan.
+    expect(await one(shop, 'public.admin_orders_mark_shipped($1::uuid[])', [[a.id, b.id]])).toBe(0);
     await expect(one(shop, 'public.admin_orders_mark_shipped($1::uuid[])', [[]])).rejects.toThrow(/invalid_selection/);
   });
 
@@ -186,6 +188,7 @@ describe('reembolsos', () => {
     const d = await detail(owner, a.number);
     expect(d.refund_requested_by).toBe('Tienda');
     expect(d.events.map((e: { body: string }) => e.body)).toEqual(['Reembolso pedido: Talla equivocada']);
+    expect(await audit('order_refund_request')).toEqual([expect.objectContaining({ detail: { refund_requested: { antes: false, despues: true }, motivo: true } })]);
     await expect(record(shop, a.id, a.total, 're_1')).rejects.toThrow(/forbidden/);
     await expect(record(workshop, a.id, a.total, 're_1')).rejects.toThrow(/forbidden/);
   });
@@ -346,8 +349,21 @@ describe('exportar, KPIs y CRM', () => {
     expect(rows).toEqual([expect.objectContaining({ number: a.number, phone: '600 000 000', address: expect.objectContaining({ city: 'Madrid' }) })]);
     const labels = await one<unknown[]>(owner, 'public.admin_orders_export($1::uuid[], null, null, $2)', [[a.id], 'etiquetas']);
     expect(labels).toHaveLength(1);
-    expect((await audit('orders_export')).map((r) => [r.user_id, r.detail.para, r.detail.pedidos])).toEqual([[shop, 'csv', 1], [owner, 'etiquetas', 1]]);
+    expect((await audit('orders_export')).map((r) => [r.user_id, r.detail.para, r.detail.pedidos, r.detail.numeros])).toEqual([[shop, 'csv', 1, [a.number]], [owner, 'etiquetas', 1, [a.number]]]);
     await expect(one(owner, 'public.admin_orders_export(null, null, null, $1)', ['otro'])).rejects.toThrow(/invalid_export/);
+  });
+
+  it('etiquetas sin selección: solo los pedidos por enviar (nada de entregados, reembolsados ni sin pagar)', async () => {
+    const a = await paidOrder(), b = await paidOrder(), c = await paidOrder();
+    await setStatus(shop, b.id, 'preparing');
+    await setStatus(shop, c.id, 'preparing');
+    await tracking(shop, c.id, 'PK1');
+    await setStatus(shop, c.id, 'shipped');
+    await createOrder(db, [{ variant_id: GORRO(), quantity: 1 }]);
+    const nums = async (ids: string[] | null) => (await one<Array<{ number: number }>>(shop, 'public.admin_orders_export($1::uuid[], null, null, $2)', [ids, 'etiquetas']))
+      .map((r) => r.number).sort();
+    expect(await nums(null)).toEqual([a.number, b.number].sort());
+    expect(await nums([c.id])).toEqual([c.number]);
   });
 
   it('KPIs: envío medio del pago al envío y devoluciones del mes', async () => {
@@ -381,6 +397,19 @@ describe('exportar, KPIs y CRM', () => {
     await setStatus(shop, a.id, 'delivered');
     expect(await touches()).toBe(n);
     expect((await db.query(`select phone from public.customers where email = 'ana@example.com'`)).rows[0]).toEqual({ phone: null });
+  });
+
+  it('borrar los datos del cliente se lleva el nº de seguimiento (con él se ve la entrega en la web del transportista)', async () => {
+    const a = await paidOrder();
+    await setStatus(shop, a.id, 'preparing');
+    await tracking(shop, a.id, 'PK123ES', 'Correos');
+    await setStatus(shop, a.id, 'shipped');
+    const [c] = await one<Array<{ id: string }>>(owner, 'public.admin_crm_customers()');
+    await one(owner, 'public.admin_crm_customer_forget($1::uuid)', [c!.id]);
+    const d = await detail(owner, a.number);
+    expect(d).toMatchObject({ status: 'shipped', tracking_number: null });
+    expect(JSON.stringify(d.events)).not.toMatch(/PK123ES/);
+    expect(JSON.stringify(await audit('order_tracking'))).not.toMatch(/PK123ES/);
   });
 
   it('borrar los datos del cliente se lleva la nota interna y el texto libre del pedido', async () => {

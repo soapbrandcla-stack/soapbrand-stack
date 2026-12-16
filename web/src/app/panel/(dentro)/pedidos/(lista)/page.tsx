@@ -19,7 +19,6 @@ export default async function Pedidos({ searchParams }: { searchParams: Promise<
   const { orders, counts, kpis } = await listOrders(tab, q);
   const write = canWriteOrders(me.role);
   const qs = (k: string) => `/panel/pedidos?estado=${k}${q ? `&q=${encodeURIComponent(q)}` : ''}`;
-  const exportHref = `/panel/pedidos/exportar?estado=${tab}${q ? `&q=${encodeURIComponent(q)}` : ''}`;
   return (
     <>
       <header className="pn-head">
@@ -30,7 +29,7 @@ export default async function Pedidos({ searchParams }: { searchParams: Promise<
         </div>
         {write && (
           <div className="pn-actions">
-            <a className="pn-btn" href={exportHref} download>Exportar CSV</a>
+            <button className="pn-btn" type="submit" form="pn-seleccion" formAction="/panel/pedidos/exportar">Exportar CSV</button>
             <button className="pn-btn" type="submit" form="pn-seleccion">Imprimir etiquetas</button>
             <button className="pn-btn is-main" type="submit" form="pn-seleccion" formAction={markShipped}>Marcar como enviados</button>
           </div>
@@ -53,7 +52,7 @@ export default async function Pedidos({ searchParams }: { searchParams: Promise<
           <button className="pn-btn" type="submit">Buscar</button>
         </form>
       </div>
-      {write && <p className="pn-dim pn-small">Marca pedidos para enviarlos o imprimir sus etiquetas. Sin marcar ninguno, las etiquetas salen de la lista que ves.</p>}
+      {write && <p className="pn-dim pn-small">Marca pedidos para enviarlos, imprimir sus etiquetas o exportarlos. Sin marcar ninguno, el CSV sale de la lista que ves y las etiquetas, de los pagados y en preparación.</p>}
       <form id="pn-seleccion" action="/panel/pedidos/etiquetas" method="get" className="pn-card pn-flush">
         <input type="hidden" name="estado" value={tab} />
         {q && <input type="hidden" name="q" value={q} />}

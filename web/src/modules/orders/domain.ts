@@ -122,6 +122,13 @@ export function parseOrderNumber(raw: string): number | null {
   return n > 0 ? n : null;
 }
 
+const ORDER_ID = /^([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|o-\d+)$/;
+
+/** Pedidos marcados: ?ids=a&ids=b (formulario) o ?ids=a,b (enlace). Solo ids con forma de serlo, como mucho 300. */
+export function parseOrderIds(raw: string | string[] | null | undefined): string[] {
+  return [raw ?? []].flat().flatMap((x) => x.split(',')).map((x) => x.trim()).filter((x) => ORDER_ID.test(x)).slice(0, 300);
+}
+
 export function itemsSummary(lines: LineBrief[]): string {
   const n = lines.reduce((a, l) => a + l.quantity, 0);
   if (!n) return '—';

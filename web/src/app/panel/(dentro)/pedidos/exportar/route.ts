@@ -4,7 +4,7 @@
  * UTF-8 con BOM y punto y coma (Excel en español).
  */
 import { madrid } from '@/modules/crm/domain';
-import { canWriteOrders, ordersCsv, TABS } from '@/modules/orders/domain';
+import { canWriteOrders, ordersCsv, parseOrderIds, TABS } from '@/modules/orders/domain';
 import { exportOrders } from '@/modules/orders/source';
 import { currentStaff } from '@/modules/panel/auth';
 
@@ -20,7 +20,9 @@ export async function GET(req: Request) {
   const q = (url.searchParams.get('q') ?? '').slice(0, 120);
   let rows;
   try {
-    rows = await exportOrders({ tab, q, purpose: 'csv' });
+    // Con pedidos marcados, solo esos; sin marcar, la lista filtrada.
+    const ids = parseOrderIds(url.searchParams.getAll('ids'));
+    rows = await exportOrders({ ids: ids.length ? ids : null, tab, q, purpose: 'csv' });
   } catch (e) {
     console.error('panel: exportar pedidos', (e as Error).message);
     return new Response('No se ha podido exportar.', { status: /forbidden/.test((e as Error).message) ? 403 : 500, headers: { 'Cache-Control': 'no-store' } });

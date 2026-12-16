@@ -118,7 +118,8 @@ export async function markShipped(f: FormData): Promise<void> {
   await writer(back);
   const ids = f.getAll('ids').map(String).filter((x) => UUID.test(x));
   if (!ids.length) redirect(join(back, 'error=invalid_selection'));
-  await call('admin_orders_mark_shipped', { p_ids: ids.slice(0, 100) }, back);
+  // La base devuelve cuántos han cambiado de verdad (sin repetidos ni los que ya estaban enviados).
+  const n = Number(await call('admin_orders_mark_shipped', { p_ids: ids.slice(0, 100) }, back)) || 0;
   revalidatePath('/panel/pedidos');
-  redirect(join(back, `aviso=enviados&n=${ids.length}`));
+  redirect(join(back, `aviso=enviados&n=${n}`));
 }

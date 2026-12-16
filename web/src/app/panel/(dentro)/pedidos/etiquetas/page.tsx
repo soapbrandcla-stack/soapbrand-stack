@@ -1,24 +1,18 @@
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import { PrintButton } from '@/components/panel/PrintButton';
-import { addressLines, canWriteOrders, TABS } from '@/modules/orders/domain';
+import { addressLines, canWriteOrders, parseOrderIds, TABS } from '@/modules/orders/domain';
 import { exportOrders } from '@/modules/orders/source';
 import { requireStaff } from '@/modules/panel/auth';
 
 export const metadata = { title: 'Etiquetas de envío' };
 
-const ID = /^([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|o-\d+)$/;
-
-/** ?ids=a&ids=b (formulario) o ?ids=a,b (enlace). Sin ids, la lista filtrada (estado y búsqueda). */
-function readIds(raw: string | string[] | undefined): string[] {
-  return [raw ?? []].flat().flatMap((x) => x.split(',')).map((x) => x.trim()).filter((x) => ID.test(x)).slice(0, 300);
-}
-
 export default async function Etiquetas({ searchParams }: { searchParams: Promise<{ ids?: string | string[]; estado?: string; q?: string }> }) {
   const me = await requireStaff('pedidos');
   if (!canWriteOrders(me.role)) redirect('/panel?sin-permiso=1');
   const sp = await searchParams;
-  const ids = readIds(sp.ids);
+  // Sin ids, la lista filtrada, pero solo lo que está por enviar (pagados y preparando).
+  const ids = parseOrderIds(sp.ids);
   const tab = TABS.some((t) => t.key === sp.estado) ? sp.estado! : 'todos';
   const rows = await exportOrders({ ids: ids.length ? ids : null, tab, q: String(sp.q ?? ''), purpose: 'etiquetas' });
   return (
@@ -47,7 +41,7 @@ export default async function Etiquetas({ searchParams }: { searchParams: Promis
           ))}
         </ul>
       ) : (
-        <div className="pn-empty"><span className="pn-pin">Nada que imprimir</span><span className="pn-dim">Marca algún pedido en la lista o cambia el filtro.</span></div>
+        <div className="pn-empty"><span className="pn-pin">Nada que imprimir</span><span className="pn-dim">Marca algún pedido en la lista. Sin marcar nada solo salen los pagados y los que se están preparando.</span></div>
       )}
     </>
   );
