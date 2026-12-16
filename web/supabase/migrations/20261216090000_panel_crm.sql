@@ -93,7 +93,9 @@ declare
   v_email text := lower(btrim(coalesce(p_email, '')));
   v_id uuid;
 begin
-  if v_email !~ '^[^@[:space:]]+@[^@[:space:]]+\.[^@[:space:]]+$' then
+  -- Las fichas borradas llevan un email fantasma: nadie puede volver a colgarse de ellas.
+  if v_email !~ '^[^@[:space:]]+@[^@[:space:]]+\.[^@[:space:]]+$' or char_length(v_email) > 254
+     or v_email like '%@anonimo.invalid' then
     return null;
   end if;
   insert into public.customers as c (email, name, phone, city, source, marketing_consent, consent_at)
@@ -111,6 +113,20 @@ begin
   return v_id;
 end;
 $$;
+
+-- Ninguna escritura sobre una ficha borrada (ni notas, ni encargos, ni ediciones).
+create or replace function private.assert_customer_live(p_customer uuid)
+returns void language plpgsql stable security definer set search_path = '' as $$
+begin
+  if not exists (select 1 from public.customers where id = p_customer and anonymized_at is null) then
+    raise exception 'unknown_customer' using errcode = '22023';
+  end if;
+end;
+$$;
+
+-- Pedidos y lista de espera se cruzan con la ficha por email, siempre en minúsculas.
+create index orders_email_lower_idx on public.orders (lower(btrim(email)));
+create index waitlist_email_lower_idx on public.waitlist (lower(btrim(email)));
 
 -- Cada pedido y cada alta en lista de espera aparece en el CRM sin hacer nada.
 create or replace function private.customers_from_order()
@@ -235,21 +251,21 @@ returns jsonb language sql stable security definer set search_path = '' as $$
     'marketing_consent', p_customer.marketing_consent, 'consent_at', p_customer.consent_at,
     'source', p_customer.source, 'created_at', p_customer.created_at, 'anonymized', p_customer.anonymized_at is not null,
     'orders_count', (select count(*) from public.orders o
-                     where o.email = p_customer.email and o.status in ('paid', 'shipped', 'delivered')),
+                     where lower(btrim(o.email)) = p_customer.email and o.status in ('paid', 'shipped', 'delivered')),
     'spent_cents', (select coalesce(sum(o.total_cents), 0) from public.orders o
-                    where o.email = p_customer.email and o.status in ('paid', 'shipped', 'delivered'))
+                    where lower(btrim(o.email)) = p_customer.email and o.status in ('paid', 'shipped', 'delivered'))
                  + (select coalesce(sum(c.quote_cents), 0) from public.customs c
                     where c.customer_id = p_customer.id and c.stage = 'cobrado'),
     'last_order_at', (select max(o.created_at) from public.orders o
-                      where o.email = p_customer.email and o.status in ('paid', 'shipped', 'delivered')),
+                      where lower(btrim(o.email)) = p_customer.email and o.status in ('paid', 'shipped', 'delivered')),
     'customs_count', (select count(*) from public.customs c where c.customer_id = p_customer.id),
     'customs_open', (select count(*) from public.customs c
                      where c.customer_id = p_customer.id and c.stage not in ('cobrado', 'perdido')),
-    'waitlist_count', (select count(*) from public.waitlist w where w.email = p_customer.email),
+    'waitlist_count', (select count(*) from public.waitlist w where lower(btrim(w.email)) = p_customer.email),
     'last_contact_at', greatest(
-      (select max(o.created_at) from public.orders o where o.email = p_customer.email),
+      (select max(o.created_at) from public.orders o where lower(btrim(o.email)) = p_customer.email),
       (select max(c.updated_at) from public.customs c where c.customer_id = p_customer.id),
-      (select max(w.created_at) from public.waitlist w where w.email = p_customer.email),
+      (select max(w.created_at) from public.waitlist w where lower(btrim(w.email)) = p_customer.email),
       (select max(n.created_at) from public.customer_notes n where n.customer_id = p_customer.id),
       p_customer.created_at)
   )
@@ -290,7 +306,7 @@ begin
         'lines', (select coalesce(string_agg(l.product_name || case when l.variant_label <> '' then ' · ' || l.variant_label else '' end, ', '), '')
                   from public.order_lines l where l.order_id = o.id)
       ) order by o.created_at desc)
-      from public.orders o where o.email = v_c.email and o.status <> 'pending'), '[]'::jsonb),
+      from public.orders o where lower(btrim(o.email)) = v_c.email and o.status <> 'pending'), '[]'::jsonb),
     'customs', coalesce((
       select jsonb_agg(jsonb_build_object('id', c.id, 'number', c.number, 'title', c.title, 'stage', c.stage,
                                           'quote_cents', c.quote_cents, 'created_at', c.created_at, 'updated_at', c.updated_at)
@@ -298,7 +314,7 @@ begin
       from public.customs c where c.customer_id = v_c.id), '[]'::jsonb),
     'waitlist', coalesce((
       select jsonb_agg(jsonb_build_object('drop', d.name, 'created_at', w.created_at, 'consent', w.consent) order by w.created_at desc)
-      from public.waitlist w join public.drops d on d.id = w.drop_id where w.email = v_c.email), '[]'::jsonb),
+      from public.waitlist w join public.drops d on d.id = w.drop_id where lower(btrim(w.email)) = v_c.email), '[]'::jsonb),
     'notes', coalesce((
       select jsonb_agg(jsonb_build_object('id', n.id, 'body', n.body, 'created_at', n.created_at,
                                           'author', (select s.name from public.staff s where s.user_id = n.author))
@@ -417,19 +433,24 @@ begin
   if char_length(btrim(coalesce(p_body, ''))) not between 1 and 4000 then
     raise exception 'invalid_note' using errcode = '22023';
   end if;
+  perform private.assert_customer_live(p_id);
   insert into public.customer_notes (customer_id, author, body) values (p_id, auth.uid(), btrim(p_body));
   update public.customers set updated_at = now() where id = p_id;
   perform private.log('customer_note', p_id);
 end;
 $$;
 
--- Derecho de supresión: se borran los datos personales y se conservan los
--- importes de los pedidos (facturas) el tiempo legal. Solo el dueño.
+-- Derecho de supresión: se borran o neutralizan los datos personales de la
+-- ficha, sus pedidos, su lista de espera, sus notas y sus customs (títulos,
+-- briefing, conversación, conceptos del presupuesto y nombres de piezas, que
+-- pueden llevar texto libre del cliente). Se conservan los importes (facturas)
+-- y las fechas. Solo el dueño.
 create or replace function public.admin_crm_customer_forget(p_id uuid)
 returns void language plpgsql security definer set search_path = '' as $$
 declare
   v_c public.customers;
   v_ghost text;
+  v_customs uuid[];
 begin
   perform private.require_role(array['dueno']);
   select * into v_c from public.customers where id = p_id for update;
@@ -437,16 +458,30 @@ begin
     raise exception 'unknown_customer' using errcode = '22023';
   end if;
   v_ghost := 'borrado-' || replace(v_c.id::text, '-', '') || '@anonimo.invalid';
+  v_customs := array(select id from public.customs where customer_id = v_c.id);
+
   update public.orders set email = v_ghost, full_name = 'Cliente borrado', phone = null,
     address = jsonb_build_object('postal_code', address ->> 'postal_code', 'country', address ->> 'country'),
     updated_at = now()
-  where email = v_c.email;
-  delete from public.waitlist where email = v_c.email;
+  where lower(btrim(email)) = v_c.email;
+  delete from public.waitlist where lower(btrim(email)) = v_c.email;
   delete from public.customer_notes where customer_id = v_c.id;
+
+  update public.customs set
+    title = 'Custom CU-' || lpad(number::text, 3, '0'), brief = '', event_label = null, budget_hint = null,
+    lost_reason = case when lost_reason is null then null else 'Datos borrados' end, updated_at = now()
+  where id = any (v_customs);
+  update public.custom_events set body = case
+      when kind = 'fase' then 'Pasa a «perdido»'
+      else 'Contenido borrado (derecho de supresión).' end
+  where custom_id = any (v_customs) and (kind <> 'fase' or body like 'Pasa a «perdido»:%');
+  update public.custom_quote_lines set concept = 'Línea ' || position where custom_id = any (v_customs);
+  update public.custom_items set name = 'Pieza ' || position where custom_id = any (v_customs);
+
   update public.customers set email = v_ghost, name = 'Cliente borrado', phone = null, city = null, tags = '{}',
     preferences = '{}'::jsonb, marketing_consent = false, consent_at = null, anonymized_at = now(), updated_at = now()
   where id = v_c.id;
-  perform private.log('customer_forget', v_c.id);
+  perform private.log('customer_forget', v_c.id, jsonb_build_object('customs', cardinality(v_customs)));
 end;
 $$;
 
@@ -462,9 +497,10 @@ begin
   end if;
   v_customer := coalesce((p_data ->> 'customer_id')::uuid,
                          private.touch_customer(p_data ->> 'email', p_data ->> 'name', null, null, 'custom', null));
-  if v_customer is null or not exists (select 1 from public.customers where id = v_customer and anonymized_at is null) then
+  if v_customer is null then
     raise exception 'invalid_email' using errcode = '22023';
   end if;
+  perform private.assert_customer_live(v_customer);
   insert into public.customs (customer_id, title, request_type, event_label, event_date, due_date, brief)
   values (v_customer, btrim(p_data ->> 'title'), left(p_data ->> 'request_type', 80), left(p_data ->> 'event_label', 120),
           nullif(p_data ->> 'event_date', '')::date, nullif(p_data ->> 'due_date', '')::date, left(coalesce(p_data ->> 'brief', ''), 8000))
@@ -493,6 +529,13 @@ begin
   end if;
   if v_c.stage = 'cobrado' then
     raise exception 'custom_closed' using errcode = '22023';
+  end if;
+  -- Con la ficha borrada solo se cierra la cuenta (cobrado o perdido), sin texto nuevo.
+  if not exists (select 1 from public.customers where id = v_c.customer_id and anonymized_at is null) then
+    if p_stage not in ('cobrado', 'perdido') then
+      raise exception 'unknown_customer' using errcode = '22023';
+    end if;
+    p_reason := 'Datos borrados';
   end if;
   if p_stage = 'perdido' then
     if char_length(btrim(coalesce(p_reason, ''))) = 0 then
@@ -526,9 +569,13 @@ create or replace function public.admin_crm_custom_note(p_id uuid, p_body text, 
 returns void language plpgsql security definer set search_path = '' as $$
 begin
   perform private.require_role(array['dueno', 'tienda']);
+  if not exists (select 1 from public.customs where id = p_id) then
+    raise exception 'unknown_custom' using errcode = '22023';
+  end if;
   if char_length(btrim(coalesce(p_body, ''))) not between 1 and 8000 or p_kind not in ('nota', 'correo', 'pago') then
     raise exception 'invalid_note' using errcode = '22023';
   end if;
+  perform private.assert_customer_live((select customer_id from public.customs where id = p_id));
   insert into public.custom_events (custom_id, kind, body, author) values (p_id, p_kind, btrim(p_body), auth.uid());
   update public.customs set updated_at = now() where id = p_id;
   perform private.log('custom_note', p_id);
@@ -549,6 +596,7 @@ begin
   if jsonb_typeof(p_data) is distinct from 'object' then
     raise exception 'invalid_custom' using errcode = '22023';
   end if;
+  perform private.assert_customer_live(v_c.customer_id);
 
   if p_data ? 'quote_lines' then
     if v_c.stage in ('entregado', 'cobrado') then
@@ -655,5 +703,5 @@ grant execute on function public.customs_request_submit(jsonb) to service_role;
 
 revoke all on function private.staff_role(), private.require_role(text[]), private.log(text, uuid, jsonb),
   private.touch_customer(text, text, text, text, text, boolean), private.customer_facts(public.customers),
-  private.custom_summary(public.customs), private.workshop_rate()
+  private.custom_summary(public.customs), private.workshop_rate(), private.assert_customer_live(uuid)
   from public, anon, authenticated;

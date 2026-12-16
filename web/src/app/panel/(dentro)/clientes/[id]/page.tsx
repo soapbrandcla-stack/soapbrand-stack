@@ -97,7 +97,7 @@ export default async function Cliente({ params, searchParams }: { params: Promis
               <div><span className="pn-dim">Correos de drops</span><span>{c.marketing_consent ? `Sí · ${shortDate(c.consent_at)}` : 'No'}</span></div>
               <div><span className="pn-dim">Lista de espera</span><span>{c.waitlist.map((w) => w.drop).join(', ') || '—'}</span></div>
             </div>
-            <p className="pn-dim" style={{ fontSize: 13, margin: '12px 0 0' }}>Si pide borrar sus datos, se anonimizan los pedidos y se conservan los importes el tiempo legal.</p>
+            <p className="pn-dim" style={{ fontSize: 13, margin: '12px 0 0' }}>Si pide borrar sus datos, se anonimizan sus pedidos y customs y se conservan los importes el tiempo legal.</p>
           </section>
           {!c.anonymized && (
             <>
@@ -130,7 +130,7 @@ export default async function Cliente({ params, searchParams }: { params: Promis
                   <summary className="pn-m" style={{ cursor: 'pointer' }}>Borrar sus datos (derecho de supresión)</summary>
                   <form action={forgetCustomer} className="pn-field" style={{ marginTop: 14 }}>
                     <input type="hidden" name="id" value={c.id} />
-                    <p className="pn-dim" style={{ margin: 0, fontSize: 13 }}>No se puede deshacer. Borra nombre, email, teléfono, dirección, notas y lista de espera; los importes de los pedidos se quedan para las facturas.</p>
+                    <p className="pn-dim" style={{ margin: 0, fontSize: 13 }}>No se puede deshacer. Borra nombre, email, teléfono, dirección, notas, lista de espera y el texto de sus customs (briefing, conversación, conceptos y piezas). Los importes se quedan para las facturas.</p>
                     <label className="pn-field"><span className="pn-m">Escribe BORRAR para confirmar</span><input className="pn-in" name="confirmar" autoComplete="off" /></label>
                     <button className="pn-btn" type="submit">Borrar datos personales</button>
                   </form>

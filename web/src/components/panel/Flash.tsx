@@ -6,7 +6,7 @@ const AVISOS: Record<string, string> = {
   nota: 'Nota añadida.',
   fase: 'Fase cambiada.',
   creado: 'Encargo abierto. Ahora, el briefing.',
-  borrado: 'Datos personales borrados. Los importes de sus pedidos se conservan para las facturas.',
+  borrado: 'Datos personales borrados, también los de sus customs. Los importes se conservan para las facturas.',
 };
 
 const ERRORES: Record<string, string> = {
