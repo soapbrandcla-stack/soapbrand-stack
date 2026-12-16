@@ -2,7 +2,7 @@ import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { Flash } from '@/components/panel/Flash';
 import { addCustomerNote, forgetCustomer, saveCustomer, withdrawConsent } from '@/modules/crm/actions';
-import { CONSENT_VIA, customCode, euros, initials, KIND_LABEL, segmentsOf, shortDate, STAGE_LABEL, type CustomerDetail } from '@/modules/crm/domain';
+import { avgOrderCents, CONSENT_VIA, customCode, euros, initials, KIND_LABEL, segmentsOf, shortDate, STAGE_LABEL, type CustomerDetail } from '@/modules/crm/domain';
 import { PREFS } from '@/modules/crm/forms';
 import { getCustomer } from '@/modules/crm/source';
 import { requireStaff } from '@/modules/panel/auth';
@@ -68,7 +68,7 @@ export default async function Cliente({ params, searchParams }: { params: Promis
       <section className="pn-kpis" aria-label="Resumen del cliente">
         <div className="pn-card pn-kpi"><span className="pn-m">Gastado</span><strong>{euros(c.spent_cents)}</strong><span className="pn-dim">Tienda + customs cobrados</span></div>
         <div className="pn-card pn-kpi"><span className="pn-m">Compras</span><strong>{c.orders_count}</strong><span className="pn-dim">{c.customs_count} custom{c.customs_count === 1 ? '' : 's'}</span></div>
-        <div className="pn-card pn-kpi"><span className="pn-m">Ticket medio</span><strong>{c.orders_count ? euros(Math.round(c.orders.filter((o) => ['paid', 'shipped', 'delivered'].includes(o.status)).reduce((a, o) => a + o.total_cents, 0) / c.orders_count)) : '—'}</strong><span className="pn-dim">En la tienda</span></div>
+        <div className="pn-card pn-kpi"><span className="pn-m">Ticket medio</span><strong>{euros(avgOrderCents(c.orders))}</strong><span className="pn-dim">En la tienda</span></div>
         <div className="pn-card pn-kpi"><span className="pn-m">Cliente desde</span><strong>{shortDate(c.created_at)}</strong><span className="pn-dim">{c.source ?? '—'}</span></div>
       </section>
       <div className="pn-split">

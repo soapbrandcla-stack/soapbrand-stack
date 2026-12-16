@@ -136,9 +136,10 @@ export function segmentsOf(c: CustomerFacts, now: Date = new Date()): Segment[] 
   return s;
 }
 
+/** Las fichas borradas (derecho de supresión) no salen en el listado ni cuentan en los segmentos. */
 export function filterCustomers(list: CustomerFacts[], segment: string, query = '', now: Date = new Date()): CustomerFacts[] {
   const q = query.trim().toLowerCase();
-  return list.filter((c) => (segment === 'all' || segmentsOf(c, now).includes(segment as Segment))
+  return list.filter((c) => !c.anonymized && (segment === 'all' || segmentsOf(c, now).includes(segment as Segment))
     && (!q || c.email.includes(q) || c.name.toLowerCase().includes(q) || c.tags.some((t) => t.toLowerCase().includes(q))));
 }
 
@@ -148,11 +149,11 @@ export function customerStats(list: CustomerFacts[], now: Date = new Date()): Cu
   const live = list.filter((c) => !c.anonymized);
   const buyers = live.filter((c) => c.orders_count > 0 || c.spent_cents > 0);
   const repeaters = live.filter((c) => c.orders_count >= 2).length;
-  const month = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+  const m = madrid(now);
   const spent = buyers.reduce((a, c) => a + c.spent_cents, 0);
   return {
     total: live.length,
-    newThisMonth: live.filter((c) => c.created_at.slice(0, 7) === month).length,
+    newThisMonth: live.filter((c) => { const x = madrid(new Date(c.created_at)); return x.year === m.year && x.month === m.month; }).length,
     repeaters,
     repeatBp: buyers.length ? ratioBp(repeaters, buyers.length) : 0,
     avgSpentCents: buyers.length ? Math.round(spent / buyers.length) : 0,
@@ -171,13 +172,16 @@ export function initials(name: string, email: string): string {
 export type PipelineStats = { openCents: number; closeBp: number | null; avgTicketCents: number | null; leadDays: number | null; lostThisQuarter: number; topLostReason: string | null };
 
 const OPEN_MONEY: Stage[] = ['presupuesto', 'senal', 'produccion', 'entregado'];
+const WON: Stage[] = ['senal', 'produccion', 'entregado', 'cobrado'];
 
 export function pipelineStats(list: CustomSummary[], now: Date = new Date()): PipelineStats {
   const openCents = list.filter((c) => OPEN_MONEY.includes(c.stage)).reduce((a, c) => a + (c.quote_cents ?? 0), 0);
   const halfYear = now.getTime() - SIX_MONTHS_MS;
-  // Cierre: de los que llegaron a tener presupuesto en 6 meses, cuántos pasaron a señal o más.
-  const quoted = list.filter((c) => c.quote_cents != null && new Date(c.created_at).getTime() >= halfYear && c.stage !== 'presupuesto');
-  const won = quoted.filter((c) => c.stage !== 'perdido');
+  // Cierre (6 meses): ganados = llegaron a señal o más; decididos = ganados + perdidos que tenían presupuesto.
+  // Un presupuesto guardado en solicitud o briefing, o en un perdido reabierto, no es ni ganado ni perdido.
+  const recent = list.filter((c) => new Date(c.created_at).getTime() >= halfYear);
+  const won = recent.filter((c) => WON.includes(c.stage));
+  const quoted = [...won, ...recent.filter((c) => c.stage === 'perdido' && c.quote_cents != null)];
   const paid = list.filter((c) => c.stage === 'cobrado' && c.quote_cents != null);
   const delivered = list.filter((c) => c.delivered_at);
   const q0 = new Date(now.getFullYear(), Math.floor(now.getMonth() / 3) * 3, 1).getTime();
@@ -197,7 +201,14 @@ export function pipelineStats(list: CustomSummary[], now: Date = new Date()): Pi
   };
 }
 
-export type Profitability = { hoursPlanned: number; hoursReal: number; costCents: number; plannedCostCents: number; marginBp: number | null; overrun: string[] };
+export type Profitability = {
+  hoursPlanned: number; hoursReal: number; costCents: number; plannedCostCents: number;
+  /** Margen previsto (horas previstas, o las reales si ya se pasaron). */
+  marginBp: number | null;
+  /** Margen real: precio − lo gastado hasta hoy (material + horas reales). */
+  realMarginBp: number | null;
+  overrun: string[];
+};
 
 /** Rentabilidad real: precio − materiales − horas de taller (comisión y envío llegarán con Finanzas). */
 export function profitability(c: Pick<CustomDetail, 'items' | 'quote_cents' | 'workshop_rate_cents'>): Profitability {
@@ -209,8 +220,23 @@ export function profitability(c: Pick<CustomDetail, 'items' | 'quote_cents' | 'w
   return {
     hoursPlanned, hoursReal, costCents, plannedCostCents,
     marginBp: c.quote_cents ? ratioBp(c.quote_cents - plannedCostCents, c.quote_cents) : null,
+    realMarginBp: c.quote_cents ? ratioBp(c.quote_cents - costCents, c.quote_cents) : null,
     overrun: c.items.filter((i) => Number(i.hours_real) > Number(i.hours_planned)).map((i) => `${i.name} (+${fmtHours(Number(i.hours_real) - Number(i.hours_planned))})`),
   };
+}
+
+/** Señal (la pactada o, si no hay, la mitad) y lo que queda por cobrar. */
+export function depositPlan(c: Pick<CustomSummary, 'quote_cents' | 'deposit_cents' | 'deposit_paid_at' | 'paid_at'>): { depositCents: number | null; pendingCents: number | null } {
+  if (c.quote_cents == null) return { depositCents: c.deposit_cents, pendingCents: null };
+  const depositCents = c.deposit_cents ?? Math.round(c.quote_cents / 2);
+  const pendingCents = c.paid_at ? 0 : Math.max(0, c.quote_cents - (c.deposit_paid_at ? depositCents : 0));
+  return { depositCents, pendingCents };
+}
+
+/** Ticket medio de la tienda: solo pedidos cobrados (pagados, enviados o entregados). */
+export function avgOrderCents(orders: { status: string; total_cents: number }[]): number | null {
+  const paid = orders.filter((o) => ['paid', 'shipped', 'delivered'].includes(o.status));
+  return paid.length ? Math.round(paid.reduce((a, o) => a + o.total_cents, 0) / paid.length) : null;
 }
 
 /** ¿Hay que avisar? Entrega en ≤ 3 días o presupuesto sin respuesta en > 7. */
@@ -218,7 +244,8 @@ export function attention(c: CustomSummary, now: Date = new Date()): string | nu
   if (c.stage === 'cobrado' || c.stage === 'perdido') return null;
   const due = c.due_date ?? c.event_date;
   if (due && c.stage !== 'entregado') {
-    const today = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
+    const t = madrid(now);
+    const today = Date.UTC(t.year, t.month - 1, t.day);
     const [y, m, d] = due.slice(0, 10).split('-').map(Number);
     const days = Math.round((Date.UTC(y!, m! - 1, d!) - today) / 86_400_000);
     if (days < 0) return 'Entrega pasada';
@@ -243,10 +270,28 @@ export const pct = (bp: number | null) => (bp == null ? '—' : `${Math.round(bp
 export const fmtHours = (h: number) => `${Number.isInteger(h) ? h : h.toFixed(1).replace('.', ',')} h`;
 
 const MONTHS = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
+
+export type MadridParts = { year: number; month: number; day: number; hour: number; minute: number; weekday: number };
+const MADRID = new Intl.DateTimeFormat('en-GB', {
+  timeZone: 'Europe/Madrid', year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric', weekday: 'short', hourCycle: 'h23',
+});
+const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+
+/** Fecha y hora en Madrid (el servidor va en UTC). weekday: 0 = domingo. */
+export function madrid(d: Date): MadridParts {
+  const p = Object.fromEntries(MADRID.formatToParts(d).map((x) => [x.type, x.value]));
+  return { year: Number(p.year), month: Number(p.month), day: Number(p.day), hour: Number(p.hour), minute: Number(p.minute), weekday: WEEKDAYS.indexOf(p.weekday!) };
+}
+
+/** «16 dic». Una fecha sola (AAAA-MM-DD) se enseña tal cual; un instante, en el día de Madrid. */
 export function shortDate(iso: string | null | undefined): string {
   if (!iso) return '—';
-  const d = new Date(iso.length === 10 ? iso + 'T12:00:00' : iso);
-  return `${d.getDate()} ${MONTHS[d.getMonth()]}`;
+  if (/^\d{4}-\d{2}-\d{2}$/.test(iso)) {
+    const [, m, d] = iso.split('-').map(Number);
+    return `${d} ${MONTHS[m! - 1]}`;
+  }
+  const m = madrid(new Date(iso));
+  return `${m.day} ${MONTHS[m.month - 1]}`;
 }
 
 export function ago(iso: string, now: Date = new Date()): string {

@@ -1,11 +1,10 @@
 import type { Metadata } from 'next';
 import { redirect } from 'next/navigation';
 import { PanelNav } from '@/components/panel/PanelNav';
-import { attention } from '@/modules/crm/domain';
+import { attention, initials } from '@/modules/crm/domain';
 import { listCustoms } from '@/modules/crm/source';
 import { signOut } from '@/modules/panel/access';
 import { ACCESS, canSee, currentStaff, ROLE_LABEL, type Section } from '@/modules/panel/auth';
-import { initials } from '@/modules/crm/domain';
 import '../panel.css';
 
 export const metadata: Metadata = { title: { default: 'Panel', template: '%s · Panel' }, robots: { index: false, follow: false } };

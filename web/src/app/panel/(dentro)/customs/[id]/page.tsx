@@ -3,7 +3,7 @@ import { notFound } from 'next/navigation';
 import { Flash } from '@/components/panel/Flash';
 import { addCustomNote, moveCustom, saveCustom } from '@/modules/crm/actions';
 import {
-  attention, customCode, euros, fmtHours, ITEM_STATUS_LABEL, KIND_LABEL, nextStage, pct, profitability, shortDate,
+  attention, customCode, depositPlan, euros, fmtHours, ITEM_STATUS_LABEL, KIND_LABEL, nextStage, pct, profitability, shortDate,
   STAGE_LABEL, STAGES, type CustomItem, type ItemStatus, type Stage,
 } from '@/modules/crm/domain';
 import { getCustom } from '@/modules/crm/source';
@@ -26,8 +26,7 @@ export default async function Custom({ params, searchParams }: { params: Promise
   const prof = profitability(c);
   const closed = c.stage === 'cobrado';
   const quoteLocked = c.stage === 'entregado' || closed;
-  const deposit = c.deposit_cents ?? (c.quote_cents ? Math.round(c.quote_cents / 2) : null);
-  const pending = c.quote_cents == null ? null : c.paid_at ? 0 : c.quote_cents - (c.deposit_paid_at ? deposit ?? 0 : 0);
+  const { depositCents: deposit, pendingCents: pending } = depositPlan(c);
   const quoteRows = [...c.quote_lines, ...Array.from({ length: 3 }, () => ({ concept: '', cents: null as number | null }))];
   const itemRows: CustomItem[] = [...c.items, ...Array.from({ length: 2 }, () => ({ name: '', status: 'cola' as ItemStatus, hours_planned: 0, hours_real: 0, material_cents: 0 }))];
   const hidden = (
@@ -159,7 +158,7 @@ export default async function Custom({ params, searchParams }: { params: Promise
               {c.quote_lines.map((l, i) => <div key={i}><span className="pn-dim">{l.concept}</span><span className="pn-mono">{euros(l.cents)}</span></div>)}
               <div className="is-total"><span>Total IVA incl.</span><span className="pn-mono">{euros(c.quote_cents)}</span></div>
               {c.quote_cents != null && <div><span className="pn-dim">Señal{c.deposit_paid_at ? ` cobrada ${shortDate(c.deposit_paid_at)}` : ''}</span><span className="pn-mono">{euros(deposit)}</span></div>}
-              {pending != null && <div><span className="pn-dim">Pendiente</span><span className="pn-mono">{euros(Math.max(0, pending))}</span></div>}
+              {pending != null && <div><span className="pn-dim">Pendiente</span><span className="pn-mono">{euros(pending)}</span></div>}
             </div>
             {!quoteLocked && (
               <details style={{ marginTop: 14 }}>
@@ -184,6 +183,7 @@ export default async function Custom({ params, searchParams }: { params: Promise
               <div><span className="pn-dim">Horas reales vs previstas</span><span className="pn-mono">{fmtHours(prof.hoursReal)} / {fmtHours(prof.hoursPlanned)}</span></div>
               <div><span className="pn-dim">Coste hasta hoy</span><span className="pn-mono">{euros(prof.costCents)}</span></div>
               <div><span className="pn-dim">Margen previsto</span><span className="pn-mono">{pct(prof.marginBp)}</span></div>
+              <div><span className="pn-dim">Margen real hasta hoy</span><span className="pn-mono">{pct(prof.realMarginBp)}</span></div>
             </div>
             <p className="pn-dim" style={{ fontSize: 13, margin: '12px 0 0' }}>
               {prof.overrun.length ? `Se pasaron: ${prof.overrun.join(', ')}. Si vuelve a pasar, sube la tarifa de confección.` : `Taller a ${euros(c.workshop_rate_cents)}/h. Comisión de pago y envío se sumarán con Finanzas.`}

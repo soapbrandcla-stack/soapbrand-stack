@@ -1,6 +1,6 @@
 import Link from 'next/link';
 import { Flash } from '@/components/panel/Flash';
-import { attention, BOARD, customCode, customerStats, euros, pipelineStats, shortDate } from '@/modules/crm/domain';
+import { attention, BOARD, customCode, customerStats, euros, madrid, pipelineStats, shortDate } from '@/modules/crm/domain';
 import { listCustomers, listCustoms } from '@/modules/crm/source';
 import { canSee, requireStaff } from '@/modules/panel/auth';
 
@@ -21,14 +21,14 @@ export default async function Inicio({ searchParams }: { searchParams: Promise<{
   const c = customerStats(customers, now);
   const open = customs.filter((x) => x.stage !== 'cobrado' && x.stage !== 'perdido');
   const urgent = customs.map((x) => ({ x, why: attention(x, now) })).filter((u) => u.why);
-  const hour = now.getHours();
+  const { hour, weekday, day } = madrid(now);
   return (
     <>
       <header className="pn-head">
         <div>
-          <span className="pn-m">{DIAS[now.getDay()]} {shortDate(now.toISOString())} · expediente del día</span>
+          <span className="pn-m">{DIAS[weekday]} {shortDate(now.toISOString())} · expediente del día</span>
           <h1>{hour < 14 ? 'Buenos días' : hour < 21 ? 'Buenas tardes' : 'Buenas noches'}, {me.name}.</h1>
-          <p>{SALUDOS[now.getDate() % SALUDOS.length]}</p>
+          <p>{SALUDOS[day % SALUDOS.length]}</p>
         </div>
         {crm && <div className="pn-actions"><Link className="pn-btn is-main" href="/panel/customs/nuevo">+ Nuevo custom</Link></div>}
       </header>

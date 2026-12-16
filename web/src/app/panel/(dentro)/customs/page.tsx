@@ -14,7 +14,8 @@ export default async function Customs({ searchParams }: { searchParams: Promise<
   const now = new Date();
   const all = await listCustoms();
   const list = all.filter((c) => tipo === 'all' || c.customer.kind === (tipo as CustomerKind));
-  const p = pipelineStats(all, now);
+  // Las cifras siguen al filtro de tipo de cliente, igual que el tablero.
+  const p = pipelineStats(list, now);
   const lista = vista === 'lista';
   const q = (o: Record<string, string>) => '/panel/customs?' + new URLSearchParams({ tipo, ...(lista ? { vista: 'lista' } : {}), ...o }).toString();
   return (
