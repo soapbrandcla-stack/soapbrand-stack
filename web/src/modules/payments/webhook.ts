@@ -7,7 +7,21 @@ export function verifyEvent(rawBody: string, signature: string, secret: string):
   return Stripe.webhooks.constructEvent(rawBody, signature, secret);
 }
 
-export async function handleEvent(event: Stripe.Event, rpc: Rpc): Promise<{ handled: boolean; result?: unknown }> {
+const REFUND_STATUSES = ['succeeded', 'pending', 'requires_action', 'failed', 'canceled'];
+
+/**
+ * Un reembolso de un pago que aún no está apuntado (Stripe no garantiza el
+ * orden: puede llegar antes que el cobro) no se marca como procesado en la
+ * base; la ruta contesta con error y Stripe lo reintenta.
+ */
+function withRetry(result: unknown): HandleResult {
+  const status = (result as { status?: string } | null)?.status;
+  return status === 'unknown_payment' ? { handled: true, retry: true, result } : { handled: true, result };
+}
+
+export type HandleResult = { handled: boolean; retry?: boolean; result?: unknown };
+
+export async function handleEvent(event: Stripe.Event, rpc: Rpc): Promise<HandleResult> {
   switch (event.type) {
     case 'checkout.session.completed':
     case 'checkout.session.async_payment_succeeded': {
@@ -27,6 +41,30 @@ export async function handleEvent(event: Stripe.Event, rpc: Rpc): Promise<{ hand
       const s = event.data.object as Stripe.Checkout.Session;
       const result = await rpc('checkout_expire', { p_event_id: event.id, p_session: s.id });
       return { handled: true, result };
+    }
+    // Reembolsos (los del panel y los hechos en el panel de Stripe). Solo
+    // «succeeded» es dinero devuelto; «pending»/«requires_action» quedan en curso
+    // y «failed»/«canceled», para revisar. Idempotente por evento y por id de reembolso.
+    case 'refund.created':
+    case 'refund.updated':
+    case 'refund.failed': {
+      const r = event.data.object as Stripe.Refund;
+      const pi = typeof r.payment_intent === 'string' ? r.payment_intent : (r.payment_intent?.id ?? null);
+      const status = event.type === 'refund.failed' ? 'failed' : r.status;
+      if (!pi || !status || !REFUND_STATUSES.includes(status)) return { handled: false };
+      const result = await rpc('orders_refund_from_stripe', {
+        p_event_id: event.id, p_type: event.type, p_payment_intent: pi, p_refunds: [{ id: r.id, amount: r.amount, status }],
+      });
+      return withRetry(result);
+    }
+    case 'charge.refunded': {
+      const c = event.data.object as Stripe.Charge;
+      const pi = typeof c.payment_intent === 'string' ? c.payment_intent : (c.payment_intent?.id ?? null);
+      // Stripe ya no manda la lista de reembolsos en el cargo salvo que se pida: sin ella, llegan por refund.updated.
+      const refunds = (c.refunds?.data ?? []).filter((r) => r.status === 'succeeded').map((r) => ({ id: r.id, amount: r.amount }));
+      if (!pi || !refunds.length) return { handled: false };
+      const result = await rpc('orders_refund_from_stripe', { p_event_id: event.id, p_type: event.type, p_payment_intent: pi, p_refunds: refunds });
+      return withRetry(result);
     }
     default:
       return { handled: false };

@@ -2,7 +2,9 @@ import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from '@playwright/test';
 
 // Panel interno en modo demo (sin Supabase): datos de ejemplo del diseño, nada se guarda.
-const PAGES = ['/panel', '/panel/clientes', '/panel/clientes/c-lucia', '/panel/customs', '/panel/customs?vista=lista', '/panel/customs/cu-gira', '/panel/customs/nuevo', '/panel/clientes/nuevo'];
+const PAGES = ['/panel', '/panel/clientes', '/panel/clientes/c-lucia', '/panel/customs', '/panel/customs?vista=lista', '/panel/customs/cu-gira', '/panel/customs/nuevo', '/panel/clientes/nuevo',
+  '/panel/pedidos', '/panel/pedidos?estado=sin-pagar', '/panel/pedidos/1042', '/panel/pedidos/1042?reembolsar=1', '/panel/pedidos/1040',
+  '/panel/pedidos/etiquetas?ids=o-1045,o-1042', '/panel/no-existe'];
 
 for (const path of PAGES) {
   test(`panel ${path}: carga sin la cabecera de la tienda y sin fallos graves de accesibilidad`, async ({ page }) => {
@@ -101,4 +103,83 @@ test('la tienda no lleva la CSP del panel', async ({ request }) => {
   const res = await request.get('/customs');
   expect(res.headers()['content-security-policy']).toBeUndefined();
   expect(res.headers()['x-robots-tag']).toBeUndefined();
+});
+
+test('pedidos: pestañas con conteo, búsqueda y estado vacío del diseño', async ({ page }) => {
+  await page.goto('/panel/pedidos');
+  await expect(page.getByRole('heading', { level: 1, name: 'Pedidos' })).toBeVisible();
+  await expect(page.getByRole('link', { name: '#1042' })).toBeVisible();
+  await page.getByRole('link', { name: /^A revisar · 1$/ }).click();
+  await expect(page.getByRole('link', { name: '#1042' })).toBeVisible();
+  await expect(page.getByRole('link', { name: '#1045' })).toHaveCount(0);
+  await page.goto('/panel/pedidos?estado=todos&q=lucia');
+  await expect(page.getByRole('link', { name: '#1045' })).toBeVisible();
+  await expect(page.getByRole('link', { name: '#1044' })).toHaveCount(0);
+  await page.goto('/panel/pedidos?estado=sin-pagar');
+  await expect(page.getByText('Nada por aquí')).toBeVisible();
+  await expect(page.getByText('Disfruta el silencio antes del próximo drop.')).toBeVisible();
+});
+
+test('pedido #1042: cobrado sin stock, reembolso con confirmación (sin JS) y en demo no se guarda', async ({ page }) => {
+  await page.goto('/panel/pedidos/1042');
+  await expect(page.getByRole('heading', { level: 1, name: /Pedido #1042/ })).toBeVisible();
+  await expect(page.getByRole('alert').filter({ hasText: 'Cobrado sin stock.' })).toBeVisible();
+  await expect(page.getByRole('alert').filter({ hasText: 'Cobrado sin stock.' })).toContainText('solo si tienes otra pieza');
+  await expect(page.getByText('Sin foto')).toBeVisible();
+  await expect(page.getByRole('link', { name: /Ver ficha/ })).toHaveAttribute('href', '/panel/clientes/c-iker');
+  await expect(page.getByRole('link', { name: 'Escribir al cliente' })).toHaveAttribute('href', /^mailto:iker\.s%40correo\.es\?subject=/);
+  await page.getByRole('link', { name: 'Reembolsar 78 €' }).click();
+  const dialog = page.getByRole('region', { name: 'Confirmar reembolso' });
+  await expect(dialog).toContainText('Se devolverán 78,00 €');
+  await expect(dialog).toContainText('No se puede deshacer.');
+  await dialog.getByRole('button', { name: 'Confirmar reembolso' }).click();
+  await expect(page.getByText('Modo demo: no se guarda nada.')).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Confirmar reembolso' })).toHaveCount(0);
+});
+
+test('pedidos: marcar como enviados en demo avisa; las etiquetas salen de la selección', async ({ page }) => {
+  await page.goto('/panel/pedidos');
+  await page.getByRole('checkbox', { name: 'Seleccionar pedido #1043' }).check();
+  await page.getByRole('button', { name: 'Marcar como enviados' }).click();
+  await expect(page.getByText('Modo demo: no se guarda nada.')).toBeVisible();
+  await page.getByRole('checkbox', { name: 'Seleccionar pedido #1042' }).check();
+  await page.getByRole('button', { name: 'Imprimir etiquetas' }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Etiquetas de envío' })).toBeVisible();
+  await expect(page.getByRole('list', { name: 'Etiquetas' }).getByRole('listitem')).toHaveCount(1);
+  await expect(page.getByText('08001 Barcelona · Península')).toBeVisible();
+});
+
+test('exportar CSV: UTF-8 con BOM, punto y coma, sin caché', async ({ request }) => {
+  const res = await request.get('/panel/pedidos/exportar?estado=todos');
+  expect(res.status()).toBe(200);
+  expect(res.headers()['content-type']).toContain('text/csv');
+  expect(res.headers()['content-disposition']).toMatch(/attachment; filename="pedidos-\d{4}-\d{2}-\d{2}\.csv"/);
+  expect(res.headers()['cache-control']).toContain('no-store');
+  const body = await res.body();
+  expect([...body.subarray(0, 3)]).toEqual([0xef, 0xbb, 0xbf]);
+  const text = body.toString('utf8').slice(1);
+  expect(text.split('\r\n')[0]).toMatch(/^Nº;Fecha;Estado;Nombre;Email/);
+  expect(text).toContain('1042;');
+  // Con pedidos marcados, solo esos.
+  const sel = (await (await request.get('/panel/pedidos/exportar?estado=todos&ids=o-1042')).body()).toString('utf8').slice(1);
+  expect(sel.trim().split('\r\n')).toHaveLength(2);
+  expect(sel).toContain('1042;');
+});
+
+test('etiquetas sin marcar nada: solo los pedidos por enviar', async ({ page }) => {
+  await page.goto('/panel/pedidos/etiquetas?estado=todos');
+  const labels = page.getByRole('list', { name: 'Etiquetas' }).getByRole('listitem');
+  await expect(labels).toHaveCount(4);
+  await expect(labels.filter({ hasText: 'Pedido #1039' })).toHaveCount(0);
+});
+
+test('una dirección que no existe bajo /panel se queda en el panel (404 propio, sin la tienda)', async ({ page }) => {
+  for (const path of ['/panel/no-existe', '/panel/pedidos/99999', '/panel/pedidos/abc']) {
+    const res = await page.goto(path);
+    expect(res!.status(), path).toBe(404);
+    await expect(page.getByRole('heading', { level: 1, name: 'No está' })).toBeVisible();
+    await expect(page.getByRole('navigation', { name: 'Panel' })).toBeVisible();
+    await expect(page.locator('.x-top')).toHaveCount(0);
+    await expect(page.locator('meta[name="robots"]').first()).toHaveAttribute('content', /noindex/);
+  }
 });

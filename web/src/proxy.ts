@@ -12,7 +12,7 @@ import { panelCsp } from '@/modules/panel/csp';
 
 export async function proxy(request: NextRequest) {
   const nonce = btoa(crypto.randomUUID());
-  const csp = panelCsp(nonce, process.env.NODE_ENV === 'development');
+  const csp = panelCsp(nonce, process.env.NODE_ENV === 'development', process.env.NEXT_PUBLIC_SUPABASE_URL);
   // Next lee la CSP de la petición para poner el nonce en sus <script>.
   const forward = () => {
     const headers = new Headers(request.headers);

@@ -1,4 +1,5 @@
 import type { Metadata } from 'next';
+import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import { EnrollStep } from '@/components/panel/EnrollStep';
 import { isDemo } from '@/modules/catalog/source';
@@ -48,7 +49,7 @@ export default async function Acceso({ searchParams }: { searchParams: Promise<{
               <input type="hidden" name="email" value={email} />
               <label className="pn-field"><span className="pn-m">Código del correo</span><input className="pn-in pn-mono" name="codigo" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9 ]{6,7}" required /></label>
               <button className="pn-btn is-main" type="submit">Seguir</button>
-              <a className="pn-m" href="/panel/acceso">Usar otro email</a>
+              <Link className="pn-m" href="/panel/acceso">Usar otro email</Link>
             </form>
           )}
 

@@ -14,7 +14,7 @@ type Item = { key: Section; label: string; href: string; ready: boolean };
 const GROUPS: { label: string; items: Item[] }[] = [
   { label: 'Operación', items: [
     { key: 'inicio', label: 'Inicio', href: '/panel', ready: true },
-    { key: 'pedidos', label: 'Pedidos', href: '/panel/pedidos', ready: false },
+    { key: 'pedidos', label: 'Pedidos', href: '/panel/pedidos', ready: true },
     { key: 'market', label: 'Market y stock', href: '/panel/market', ready: false },
     { key: 'colecciones', label: 'Colecciones y drops', href: '/panel/colecciones', ready: false },
   ] },
