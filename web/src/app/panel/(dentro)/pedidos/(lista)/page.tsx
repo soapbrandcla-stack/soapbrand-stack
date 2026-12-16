@@ -45,7 +45,7 @@ export default async function Pedidos({ searchParams }: { searchParams: Promise<
             </Link>
           ))}
         </nav>
-        <form role="search" className="pn-inline" action="/panel/pedidos">
+        <form role="search" className="pn-inline pn-search" action="/panel/pedidos">
           <input type="hidden" name="estado" value={tab} />
           <label className="pn-field"><span className="pn-m">Buscar</span>
             <input className="pn-in" type="search" name="q" defaultValue={q} placeholder="Nº, email, nombre o SKU" />
@@ -73,7 +73,7 @@ export default async function Pedidos({ searchParams }: { searchParams: Promise<
                     <td className="pn-dim pn-mono pn-xsmall">{dayTime(o.paid_at ?? o.created_at)}</td>
                     <td><span className="pn-stack-tight"><span>{o.full_name}</span><span className="pn-dim pn-xsmall">{ZONE_LABEL[o.zone] ?? o.zone}</span></span></td>
                     <td className="pn-dim">{itemsSummary(o.lines)}</td>
-                    <td className="pn-dim">{o.payment_method ? PAYMENT_LABEL[o.payment_method] ?? 'Stripe' : 'Stripe'}</td>
+                    <td className="pn-dim pn-hide-sm">{o.payment_method ? PAYMENT_LABEL[o.payment_method] ?? 'Stripe' : 'Stripe'}</td>
                     <td className="pn-mono pn-num">{euros(o.total_cents)}{o.refunded_cents > 0 && o.status !== 'refunded' && <span className="pn-dim pn-xsmall"> · −{euros(o.refunded_cents)}</span>}</td>
                     <td><span className="pn-chips">
                       <span className={`pn-chip ${STATUS_CHIP[o.status]}`}>{STATUS_LABEL[o.status]}</span>

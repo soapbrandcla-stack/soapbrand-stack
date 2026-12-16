@@ -97,7 +97,7 @@ export default async function Pedido({ params, searchParams }: { params: Promise
             <h2 id="piezas" className="pn-pad">Piezas</h2>
             <div className="pn-scroll">
               <table className="pn-t is-narrow">
-                <thead><tr><th scope="col">Pieza</th><th scope="col">SKU</th><th scope="col" className="pn-num">Uds.</th><th scope="col" className="pn-num">Importe</th></tr></thead>
+                <thead><tr><th scope="col">Pieza</th><th scope="col" className="pn-hide-narrow">SKU</th><th scope="col" className="pn-num">Uds.</th><th scope="col" className="pn-num">Importe</th></tr></thead>
                 <tbody>
                   {o.lines.map((l, i) => (
                     <tr key={i}>
@@ -105,18 +105,18 @@ export default async function Pedido({ params, searchParams }: { params: Promise
                         {l.image_url
                           ? <img className="pn-thumb" src={l.image_url} alt={l.image_alt ?? ''} width={48} height={48} loading="lazy" />
                           : <span className="pn-thumb is-empty" aria-hidden="true">Sin foto</span>}
-                        <span className="pn-stack-tight"><span className="pn-pin pn-piece-name">{l.product_name}</span>{l.variant_label && <span className="pn-dim pn-xsmall">{l.variant_label}</span>}</span>
+                        <span className="pn-stack-tight"><span className="pn-pin pn-piece-name">{l.product_name}</span>{l.variant_label && <span className="pn-dim pn-xsmall">{l.variant_label}</span>}<span className="pn-dim pn-xsmall pn-mono pn-show-narrow">{l.sku}</span></span>
                       </span></th>
-                      <td className="pn-mono pn-dim pn-xsmall">{l.sku}</td>
+                      <td className="pn-mono pn-dim pn-xsmall pn-hide-narrow">{l.sku}</td>
                       <td className="pn-mono pn-num">{l.quantity}</td>
                       <td className="pn-mono pn-num">{eurosExact(l.line_cents)}</td>
                     </tr>
                   ))}
                 </tbody>
                 <tfoot>
-                  <tr><th scope="row" className="pn-dim" colSpan={3}>Envío {(ZONE_LABEL[o.zone] ?? o.zone).toLowerCase()}</th><td className="pn-mono pn-num">{eurosExact(o.shipping_cents)}</td></tr>
-                  <tr><th scope="row" colSpan={3}>Total cobrado</th><td className="pn-mono pn-num"><strong>{paid != null ? eurosExact(paid) : '—'}</strong></td></tr>
-                  {o.refunded_cents > 0 && <tr><th scope="row" className="pn-dim" colSpan={3}>Reembolsado</th><td className="pn-mono pn-num">−{eurosExact(o.refunded_cents)}</td></tr>}
+                  <tr><th scope="row" className="pn-dim" colSpan={2}>Envío {(ZONE_LABEL[o.zone] ?? o.zone).toLowerCase()}</th><td className="pn-hide-narrow" /><td className="pn-mono pn-num">{eurosExact(o.shipping_cents)}</td></tr>
+                  <tr><th scope="row" colSpan={2}>Total cobrado</th><td className="pn-hide-narrow" /><td className="pn-mono pn-num"><strong>{paid != null ? eurosExact(paid) : '—'}</strong></td></tr>
+                  {o.refunded_cents > 0 && <tr><th scope="row" className="pn-dim" colSpan={2}>Reembolsado</th><td className="pn-hide-narrow" /><td className="pn-mono pn-num">−{eurosExact(o.refunded_cents)}</td></tr>}
                 </tfoot>
               </table>
             </div>
@@ -128,7 +128,7 @@ export default async function Pedido({ params, searchParams }: { params: Promise
               {history.map((e, i) => (
                 <li className="pn-row" key={i}>
                   <time className="pn-mono pn-dim pn-xsmall pn-stamp" dateTime={e.at}>{shortStamp(e.at)}</time>
-                  <span className={e.kind === 'revisar' ? 'pn-hot' : undefined}>{e.body}</span>
+                  <span>{e.body}</span>
                 </li>
               ))}
             </ol>
