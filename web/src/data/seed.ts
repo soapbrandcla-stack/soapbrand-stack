@@ -13,7 +13,7 @@ const drops: Drop[] = [
     announceAt: '2026-10-01T10:00:00Z', keyOpensAt: null, opensAt: '2026-11-01T19:00:00Z', archivedAt: null },
   { id: id(1, 2), slug: 'visual-pack-001', number: '02', name: 'VISUAL PACK 001', draft: false,
     copy: 'Texturas y textiles para colgar o para coser. Se abre cuando termine el centrifugado.',
-    announceAt: '2026-11-01T10:00:00Z', keyOpensAt: null, opensAt: '2026-12-12T19:00:00Z', archivedAt: null },
+    announceAt: '2026-11-01T10:00:00Z', keyOpensAt: null, opensAt: '2027-06-12T19:00:00Z', archivedAt: null },
   { id: id(1, 3), slug: 'locked-drop', number: '03', name: 'LOCKED DROP', draft: false,
     copy: 'Solo con llave. Las llaves se reparten antes de cada drop, a quien esté dentro.',
     announceAt: '2026-11-10T10:00:00Z', keyOpensAt: '2026-11-10T10:00:00Z', opensAt: '2027-01-20T19:00:00Z', archivedAt: null },

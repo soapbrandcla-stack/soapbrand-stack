@@ -1,26 +1,26 @@
 import type { Metadata, Viewport } from 'next';
+import { IBM_Plex_Mono, IBM_Plex_Sans, Pinyon_Script } from 'next/font/google';
 import { Footer, Header } from '@/components/Header';
 import { isDemo } from '@/modules/catalog/source';
 import { siteUrl } from '@/lib/env';
 import './globals.css';
 
+// Fuentes alojadas en la propia web (sin hoja de estilos de Google que bloquee el primer pintado).
+const sans = IBM_Plex_Sans({ subsets: ['latin'], weight: ['400', '500', '700'], display: 'swap', variable: '--font-sans' });
+const mono = IBM_Plex_Mono({ subsets: ['latin'], weight: ['400', '500', '700'], display: 'swap', variable: '--font-mono' });
+const script = Pinyon_Script({ subsets: ['latin'], weight: '400', display: 'swap', variable: '--font-script' });
+
 export const metadata: Metadata = {
   metadataBase: new URL(siteUrl()),
-  title: { default: 'SOAPBRXND, lavandería de drops', template: '%s | SOAPBRXND' },
-  description: 'Patrones de estampado, texturas y textiles convertidos en prendas, láminas y tela por metro. Cada lavadora es un drop.',
+  title: { default: "SOAPBRXND · Are you sure you're going to wear this shit???", template: '%s | SOAPBRXND' },
+  description: 'Ropa hecha a mano por alguien que odia hacer ropa. Piezas únicas o de pocas unidades, colecciones, diseño gráfico y customs.',
   openGraph: { siteName: 'SOAPBRXND', locale: 'es_ES', type: 'website' },
 };
-export const viewport: Viewport = { themeColor: '#ece8df', width: 'device-width', initialScale: 1 };
+export const viewport: Viewport = { themeColor: '#0a0a0a', width: 'device-width', initialScale: 1 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="es">
-      <head>
-        <link rel="preconnect" href="https://fonts.googleapis.com" />
-        <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="" />
-        {/* eslint-disable-next-line @next/next/no-page-custom-font */}
-        <link href="https://fonts.googleapis.com/css2?family=Familjen+Grotesk:wght@400;600;700&family=Silkscreen:wght@400;700&family=Space+Mono:wght@400;700&display=swap" rel="stylesheet" />
-      </head>
+    <html lang="es" className={`${sans.variable} ${mono.variable} ${script.variable}`}>
       <body>
         {isDemo() && <p className="tk-demo">Modo demo: catálogo de ejemplo, sin pagos</p>}
         <Header />

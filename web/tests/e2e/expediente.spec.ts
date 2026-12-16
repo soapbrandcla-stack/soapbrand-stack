@@ -1,0 +1,72 @@
+import { expect, test } from '@playwright/test';
+
+test('la portada es el expediente: neón, parte de horas, market y customs', async ({ page }) => {
+  await page.goto('/');
+  await expect(page.getByRole('img', { name: /Are you sure you're going to wear this shit/ })).toBeVisible();
+  await expect(page.getByRole('table')).toContainText('Ninguna pagada');
+  await expect(page.getByRole('heading', { name: /05 Market/ })).toBeVisible();
+  await expect(page.getByRole('link', { name: /^La quiero:/ }).first()).toBeVisible();
+  await expect(page.locator('#lavanderia')).toHaveCount(0);
+});
+
+test('las pestañas llevan a cada sección', async ({ page }) => {
+  for (const [tab, heading] of [['01 Colecciones', 'Colecciones'], ['02 Biografía', /Empleado del mes/], ['03 Diseño gráfico', 'Diseño gráfico'], ['04 Archivo', 'Archivo'], ['05 Market', 'Market'], ['06 Customs', /solo tuyo/]] as const) {
+    await page.goto('/');
+    await page.getByRole('navigation', { name: 'Secciones' }).getByRole('link', { name: tab }).click();
+    await expect(page.getByRole('heading', { level: 1, name: heading })).toBeVisible();
+  }
+});
+
+test('una colección enseña sus piezas con su insulto', async ({ page }) => {
+  await page.goto('/colecciones/organic-fusion');
+  await expect(page.getByRole('heading', { level: 1, name: 'Organic Fusion' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Cazadora de capas' })).toBeVisible();
+});
+
+test('customs: sin correo configurado no rompe y da el email', async ({ page }) => {
+  await page.goto('/customs');
+  await page.getByLabel('Email').fill('ana@ejemplo.com');
+  await page.getByLabel('¿Qué quieres que te haga?').fill('Una chaqueta con estrellas para una boda');
+  await page.getByRole('button', { name: /Enviar/ }).click();
+  await expect(page.locator('p[role="alert"]')).toContainText('@');
+});
+
+test('customs: un email mal escrito se avisa', async ({ page }) => {
+  await page.goto('/customs?error=email');
+  await expect(page.locator('p[role="alert"]')).toContainText('email');
+});
+
+// Usa la semilla demo (src/data/seed.ts): hay piezas con stock y una agotada (panuelo-ajedrez-lavanderia, stock 0).
+test('el Market de la portada solo enseña piezas disponibles', async ({ page }) => {
+  await page.goto('/');
+  const market = page.getByRole('region', { name: /05 Market/ });
+  await expect(market.getByRole('link', { name: /^La quiero:/ }).first()).toBeVisible();
+  await expect(market.getByRole('link', { name: 'Ver en archivo' })).toHaveCount(0);
+  await expect(market.getByText('UNIDADES 0', { exact: true })).toHaveCount(0);
+});
+
+test('lo vendido de la semilla aparece en el Archivo', async ({ page }) => {
+  await page.goto('/archivo');
+  await expect(page.getByText('UNIDADES 0', { exact: true }).first()).toBeVisible();
+});
+
+test('/market no lista piezas agotadas y cada pieza lleva a su ficha', async ({ page }) => {
+  await page.goto('/market');
+  await expect(page.getByRole('heading', { level: 1, name: 'Market' })).toBeVisible();
+  await expect(page.getByText('UNIDADES 0', { exact: true })).toHaveCount(0);
+  await expect(page.getByRole('link', { name: 'Ver en archivo' })).toHaveCount(0);
+  await page.getByRole('link', { name: /^La quiero:/ }).first().click();
+  await expect(page).toHaveURL(/\/p\//);
+  await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+});
+
+test('SEO: la portada declara la organización y cada sección tiene su URL canónica', async ({ page }) => {
+  await page.goto('/');
+  const ld = await page.locator('script[type="application/ld+json"]').allTextContents();
+  const org = ld.map((t) => JSON.parse(t)).find((j) => j['@type'] === 'Organization');
+  expect(org).toMatchObject({ name: 'SOAPBRXND', logo: expect.stringContaining('/marca/logotipo.webp') });
+  for (const path of ['/', '/market', '/archivo', '/colecciones', '/colecciones/organic-fusion', '/customs', '/lavanderia', '/drops']) {
+    await page.goto(path);
+    await expect(page.locator('link[rel="canonical"]')).toHaveAttribute('href', path === '/' ? /^https?:\/\/[^/]+\/?$/ : new RegExp(`${path}$`));
+  }
+});

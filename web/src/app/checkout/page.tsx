@@ -20,7 +20,7 @@ export default async function Checkout() {
       <div className="tk-checkout">
         <div className="tk-sheet"><CheckoutForm requestId={randomUUID()} enabled={enabled} /></div>
         <div className="tk-ticket">
-          <p className="tk-ticket-head"><span>Tu pedido</span><small>{bag.lines.length} líneas</small></p>
+          <p className="tk-ticket-head"><span>Tu pedido</span><small>{bag.lines.length} {bag.lines.length === 1 ? 'línea' : 'líneas'}</small></p>
           {bag.lines.map((l) => <div key={l.variantId} className="tk-sum"><span>{l.quantity} × {l.product.name}, {l.label}</span><span>{formatEuros(l.lineCents)}</span></div>)}
           <div className="tk-sum is-total"><span>Subtotal</span><span>{formatEuros(bag.itemsCents)}</span></div>
           <p>El envío se suma con tu código postal y lo ves antes de pagar.</p>

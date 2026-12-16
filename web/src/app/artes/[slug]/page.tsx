@@ -9,7 +9,7 @@ export const dynamic = 'force-dynamic';
 
 export async function generateMetadata({ params }: { params: Promise<{ slug: string }> }) {
   const a = (await getCatalog()).artworkBySlug((await params).slug);
-  return a ? { title: a.name, description: a.story } : {};
+  return a ? { title: a.name, description: a.story, alternates: { canonical: `/artes/${a.slug}` } } : {};
 }
 
 export default async function Arte({ params }: { params: Promise<{ slug: string }> }) {

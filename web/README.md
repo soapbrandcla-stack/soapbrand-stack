@@ -1,6 +1,6 @@
 # SOAPBRXND · tienda (`web/`)
 
-Next.js 16 + Supabase + Stripe. La portada es la **lavandería pixel**; debajo hay una tienda normal (drops, artes, fichas, bolsa, checkout) que también sirve a Google y a quien no quiera «jugar».
+Next.js 16 + Supabase + Stripe. La portada es el **Expediente** (fondo negro, neón rojo, Pinyon Script): Colecciones, Biografía, Diseño gráfico, Archivo, Market y Customs. La **lavandería pixel** sigue entera en `/lavanderia`. Diseño: [`docs/superpowers/specs/2026-12-15-expediente-design.md`](../docs/superpowers/specs/2026-12-15-expediente-design.md).
 
 ```bash
 cd web
@@ -24,14 +24,15 @@ pnpm build && pnpm e2e   # extremo a extremo, escritorio y móvil
 | Mockups de pixel de cada pieza (silueta del soporte rellena con el arte) | `src/modules/catalog/mockup.ts` + `src/components/ProductArt.tsx` |
 | Correos de pedido (Resend) | `src/modules/mail/` |
 | Diseño de la tienda (pared de azulejo, barra, etiqueta cosida, ticket) | `src/app/globals.css`, clases `tk-` |
-| Lavandería | `src/room/` (módulos TypeScript: `core` dibujo isométrico, `scene` sala y muebles, `chars` personajes, `art` prendas y patrones, `logic` reglas puras con pruebas, `main` motor y paneles), montada por `src/components/Room.tsx`; datos en `GET /api/room`, bolsa en `POST /api/bolsa`. Guía: [`docs/LAVANDERIA.md`](../docs/LAVANDERIA.md) |
+| Expediente (portada y secciones) | `src/app/page.tsx`, `src/components/expediente/`, textos en `src/data/expediente.ts` y `src/data/colecciones.ts`, Market y Archivo en `src/modules/catalog/market.ts`, customs en `src/modules/customs/` (correo por Resend a `ORDER_NOTIFY_EMAIL`) |
+| Lavandería (`/lavanderia`) | `src/room/` (módulos TypeScript: `core` dibujo isométrico, `scene` sala y muebles, `chars` personajes, `art` prendas y patrones, `logic` reglas puras con pruebas, `main` motor y paneles), montada por `src/components/Room.tsx`; datos en `GET /api/room`, bolsa en `POST /api/bolsa`. Guía: [`docs/LAVANDERIA.md`](../docs/LAVANDERIA.md) |
 
 **Reglas que no se rompen**
 
 - Precio, stock y total los calcula **la base** (`checkout_create`); el navegador solo manda ids y cantidades.
 - Al empezar el pago se **reservan** las unidades 45 min; la sesión de Stripe caduca 10 min antes, así que quien paga a tiempo siempre tiene su pieza. Disponible = stock − reservas vivas. Dos compras de la última unidad se ponen en fila (`for update`).
 - Si el cliente vuelve de Stripe sin pagar y empieza otro pago, su pedido anterior se libera (cookie `sbx_pedido`) para que su propia reserva no le diga «agotado».
-- Solo tarjeta y Link (Apple Pay y Google Pay entran como tarjeta): nada de pagos diferidos como SEPA.
+- Tarjeta, Link y **PayPal** (Apple Pay y Google Pay entran como tarjeta): todos confirman al momento; nada de pagos diferidos como SEPA. PayPal se activa en *Stripe → Settings → Payment methods*. Bizum no se ofrece: Stripe pide que el NIF salga en la web y se ha decidido no publicarlo.
 - El pedido solo pasa a pagado con el **webhook firmado** de Stripe. Cada evento se procesa una vez (`stripe_events`).
 - Si el importe no cuadra, o el pago llega cuando ya no hay stock, el pedido queda en `needs_attention` para revisarlo y reembolsar.
 - Como mucho **3 pagos a medias por email**: frena a quien quiera acaparar stock sin pagar.

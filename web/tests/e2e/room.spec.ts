@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 
 test.beforeEach(async ({ page }) => {
-  await page.goto('/');
+  await page.goto('/lavanderia');
   await page.getByRole('button', { name: 'ENTRAR', exact: true }).click();
   await expect(page.locator('#room')).toBeVisible();
 });
@@ -49,7 +49,7 @@ test('la ficha rápida añade a la bolsa sin salir de la sala', async ({ page })
   await panel.getByRole('button', { name: 'M', exact: true }).click();
   await panel.getByRole('button', { name: 'AÑADIR A LA BOLSA' }).click();
   await expect(page.locator('#bagN')).toHaveText('1');
-  await expect(page).toHaveURL(/\/$/);
+  await expect(page).toHaveURL(/\/lavanderia$/);
   await page.goto('/bolsa');
   await expect(page.getByText('Tee Pompa Repeat').first()).toBeVisible();
 });
