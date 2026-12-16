@@ -20,7 +20,15 @@ export async function POST(req: Request) {
   }
   // Si la base falla, devolvemos 500 y Stripe reintenta; las funciones son idempotentes.
   const r = await handleEvent(event, (fn, args) => serviceRpc(fn, args));
+  if (r.retry) {
+    // Sin datos personales: solo el id y el tipo del evento (se busca en el panel de Stripe).
+    console.warn(`stripe: ${event.type} ${event.id} de un pago que aún no está apuntado; no se marca como procesado y Stripe lo reintentará`);
+    return new Response('retry later', { status: 500 });
+  }
   const status = (r.result as { status?: string; order_id?: string } | undefined)?.status;
+  const odd = ((r.result as { refunds?: { result?: string }[] } | undefined)?.refunds ?? [])
+    .map((x) => x.result).filter((x) => x === 'not_refundable' || x === 'invalid_refund' || x === 'failed');
+  if (odd.length) console.warn(`stripe: ${event.type} ${event.id} con reembolsos para revisar en el pedido (${odd.join(', ')})`);
   if (status === 'needs_attention' || status === 'unknown_session') {
     // Hasta que haya panel y emails: que al menos quede en los logs de Vercel.
     console.error('stripe: pedido a revisar', event.id, JSON.stringify(r.result));

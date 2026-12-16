@@ -1,7 +1,7 @@
 /*
  * Webhook de Stripe → reembolsos (sin red): eventos firmados entran por el
  * webhook y la base los apunta una sola vez, aunque el reembolso viniera del
- * panel o el evento se repita. Los pendientes no cuentan.
+ * panel o el evento se repita. Los pendientes quedan «en curso» y los fallidos, para revisar.
  */
 import { beforeEach, describe, expect, it } from 'vitest';
 import Stripe from 'stripe';
@@ -44,11 +44,30 @@ describe('webhook de Stripe → reembolsos', () => {
     expect(await status()).toEqual({ status: 'refunded', refunded_cents: order.total });
   });
 
-  it('un reembolso pendiente o un cargo sin lista no se apunta', async () => {
-    expect((await handleEvent(signed('evt_p', 'refund.created', { id: 're_p', object: 'refund', amount: 100, status: 'pending', payment_intent: 'pi_r' }), rpc)).handled).toBe(false);
+  it('un reembolso pendiente queda «en curso» sin tocar el pedido; un cargo sin lista no se apunta', async () => {
+    const r = await handleEvent(signed('evt_p', 'refund.created', { id: 're_p', object: 'refund', amount: 100, status: 'pending', payment_intent: 'pi_r' }), rpc);
+    expect(r).toMatchObject({ handled: true, result: { status: 'refund_seen', order_status: 'paid', refunds: [{ id: 're_p', result: 'pending' }] } });
     expect((await handleEvent(signed('evt_c', 'charge.refunded', { id: 'ch_2', object: 'charge', payment_intent: 'pi_r', amount_refunded: 100 }), rpc)).handled).toBe(false);
     expect(await count()).toBe(0);
-    expect((await status()).status).toBe('paid');
+    expect(await status()).toEqual({ status: 'paid', refunded_cents: 0 });
+  });
+
+  it('refund.failed: queda para revisar y el pedido sigue como estaba', async () => {
+    await handleEvent(signed('evt_p2', 'refund.created', { id: 're_f', object: 'refund', amount: 100, status: 'pending', payment_intent: 'pi_r' }), rpc);
+    const r = await handleEvent(signed('evt_f', 'refund.failed', { id: 're_f', object: 'refund', amount: 100, status: 'failed', payment_intent: 'pi_r' }), rpc);
+    expect(r).toMatchObject({ handled: true, result: { order_status: 'paid', refunds: [{ id: 're_f', result: 'failed' }] } });
+    const u = await handleEvent(signed('evt_f2', 'refund.updated', { id: 're_f', object: 'refund', amount: 100, status: 'failed', payment_intent: 'pi_r' }), rpc);
+    expect(u).toMatchObject({ result: { refunds: [{ result: 'duplicate' }] } });
+    expect(await count()).toBe(0);
+    expect(await status()).toEqual({ status: 'paid', refunded_cents: 0 });
+    const ev = (await db.query<{ kind: string }>('select kind from public.order_events where order_id = $1 order by id', [order.id])).rows.map((x) => x.kind);
+    expect(ev).toEqual(['reembolso', 'revisar']);
+  });
+
+  it('un reembolso de un pago que aún no está apuntado no se da por visto (Stripe lo reintentará)', async () => {
+    const r = await handleEvent(signed('evt_early', 'refund.created', { id: 're_e', object: 'refund', amount: 100, status: 'succeeded', payment_intent: 'pi_otro' }), rpc);
+    expect(r).toEqual({ handled: true, retry: true, result: { status: 'unknown_payment' } });
+    expect((await db.query(`select 1 from public.stripe_events where id = 'evt_early'`)).rows).toHaveLength(0);
   });
 
   it('parcial: el pedido sigue pagado y el resultado no es un estado (no dispara el correo de «pagado»)', async () => {

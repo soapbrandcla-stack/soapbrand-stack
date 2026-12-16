@@ -93,7 +93,10 @@ export async function refundOrder(f: FormData): Promise<void> {
   const me = await writer(back, (s) => canRefund(s.role));
   const order = await getOrder(number);
   if (!order) redirect('/panel/pedidos');
+  // El importe que se enseñó y se confirmó: si entretanto ha cambiado (p. ej. un parcial por el webhook), no se devuelve nada.
+  const expected = Number(f.get('importe'));
   const r = await executeRefund(order, {
+    expectedCents: Number.isSafeInteger(expected) ? expected : -1,
     role: me.role,
     key: process.env.STRIPE_SECRET_KEY,
     stripe: (key) => new Stripe(key),
@@ -104,7 +107,7 @@ export async function refundOrder(f: FormData): Promise<void> {
     },
   });
   if (!r.ok) redirect(join(back, `error=${r.error}`));
-  done(back, 'reembolsado');
+  done(back, r.pending ? 'reembolso_en_curso' : 'reembolsado');
 }
 
 /** «Marcar como enviados» (selección múltiple): todos con nº de seguimiento o ninguno. */

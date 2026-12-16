@@ -13,8 +13,10 @@ export type StripeLike = {
   };
 };
 
-export type RefundError = 'forbidden' | 'stripe_live' | 'not_refundable' | 'no_payment_intent' | 'stripe_error' | 'record_error';
-export type RefundResult = { ok: true; refundId: string; amountCents: number } | { ok: false; error: RefundError };
+export type RefundError =
+  | 'forbidden' | 'stripe_live' | 'not_refundable' | 'no_payment_intent' | 'stripe_error' | 'record_error' | 'refund_pending' | 'amount_changed';
+/** pending: Stripe lo ha aceptado pero aún no lo ha hecho (p. ej. PayPal); lo apunta el webhook al confirmarse. */
+export type RefundResult = { ok: true; pending: boolean; refundId: string; amountCents: number } | { ok: false; error: RefundError };
 
 export type RefundDeps = {
   role: Role;
@@ -22,9 +24,14 @@ export type RefundDeps = {
   stripe: (key: string) => StripeLike;
   rpc: (fn: string, args: Record<string, unknown>) => Promise<unknown>;
   log?: (message: string) => void;
+  /** El importe que vio y confirmó el dueño: si ya no es lo que queda, no se devuelve nada. */
+  expectedCents?: number;
 };
 
-type Order = Pick<OrderDetail, 'id' | 'status' | 'paid_amount_cents' | 'refunded_cents' | 'stripe_payment_intent' | 'refunds'>;
+type Order = Pick<OrderDetail, 'id' | 'status' | 'paid_amount_cents' | 'refunded_cents' | 'stripe_payment_intent' | 'refunds' | 'refund_pending_id'>;
+
+/** Estados de un reembolso de Stripe: solo «succeeded» es dinero devuelto. */
+const IN_PROGRESS = ['pending', 'requires_action'];
 
 /** Devuelve todo lo que queda por devolver del pedido. */
 export async function executeRefund(order: Order, deps: RefundDeps): Promise<RefundResult> {
@@ -34,6 +41,9 @@ export async function executeRefund(order: Order, deps: RefundDeps): Promise<Ref
   if (!isStripeTestKey(deps.key)) return { ok: false, error: 'stripe_live' };
   const amount = refundableCents(order);
   if (amount <= 0) return { ok: false, error: 'not_refundable' };
+  // Ya hay uno en curso en Stripe: lo cierra el webhook; no se pide otro.
+  if (order.refund_pending_id) return { ok: false, error: 'refund_pending' };
+  if (deps.expectedCents !== undefined && deps.expectedCents !== amount) return { ok: false, error: 'amount_changed' };
   if (!order.stripe_payment_intent) return { ok: false, error: 'no_payment_intent' };
 
   let refund: { id: string; amount: number; status?: string | null };
@@ -47,16 +57,20 @@ export async function executeRefund(order: Order, deps: RefundDeps): Promise<Ref
     log(`panel: reembolso de Stripe rechazado (${err.type ?? 'error'}${err.code ? `/${err.code}` : ''})`);
     return { ok: false, error: 'stripe_error' };
   }
-  if (refund.status === 'failed' || refund.status === 'canceled') {
-    log(`panel: reembolso ${refund.id} con estado ${refund.status}`);
-    return { ok: false, error: 'stripe_error' };
-  }
+  // Solo «succeeded» se apunta como reembolsado. «pending»/«requires_action» quedan
+  // en curso (lo cierra el webhook con refund.updated) y «failed»/«canceled»,
+  // para revisar; en esos casos el pedido no cambia.
+  const status = refund.status ?? 'succeeded';
+  const done = status === 'succeeded';
   try {
-    await deps.rpc('admin_order_refund_record', { p_id: order.id, p_amount_cents: refund.amount, p_refund_id: refund.id });
+    await deps.rpc('admin_order_refund_record', { p_id: order.id, p_amount_cents: refund.amount, p_refund_id: refund.id, p_status: status });
   } catch (e) {
-    // Stripe ya devolvió el dinero: reintentar usa la misma clave y apunta el mismo reembolso (no se devuelve dos veces).
-    log(`panel: reembolso ${refund.id} hecho en Stripe pero sin apuntar: ${(e as Error).message}`);
+    // Stripe ya lo tiene: reintentar usa la misma clave y apunta el mismo reembolso (no se devuelve dos veces).
+    log(`panel: reembolso ${refund.id} (${status}) en Stripe pero sin apuntar: ${(e as Error).message}`);
     return { ok: false, error: 'record_error' };
   }
-  return { ok: true, refundId: refund.id, amountCents: refund.amount };
+  if (done) return { ok: true, pending: false, refundId: refund.id, amountCents: refund.amount };
+  if (IN_PROGRESS.includes(status)) return { ok: true, pending: true, refundId: refund.id, amountCents: refund.amount };
+  log(`panel: reembolso ${refund.id} con estado ${status}`);
+  return { ok: false, error: 'stripe_error' };
 }

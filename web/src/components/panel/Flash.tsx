@@ -14,6 +14,7 @@ const AVISOS: Record<string, string> = {
   enviados: 'Pedidos marcados como enviados.',
   reembolso_pedido: 'Reembolso pedido. El dueño lo revisa y lo hace por Stripe.',
   reembolsado: 'Reembolso hecho en Stripe (modo prueba) y apuntado en el pedido.',
+  reembolso_en_curso: 'Stripe ha aceptado el reembolso (modo prueba) pero aún no lo ha hecho. Se apuntará cuando lo confirme.',
 };
 
 const ERRORES: Record<string, string> = {
@@ -41,7 +42,9 @@ const ERRORES: Record<string, string> = {
   invalid_refund: 'Ese importe no cuadra con lo cobrado.',
   invalid_selection: 'Marca al menos un pedido.',
   stripe_live: 'El panel solo hace reembolsos con la clave de prueba de Stripe (sk_test_). No se ha devuelto nada.',
-  stripe_error: 'Stripe no ha hecho el reembolso. No se ha devuelto ni apuntado nada.',
+  stripe_error: 'Stripe no ha hecho el reembolso. No se ha devuelto nada; si Stripe dio un estado, queda en el historial.',
+  refund_pending: 'Ya hay un reembolso en curso en Stripe. Espera a que se confirme antes de pedir otro.',
+  amount_changed: 'Lo que queda por devolver ha cambiado desde que lo confirmaste. Revisa el importe y vuelve a confirmar.',
   record_error: 'Stripe ha devuelto el dinero, pero no se ha podido apuntar. Repite el reembolso: no se devuelve dos veces.',
   no_payment_intent: 'Este pedido no tiene pago de Stripe enlazado. Hazlo desde el panel de Stripe.',
   error: 'No se ha podido guardar. Inténtalo otra vez; si sigue, avisa.',
