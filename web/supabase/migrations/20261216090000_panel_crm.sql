@@ -61,6 +61,44 @@ returns void language sql security definer set search_path = '' as $$
   values (auth.uid(), p_origin, p_action, p_target, coalesce(p_detail, '{}'::jsonb))
 $$;
 
+-- Qué cambió, campo a campo: {campo: {antes, despues}}. Un valor de más de
+-- 80 caracteres (briefing, notas…) no se copia: queda {cambiado: true}.
+create or replace function private.diff(p_old jsonb, p_new jsonb)
+returns jsonb language sql immutable set search_path = '' as $$
+  select coalesce(jsonb_object_agg(k, case
+      when char_length(coalesce(p_old ->> k, '')) > 80 or char_length(coalesce(p_new ->> k, '')) > 80
+        then jsonb_build_object('cambiado', true)
+      else jsonb_build_object('antes', coalesce(p_old -> k, 'null'::jsonb), 'despues', coalesce(p_new -> k, 'null'::jsonb)) end), '{}'::jsonb)
+  from (select jsonb_object_keys(coalesce(p_old, '{}'::jsonb) || coalesce(p_new, '{}'::jsonb)) as k) keys
+  where (p_old -> k) is distinct from (p_new -> k)
+$$;
+
+-- Para la supresión: deja los nombres de los campos y quita los valores.
+create or replace function private.redact(p_detail jsonb)
+returns jsonb language sql immutable set search_path = '' as $$
+  select coalesce(jsonb_object_agg(key, case
+      when jsonb_typeof(value) = 'object' and (value ? 'antes' or value ? 'despues') then jsonb_build_object('cambiado', true)
+      else value end), '{}'::jsonb)
+  from jsonb_each(coalesce(p_detail, '{}'::jsonb))
+$$;
+
+-- Altas, cambios de rol o de activo y bajas del equipo (hoy solo por SQL).
+create or replace function private.staff_audit()
+returns trigger language plpgsql security definer set search_path = '' as $$
+declare
+  v_old jsonb := case when tg_op <> 'INSERT' then jsonb_build_object('role', old.role, 'active', old.active, 'name', old.name) end;
+  v_new jsonb := case when tg_op <> 'DELETE' then jsonb_build_object('role', new.role, 'active', new.active, 'name', new.name) end;
+  v_diff jsonb := private.diff(v_old, v_new);
+begin
+  if v_diff <> '{}'::jsonb then
+    perform private.log('staff_' || lower(tg_op), coalesce(new.user_id, old.user_id), v_diff, 'trigger');
+  end if;
+  return null;
+end;
+$$;
+create trigger staff_audit after insert or update or delete on public.staff
+  for each row execute function private.staff_audit();
+
 -- -----------------------------------------------------------------------------
 -- Clientes
 -- -----------------------------------------------------------------------------
@@ -467,6 +505,8 @@ declare
   v_id uuid := p_id;
   v_kind text := coalesce(p_data ->> 'kind', 'particular');
   v_tags text[];
+  v_before jsonb;
+  v_after jsonb;
 begin
   perform private.require_role(array['dueno', 'tienda']);
   if jsonb_typeof(p_data) is distinct from 'object' or v_kind not in ('particular', 'artista', 'empresa') then
@@ -476,11 +516,19 @@ begin
   into v_tags from jsonb_array_elements_text(coalesce(p_data -> 'tags', '[]'::jsonb)) t;
 
   if v_id is null then
-    v_id := private.touch_customer(p_data ->> 'email', p_data ->> 'name', p_data ->> 'phone', p_data ->> 'city', 'panel', 'panel');
+    v_id := private.touch_customer(p_data ->> 'email', null, null, null, 'panel', 'panel');
     if v_id is null then
       raise exception 'invalid_email' using errcode = '22023';
     end if;
+  end if;
+  select jsonb_build_object('name', c.name, 'phone', c.phone, 'city', c.city, 'kind', c.kind, 'tags', to_jsonb(c.tags), 'preferences', c.preferences)
+  into v_before from public.customers c where c.id = v_id;
+
+  if p_id is null then
     update public.customers c set
+      name = case when c.name = '' then left(coalesce(btrim(p_data ->> 'name'), ''), 120) else c.name end,
+      phone = coalesce(c.phone, left(nullif(btrim(p_data ->> 'phone'), ''), 30)),
+      city = coalesce(c.city, left(nullif(btrim(p_data ->> 'city'), ''), 120)),
       kind = case when c.kind = 'particular' then v_kind else c.kind end,
       tags = (array(select t from unnest(c.tags) t
                     union all
@@ -501,7 +549,9 @@ begin
   if not found then
     raise exception 'unknown_customer' using errcode = '22023';
   end if;
-  perform private.log('customer_save', v_id);
+  select jsonb_build_object('name', c.name, 'phone', c.phone, 'city', c.city, 'kind', c.kind, 'tags', to_jsonb(c.tags), 'preferences', c.preferences)
+  into v_after from public.customers c where c.id = v_id;
+  perform private.log('customer_save', v_id, private.diff(v_before, v_after));
   return v_id;
 end;
 $$;
@@ -516,7 +566,7 @@ begin
   perform private.assert_customer_live(p_id);
   insert into public.customer_notes (customer_id, author, body) values (p_id, auth.uid(), btrim(p_body));
   update public.customers set updated_at = now() where id = p_id;
-  perform private.log('customer_note', p_id);
+  perform private.log('customer_note', p_id, jsonb_build_object('caracteres', char_length(btrim(p_body))));
 end;
 $$;
 
@@ -576,6 +626,8 @@ begin
   update public.customers set email = v_ghost, name = 'Cliente borrado', phone = null, city = null, tags = '{}',
     preferences = '{}'::jsonb, marketing_consent = false, consent_at = null, anonymized_at = now(), updated_at = now()
   where id = v_c.id;
+  -- El registro guarda qué campos cambiaron, pero ya no sus valores.
+  update private.audit set detail = private.redact(detail) where target = v_c.id or target = any (v_customs);
   perform private.log('customer_forget', v_c.id, jsonb_build_object('customs', cardinality(v_customs)));
 end;
 $$;
@@ -601,7 +653,7 @@ begin
           nullif(p_data ->> 'event_date', '')::date, nullif(p_data ->> 'due_date', '')::date, left(coalesce(p_data ->> 'brief', ''), 8000))
   returning id into v_id;
   insert into public.custom_events (custom_id, kind, body, author) values (v_id, 'fase', 'Encargo abierto desde el panel.', auth.uid());
-  perform private.log('custom_create', v_id);
+  perform private.log('custom_create', v_id, jsonb_build_object('customer', v_customer));
   return v_id;
 end;
 $$;
@@ -613,6 +665,7 @@ returns jsonb language plpgsql security definer set search_path = '' as $$
 declare
   v_c public.customs;
   v_order text[] := array['solicitud', 'briefing', 'presupuesto', 'senal', 'produccion', 'entregado', 'cobrado'];
+  v_from text;
 begin
   perform private.require_role(array['dueno', 'tienda']);
   select * into v_c from public.customs where id = p_id for update;
@@ -622,6 +675,7 @@ begin
   if p_stage = v_c.stage then
     return private.custom_summary(v_c);
   end if;
+  v_from := v_c.stage;
   if v_c.stage = 'cobrado' then
     raise exception 'custom_closed' using errcode = '22023';
   end if;
@@ -655,7 +709,7 @@ begin
   returning * into v_c;
   insert into public.custom_events (custom_id, kind, body, author)
   values (p_id, 'fase', 'Pasa a «' || p_stage || '»' || case when p_stage = 'perdido' then ': ' || btrim(p_reason) else '' end, auth.uid());
-  perform private.log('custom_move', p_id, jsonb_build_object('stage', p_stage));
+  perform private.log('custom_move', p_id, jsonb_build_object('stage', jsonb_build_object('antes', v_from, 'despues', p_stage)));
   return private.custom_summary(v_c);
 end;
 $$;
@@ -673,15 +727,28 @@ begin
   perform private.assert_customer_live((select customer_id from public.customs where id = p_id));
   insert into public.custom_events (custom_id, kind, body, author) values (p_id, p_kind, btrim(p_body), auth.uid());
   update public.customs set updated_at = now() where id = p_id;
-  perform private.log('custom_note', p_id);
+  perform private.log('custom_note', p_id, jsonb_build_object('tipo', p_kind, 'caracteres', char_length(btrim(p_body))));
 end;
 $$;
 
 -- Datos del encargo, presupuesto (líneas → total) y piezas, de una vez.
+create or replace function private.custom_audit_view(p_id uuid)
+returns jsonb language sql stable security definer set search_path = '' as $$
+  select jsonb_build_object('title', c.title, 'brief', c.brief, 'event_label', c.event_label, 'event_date', c.event_date,
+    'due_date', c.due_date, 'confidential_until', c.confidential_until, 'deposit_cents', c.deposit_cents,
+    'quote_cents', c.quote_cents,
+    'lineas', (select count(*) from public.custom_quote_lines q where q.custom_id = c.id),
+    'piezas', (select count(*) from public.custom_items i where i.custom_id = c.id),
+    'horas_reales', (select coalesce(sum(i.hours_real), 0) from public.custom_items i where i.custom_id = c.id),
+    'material_cents', (select coalesce(sum(i.material_cents), 0) from public.custom_items i where i.custom_id = c.id))
+  from public.customs c where c.id = p_id
+$$;
+
 create or replace function public.admin_crm_custom_save(p_id uuid, p_data jsonb)
 returns jsonb language plpgsql security definer set search_path = '' as $$
 declare
   v_c public.customs;
+  v_before jsonb;
 begin
   perform private.require_role(array['dueno', 'tienda']);
   select * into v_c from public.customs where id = p_id for update;
@@ -692,6 +759,7 @@ begin
     raise exception 'invalid_custom' using errcode = '22023';
   end if;
   perform private.assert_customer_live(v_c.customer_id);
+  v_before := private.custom_audit_view(p_id);
 
   if p_data ? 'quote_lines' then
     if v_c.stage in ('entregado', 'cobrado') then
@@ -734,7 +802,7 @@ begin
     updated_at = now()
   where id = p_id
   returning * into v_c;
-  perform private.log('custom_save', p_id);
+  perform private.log('custom_save', p_id, private.diff(v_before, private.custom_audit_view(p_id)));
   return private.custom_summary(v_c);
 end;
 $$;
@@ -816,6 +884,7 @@ grant execute on function public.customs_request_submit(jsonb) to service_role;
 
 revoke all on function private.staff_role(), private.require_role(text[]), private.log(text, uuid, jsonb, text),
   private.touch_customer(text, text, text, text, text, text), private.set_consent(uuid, boolean, text, text, text), private.customer_facts(public.customers),
-  private.custom_summary(public.customs), private.workshop_rate(), private.assert_customer_live(uuid), private.custom_types(),
+  private.custom_summary(public.customs), private.workshop_rate(), private.assert_customer_live(uuid), private.custom_types(), private.diff(jsonb, jsonb), private.redact(jsonb),
+  private.staff_audit(), private.custom_audit_view(uuid),
   private.customers_from_order(), private.customers_from_waitlist()
   from public, anon, authenticated;
