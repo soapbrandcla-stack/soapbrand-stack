@@ -15,7 +15,7 @@ async function rpc<T>(fn: string, args: Record<string, unknown> = {}): Promise<T
 }
 
 export async function listCustomers(): Promise<CustomerFacts[]> {
-  return isDemo() ? demoCustomers() : rpc<CustomerFacts[]>('admin_crm_customers', { p_query: null });
+  return isDemo() ? demoCustomers() : rpc<CustomerFacts[]>('admin_crm_customers');
 }
 
 export async function getCustomer(id: string): Promise<CustomerDetail | null> {

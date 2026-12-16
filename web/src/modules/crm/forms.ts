@@ -38,13 +38,17 @@ export function readQuoteLines(f: FormData): { ok: true; lines: QuoteLine[] } | 
   return { ok: true, lines };
 }
 
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
 export function readItems(f: FormData): CustomItem[] {
   const items: CustomItem[] = [];
   for (let i = 0; i < 30; i++) {
     const name = text(f, `pieza_${i}`, 160);
     if (!name) continue;
     const st = text(f, `estado_${i}`, 20) as ItemStatus;
+    const id = text(f, `pieza_id_${i}`, 36);
     items.push({
+      ...(UUID.test(id) ? { id } : {}),
       name,
       status: st in ITEM_STATUS_LABEL ? st : 'cola',
       hours_planned: hours(text(f, `previstas_${i}`, 10)),
@@ -100,15 +104,17 @@ export function readNewCustom(f: FormData) {
 }
 
 export function readCustomData(f: FormData) {
-  const deposit = text(f, 'senal', 20);
-  return {
+  const raw = text(f, 'senal', 20);
+  const deposit = raw ? euroInput(raw) : null;
+  if (raw && deposit == null) return { ok: false as const, error: 'senal' as const };
+  return { ok: true as const, data: {
     title: text(f, 'titulo', 160),
     event_label: text(f, 'evento', 120),
     event_date: date(f, 'fecha_evento'),
     due_date: date(f, 'entrega'),
     confidential_until: date(f, 'confidencial'),
     brief: String(f.get('briefing') ?? '').trim().slice(0, 8000),
-    deposit_cents: deposit ? euroInput(deposit) : null,
-  };
+    deposit_cents: deposit,
+  } };
 }
 

@@ -396,20 +396,12 @@ returns jsonb language sql stable security definer set search_path = '' as $$
   )
 $$;
 
-create or replace function public.admin_crm_customers(p_query text default null)
+-- La búsqueda y los segmentos se hacen en src/modules/crm/domain.ts (un solo sitio).
+create or replace function public.admin_crm_customers()
 returns jsonb language plpgsql stable security definer set search_path = '' as $$
-declare
-  v_q text := nullif(lower(btrim(coalesce(p_query, ''))), '');
 begin
   perform private.require_role(array['dueno', 'tienda']);
-  return coalesce((
-    select jsonb_agg(private.customer_facts(c) order by c.updated_at desc)
-    from public.customers c
-    where v_q is null
-       or position(v_q in lower(c.email)) > 0
-       or position(v_q in lower(c.name)) > 0
-       or exists (select 1 from unnest(c.tags) t where position(v_q in lower(t)) > 0)
-  ), '[]'::jsonb);
+  return coalesce((select jsonb_agg(private.customer_facts(c) order by c.updated_at desc) from public.customers c), '[]'::jsonb);
 end;
 $$;
 
@@ -766,6 +758,9 @@ returns jsonb language plpgsql security definer set search_path = '' as $$
 declare
   v_c public.customs;
   v_before jsonb;
+  v_total bigint;
+  v_item jsonb;
+  v_n bigint;
 begin
   perform private.require_role(array['dueno', 'tienda']);
   select * into v_c from public.customs where id = p_id for update;
@@ -775,15 +770,30 @@ begin
   if jsonb_typeof(p_data) is distinct from 'object' then
     raise exception 'invalid_custom' using errcode = '22023';
   end if;
+  -- Cobrado es final: ni importes ni piezas (la contabilidad ya está cerrada).
+  if v_c.stage = 'cobrado' then
+    raise exception 'custom_closed' using errcode = '22023';
+  end if;
   perform private.assert_customer_live(v_c.customer_id);
   v_before := private.custom_audit_view(p_id);
 
   if p_data ? 'quote_lines' then
-    if v_c.stage in ('entregado', 'cobrado') then
+    if v_c.stage = 'entregado' then
       raise exception 'quote_locked' using errcode = '22023';
     end if;
-    if jsonb_typeof(p_data -> 'quote_lines') <> 'array' or jsonb_array_length(p_data -> 'quote_lines') > 30 then
+    if jsonb_typeof(p_data -> 'quote_lines') <> 'array' or jsonb_array_length(p_data -> 'quote_lines') > 30
+       or exists (select 1 from jsonb_array_elements(p_data -> 'quote_lines') l
+                  where char_length(btrim(coalesce(l ->> 'concept', ''))) > 160) then
       raise exception 'invalid_quote' using errcode = '22023';
+    end if;
+    select sum((l ->> 'cents')::integer) into v_total
+    from jsonb_array_elements(p_data -> 'quote_lines') l where btrim(coalesce(l ->> 'concept', '')) <> '';
+    if v_total < 0 then
+      raise exception 'invalid_quote' using errcode = '22023';
+    end if;
+    -- Con la señal pedida, el presupuesto ya no se puede quedar en nada.
+    if v_c.stage in ('senal', 'produccion') and coalesce(v_total, 0) <= 0 then
+      raise exception 'quote_required' using errcode = '22023';
     end if;
     delete from public.custom_quote_lines where custom_id = p_id;
     insert into public.custom_quote_lines (custom_id, concept, cents, position)
@@ -792,17 +802,31 @@ begin
     where btrim(coalesce(l ->> 'concept', '')) <> '';
   end if;
 
+  -- Piezas: las que llegan con id se actualizan (el id no cambia: el taller
+  -- podrá colgar órdenes de ellas), las nuevas se crean y las que faltan se borran.
   if p_data ? 'items' then
     if jsonb_typeof(p_data -> 'items') <> 'array' or jsonb_array_length(p_data -> 'items') > 30 then
       raise exception 'invalid_items' using errcode = '22023';
     end if;
-    delete from public.custom_items where custom_id = p_id;
-    insert into public.custom_items (custom_id, name, status, hours_planned, hours_real, material_cents, position)
-    select p_id, btrim(i ->> 'name'), coalesce(i ->> 'status', 'cola'),
-           coalesce((i ->> 'hours_planned')::numeric, 0), coalesce((i ->> 'hours_real')::numeric, 0),
-           coalesce((i ->> 'material_cents')::integer, 0), n
-    from jsonb_array_elements(p_data -> 'items') with ordinality as x(i, n)
-    where btrim(coalesce(i ->> 'name', '')) <> '';
+    delete from public.custom_items where custom_id = p_id and id not in (
+      select (i ->> 'id')::uuid from jsonb_array_elements(p_data -> 'items') i
+      where nullif(i ->> 'id', '') is not null and btrim(coalesce(i ->> 'name', '')) <> '');
+    for v_item, v_n in
+      select i, n from jsonb_array_elements(p_data -> 'items') with ordinality as x(i, n)
+      where btrim(coalesce(i ->> 'name', '')) <> ''
+    loop
+      update public.custom_items set
+        name = btrim(v_item ->> 'name'), status = coalesce(v_item ->> 'status', 'cola'),
+        hours_planned = coalesce((v_item ->> 'hours_planned')::numeric, 0), hours_real = coalesce((v_item ->> 'hours_real')::numeric, 0),
+        material_cents = coalesce((v_item ->> 'material_cents')::integer, 0), position = v_n
+      where id = nullif(v_item ->> 'id', '')::uuid and custom_id = p_id;
+      if not found then
+        insert into public.custom_items (custom_id, name, status, hours_planned, hours_real, material_cents, position)
+        values (p_id, btrim(v_item ->> 'name'), coalesce(v_item ->> 'status', 'cola'),
+                coalesce((v_item ->> 'hours_planned')::numeric, 0), coalesce((v_item ->> 'hours_real')::numeric, 0),
+                coalesce((v_item ->> 'material_cents')::integer, 0), v_n);
+      end if;
+    end loop;
   end if;
 
   update public.customs set
@@ -882,7 +906,7 @@ revoke all on public.staff, public.customers, public.customer_notes, public.cust
   public.custom_items, public.custom_events, public.settings, public.customer_consents from anon, authenticated;
 revoke all on private.audit from public, anon, authenticated;
 
-revoke all on function public.admin_whoami(), public.admin_crm_customers(text), public.admin_crm_customer(uuid),
+revoke all on function public.admin_whoami(), public.admin_crm_customers(), public.admin_crm_customer(uuid),
   public.admin_crm_customs(), public.admin_crm_custom(uuid), public.admin_crm_customer_save(uuid, jsonb),
   public.admin_crm_customer_note(uuid, text), public.admin_crm_customer_forget(uuid), public.admin_crm_custom_create(jsonb),
   public.admin_crm_custom_move(uuid, text, text), public.admin_crm_custom_note(uuid, text, text),
@@ -890,7 +914,7 @@ revoke all on function public.admin_whoami(), public.admin_crm_customers(text), 
   public.customs_request_submit(jsonb)
   from public, anon;
 -- Las admin_* las llama el usuario con su sesión: cada una comprueba rol y aal2.
-grant execute on function public.admin_whoami(), public.admin_crm_customers(text), public.admin_crm_customer(uuid),
+grant execute on function public.admin_whoami(), public.admin_crm_customers(), public.admin_crm_customer(uuid),
   public.admin_crm_customs(), public.admin_crm_custom(uuid), public.admin_crm_customer_save(uuid, jsonb),
   public.admin_crm_customer_note(uuid, text), public.admin_crm_customer_forget(uuid), public.admin_crm_custom_create(jsonb),
   public.admin_crm_custom_move(uuid, text, text), public.admin_crm_custom_note(uuid, text, text),

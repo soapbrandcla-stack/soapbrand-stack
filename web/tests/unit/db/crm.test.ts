@@ -79,13 +79,11 @@ describe('un email, una ficha', () => {
     expect(c!.marketing_consent).toBe(true);
   });
 
-  it('buscar por nombre, email o etiqueta', async () => {
+  it('las etiquetas se guardan sin repetir (la búsqueda vive en filterCustomers)', async () => {
     const id = await one<string>(shop, `public.admin_crm_customer_save(null, $1::jsonb)`, [JSON.stringify({ email: 'marta@correo.es', name: 'Marta R.', tags: ['Boda', ' Nuevo ', 'Nuevo'] })]);
     const detail = await one<{ tags: string[] }>(shop, 'public.admin_crm_customer($1::uuid)', [id]);
     expect([...detail.tags].sort()).toEqual(['Boda', 'Nuevo']);
-    expect(await one<unknown[]>(shop, `public.admin_crm_customers('bod')`)).toHaveLength(1);
-    expect(await one<unknown[]>(shop, `public.admin_crm_customers('MARTA')`)).toHaveLength(1);
-    expect(await one<unknown[]>(shop, `public.admin_crm_customers('nadie')`)).toHaveLength(0);
+    await expect(one(shop, `public.admin_crm_customers('bod')`)).rejects.toThrow(/function .* does not exist/);
   });
 
   it('«Añadir cliente» con un email que ya existe completa la ficha, nunca la pisa', async () => {
@@ -176,6 +174,40 @@ describe('customs: del formulario al cobro', () => {
     expect(cust!.spent_cents).toBe(145000);
     // Y queda registro de quién hizo qué.
     expect((await db.query(`select * from private.audit where action = 'custom_move'`)).rows.length).toBe(5);
+  });
+
+  it('con señal no se vacía el presupuesto; un total negativo no vale; cobrado ya no se edita', async () => {
+    const id = await one<string>(shop, 'public.admin_crm_custom_create($1::jsonb)', [JSON.stringify({ email: 'q@ejemplo.es', title: 'Uniformes' })]);
+    const save = (data: object) => one<{ quote_cents: number | null }>(shop, 'public.admin_crm_custom_save($1::uuid, $2::jsonb)', [id, JSON.stringify(data)]);
+    const move = (stage: Stage) => one(shop, 'public.admin_crm_custom_move($1::uuid, $2, $3)', [id, stage, null]);
+    await expect(save({ quote_lines: [{ concept: 'Todo', cents: 1000 }, { concept: 'Descuento', cents: -2000 }] })).rejects.toThrow(/invalid_quote/);
+    await save({ quote_lines: [{ concept: 'Todo', cents: 1000 }] });
+    await move('presupuesto');
+    await move('senal');
+    await expect(save({ quote_lines: [] })).rejects.toThrow(/quote_required/);
+    await expect(save({ quote_lines: [{ concept: 'Gratis', cents: 0 }] })).rejects.toThrow(/quote_required/);
+    expect((await save({ quote_lines: [{ concept: 'Todo', cents: 1200 }] })).quote_cents).toBe(1200);
+    for (const s of ['produccion', 'entregado', 'cobrado'] as Stage[]) await move(s);
+    await expect(save({ deposit_cents: 999999 })).rejects.toThrow(/custom_closed/);
+    await expect(save({ items: [{ name: 'Material de oro', material_cents: 5000000 }] })).rejects.toThrow(/custom_closed/);
+  });
+
+  it('las piezas conservan su id al guardar; las que faltan se borran', async () => {
+    const id = await one<string>(shop, 'public.admin_crm_custom_create($1::jsonb)', [JSON.stringify({ email: 'p@ejemplo.es', title: 'Piezas' })]);
+    const items = async () => (await one<{ items: { id: string; name: string; hours_real: number }[] }>(shop, 'public.admin_crm_custom($1::uuid)', [id])).items;
+    const save = (list: object[]) => one(shop, 'public.admin_crm_custom_save($1::uuid, $2::jsonb)', [id, JSON.stringify({ items: list })]);
+    await save([{ name: 'Chaqueta' }, { name: 'Pantalón' }]);
+    const [a, b] = await items();
+    await save([{ id: a!.id, name: 'Chaqueta', hours_real: 3 }, { name: 'Gorra' }]);
+    const after = await items();
+    expect(after.map((i) => i.name)).toEqual(['Chaqueta', 'Gorra']);
+    expect(after[0]!.id).toBe(a!.id);
+    expect(Number(after[0]!.hours_real)).toBe(3);
+    expect(after.map((i) => i.id)).not.toContain(b!.id);
+    // Un id de otro encargo no se toca: se crea una pieza nueva.
+    const other = await one<string>(shop, 'public.admin_crm_custom_create($1::jsonb)', [JSON.stringify({ email: 'p@ejemplo.es', title: 'Otro' })]);
+    await one(shop, 'public.admin_crm_custom_save($1::uuid, $2::jsonb)', [other, JSON.stringify({ items: [{ id: a!.id, name: 'Robada' }] })]);
+    expect((await items())[0]!.name).toBe('Chaqueta');
   });
 
   it('perderlo pide motivo; reabrir solo como solicitud', async () => {

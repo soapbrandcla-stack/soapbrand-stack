@@ -4,7 +4,8 @@ import {
   attention, canMove, customCode, customerStats, filterCustomers, initials, nextStage, pipelineStats, profitability, segmentsOf,
   type CustomerFacts, type CustomSummary,
 } from '@/modules/crm/domain';
-import { euroInput, parseTags, readCustomer, readItems, readQuoteLines } from '@/modules/crm/forms';
+import { euroInput, parseTags, readCustomData, readCustomer, readItems, readQuoteLines } from '@/modules/crm/forms';
+import { errorCode } from '@/modules/crm/errors';
 
 const NOW = new Date('2026-12-15T12:00:00Z');
 const form = (o: Record<string, string>) => { const f = new FormData(); for (const [k, v] of Object.entries(o)) f.set(k, v); return f; };
@@ -109,6 +110,28 @@ describe('formularios del panel', () => {
   it('piezas: estado desconocido → en cola, horas en cuartos', () => {
     expect(readItems(form({ pieza_0: 'Chaqueta', estado_0: 'inventado', previstas_0: '12,3', reales_0: '', material_0: '120' })))
       .toEqual([{ name: 'Chaqueta', status: 'cola', hours_planned: 12.25, hours_real: 0, material_cents: 12000 }]);
+  });
+
+  it('piezas: conservan su id al guardarse (si es un id de verdad)', () => {
+    const id = '0b6f3c1e-1111-4222-8333-944455556666';
+    expect(readItems(form({ pieza_id_0: id, pieza_0: 'Chaqueta', pieza_id_1: 'inventado', pieza_1: 'Gorra' })).map((i) => i.id)).toEqual([id, undefined]);
+  });
+
+  it('señal: un importe ilegible es un error, no un borrado silencioso', () => {
+    const base = { titulo: 'Gira' };
+    expect(readCustomData(form({ ...base, senal: 'cincuenta' }))).toEqual({ ok: false, error: 'senal' });
+    const empty = readCustomData(form({ ...base, senal: '' }));
+    expect(empty.ok && empty.data.deposit_cents).toBeNull();
+    const ok = readCustomData(form({ ...base, senal: '500' }));
+    expect(ok.ok && ok.data.deposit_cents).toBe(50000);
+  });
+
+  it('errores de la base → código corto exacto (invalid_customer no es invalid_custom)', () => {
+    expect(errorCode('invalid_customer')).toBe('invalid_customer');
+    expect(errorCode('invalid_custom')).toBe('invalid_custom');
+    expect(errorCode('invalid_quote')).toBe('invalid_quote');
+    expect(errorCode('invalid_items')).toBe('invalid_items');
+    expect(errorCode('duplicate key value violates unique constraint')).toBe('error');
   });
 
   it('euros del panel con punto de miles', async () => {

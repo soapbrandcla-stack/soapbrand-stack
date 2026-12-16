@@ -7,17 +7,10 @@ import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
 import { currentStaff } from '@/modules/panel/auth';
 import { supabaseUser } from '@/lib/supabase-server';
-import { canMove, CONSENT_VIA, type Stage } from './domain';
+import { CONSENT_VIA } from './domain';
+import { errorCode } from './errors';
 import { EMAIL_RE } from '@/lib/email';
 import { readCustomData, readCustomer, readItems, readNewCustom, readQuoteLines } from './forms';
-
-const KNOWN = ['forbidden', 'custom_closed', 'reason_required', 'reopen_to_solicitud', 'quote_required', 'invalid_stage',
-  'quote_locked', 'invalid_email', 'invalid_note', 'invalid_custom', 'invalid_customer', 'unknown_customer', 'unknown_custom', 'invalid_consent', 'invalid_preferences'];
-
-/** Error de la base → código corto para la URL (?error=…). */
-function code(message: string): string {
-  return KNOWN.find((k) => message.includes(k)) ?? 'error';
-}
 
 async function call(fn: string, args: Record<string, unknown>, back: string): Promise<unknown> {
   const me = await currentStaff();
@@ -27,7 +20,7 @@ async function call(fn: string, args: Record<string, unknown>, back: string): Pr
   const { data, error } = await db.rpc(fn, args);
   if (error) {
     console.error(`panel: ${fn}`, error.message);
-    redirect(`${back}${back.includes('?') ? '&' : '?'}error=${code(error.message)}`);
+    redirect(`${back}${back.includes('?') ? '&' : '?'}error=${errorCode(error.message)}`);
   }
   return data;
 }
@@ -85,14 +78,10 @@ export async function createCustom(f: FormData): Promise<void> {
 
 export async function moveCustom(f: FormData): Promise<void> {
   const id = idOf(f);
-  const to = String(f.get('fase') ?? '') as Stage;
+  const to = String(f.get('fase') ?? '');
   const reason = String(f.get('motivo') ?? '').trim().slice(0, 300);
-  const from = String(f.get('desde') ?? '') as Stage;
-  const quote = String(f.get('presupuesto') ?? '');
-  const back = String(f.get('volver') ?? '') === 'tablero' ? '/panel/customs' : `/panel/customs/${id}`;
-  // Comprobación rápida con la regla compartida; la base decide igualmente.
-  const pre = canMove({ stage: from, quote_cents: quote ? Number(quote) : null }, to, reason);
-  if (!pre.ok) redirect(`${back}?error=${pre.error}`);
+  const back = `/panel/customs/${id}`;
+  // La regla (canMove en TS, admin_crm_custom_move en SQL) la aplica la base con los datos de verdad.
   await call('admin_crm_custom_move', { p_id: id, p_stage: to, p_reason: reason || null }, back);
   revalidatePath('/panel/customs');
   revalidatePath(`/panel/customs/${id}`);
@@ -120,7 +109,9 @@ export async function saveCustom(f: FormData): Promise<void> {
   } else if (part === 'piezas') {
     data = { items: readItems(f) };
   } else {
-    data = readCustomData(f);
+    const d = readCustomData(f);
+    if (!d.ok) redirect(`/panel/customs/${id}?error=${d.error}`);
+    data = d.data;
   }
   await call('admin_crm_custom_save', { p_id: id, p_data: data }, `/panel/customs/${id}`);
   revalidatePath('/panel/customs');

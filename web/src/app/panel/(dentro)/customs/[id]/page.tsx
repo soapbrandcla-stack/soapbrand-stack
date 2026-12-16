@@ -4,7 +4,7 @@ import { Flash } from '@/components/panel/Flash';
 import { addCustomNote, moveCustom, saveCustom } from '@/modules/crm/actions';
 import {
   attention, customCode, euros, fmtHours, ITEM_STATUS_LABEL, KIND_LABEL, nextStage, pct, profitability, shortDate,
-  STAGE_LABEL, STAGES, type ItemStatus, type Stage,
+  STAGE_LABEL, STAGES, type CustomItem, type ItemStatus, type Stage,
 } from '@/modules/crm/domain';
 import { getCustom } from '@/modules/crm/source';
 import { requireStaff } from '@/modules/panel/auth';
@@ -29,12 +29,10 @@ export default async function Custom({ params, searchParams }: { params: Promise
   const deposit = c.deposit_cents ?? (c.quote_cents ? Math.round(c.quote_cents / 2) : null);
   const pending = c.quote_cents == null ? null : c.paid_at ? 0 : c.quote_cents - (c.deposit_paid_at ? deposit ?? 0 : 0);
   const quoteRows = [...c.quote_lines, ...Array.from({ length: 3 }, () => ({ concept: '', cents: null as number | null }))];
-  const itemRows = [...c.items, ...Array.from({ length: 2 }, () => ({ name: '', status: 'cola' as ItemStatus, hours_planned: 0, hours_real: 0, material_cents: 0 }))];
+  const itemRows: CustomItem[] = [...c.items, ...Array.from({ length: 2 }, () => ({ name: '', status: 'cola' as ItemStatus, hours_planned: 0, hours_real: 0, material_cents: 0 }))];
   const hidden = (
     <>
       <input type="hidden" name="id" value={c.id} />
-      <input type="hidden" name="desde" value={c.stage} />
-      <input type="hidden" name="presupuesto" value={c.quote_cents ?? ''} />
     </>
   );
   return (
@@ -103,7 +101,10 @@ export default async function Custom({ params, searchParams }: { params: Promise
                   <tbody>
                     {itemRows.map((it, i) => (
                       <tr key={i}>
-                        <td><input className="pn-in is-name" name={`pieza_${i}`} defaultValue={it.name} aria-label={`Pieza ${i + 1}`} maxLength={160} /></td>
+                        <td>
+                          {it.id && <input type="hidden" name={`pieza_id_${i}`} value={it.id} />}
+                          <input className="pn-in is-name" name={`pieza_${i}`} defaultValue={it.name} aria-label={`Pieza ${i + 1}`} maxLength={160} />
+                        </td>
                         <td>
                           <select className="pn-in" name={`estado_${i}`} defaultValue={it.status} aria-label={`Estado de la pieza ${i + 1}`}>
                             {(Object.keys(ITEM_STATUS_LABEL) as ItemStatus[]).map((s) => <option key={s} value={s}>{ITEM_STATUS_LABEL[s]}</option>)}
