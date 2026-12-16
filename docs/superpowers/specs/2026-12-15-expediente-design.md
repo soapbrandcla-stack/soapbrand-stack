@@ -11,7 +11,7 @@ Web para **clientes particulares** (el portfolio para empresas es otro proyecto,
 - Identidad: fondo negro, **neón rojo** (`#ff3a2f`), **Pinyon Script** para nombres de colecciones y piezas, IBM Plex Sans / Mono para el resto. Motion con propósito (neón que parpadea una vez al entrar, franja en movimiento, sello «VENDIDA», lavadora girando), respetando `prefers-reduced-motion`. Nada noventero: el neón es luz, no decoración.
 - Secciones: **Colecciones · Biografía · Diseño gráfico · Archivo · Market · Customs**, más la **lavadora** (drops con contraseña).
 - **Market:** solo piezas disponibles, de unidades limitadas o únicas, con «QUEDAN n» y «X personas mirando». Lo agotado pasa al **Archivo** con el sello VENDIDA.
-- **Pago:** Stripe Checkout con tarjeta, Link, **PayPal y Bizum** (Bizum: pedir acceso en el panel de Stripe y mostrar el NIF en la web).
+- **Pago:** Stripe Checkout con tarjeta, Link y **PayPal**. Bizum queda fuera (16/12): exigiría mostrar el NIF en la web, y no se va a publicar.
 
 ## No objetivos (fase 1)
 

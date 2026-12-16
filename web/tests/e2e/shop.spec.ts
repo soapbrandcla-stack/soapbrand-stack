@@ -37,7 +37,7 @@ test('en modo demo el checkout avisa de que el pago no está activo', async ({ p
   await expect(page.getByText('El pago no está activo')).toBeVisible();
   await expect(page.getByRole('button', { name: /Pagar/ })).toBeDisabled();
   // El botón no promete solo tarjeta: los métodos de pago se dicen claros.
-  await expect(page.getByText('Tarjeta, Link, PayPal o Bizum')).toBeVisible();
+  await expect(page.getByText('Tarjeta, Link o PayPal')).toBeVisible();
   await expect(page.getByText('1 línea', { exact: true })).toBeVisible();
 });
 
