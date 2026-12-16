@@ -39,7 +39,7 @@ export type OrderDetail = Omit<OrderRow, 'lines'> & {
   carrier: string | null; shipped_at: string | null; delivered_at: string | null;
   refund_requested_by: string | null; internal_note: string | null;
   lines: OrderLine[];
-  customer: { id: string; name: string; email: string; orders_count: number; waitlist_count: number; anonymized: boolean } | null;
+  customer: { id: string; name: string; email: string; nth: number; waitlist_count: number; anonymized: boolean } | null;
   refunds: OrderRefund[]; events: OrderEvent[];
   /** Comisión de la pasarela, si se conoce (llega con Finanzas; hoy solo en los datos de ejemplo). */
   fee_cents?: number | null;

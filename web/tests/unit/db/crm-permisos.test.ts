@@ -34,10 +34,14 @@ describe('permisos de las funciones admin_*', () => {
     const names = fns.map((f) => f.name);
     for (const n of ['admin_crm_customers', 'admin_crm_customer', 'admin_crm_customs', 'admin_crm_custom', 'admin_crm_customer_save',
       'admin_crm_customer_note', 'admin_crm_customer_forget', 'admin_crm_custom_create', 'admin_crm_custom_move',
-      'admin_crm_custom_note', 'admin_crm_custom_save']) expect(names).toContain(n);
+      'admin_crm_custom_note', 'admin_crm_custom_save', 'admin_orders', 'admin_order', 'admin_order_set_status',
+      'admin_orders_mark_shipped', 'admin_order_tracking', 'admin_order_note', 'admin_order_refund_request',
+      'admin_order_refund_record', 'admin_orders_export']) expect(names).toContain(n);
   });
 
-  // Hoy todas son de dueño y tienda. Cuando llegue una para el taller, sácala de esta lista a propósito.
+  // Lo único que el taller puede usar: ver pedidos (spec general, «Roles»). Si llega otra, añádela aquí a propósito.
+  const TALLER = ['admin_orders', 'admin_order'];
+
   const personas: [string, () => string | null, string][] = [
     ['taller con segundo factor', () => ids.workshop!, 'aal2'],
     ['dueño sin segundo factor', () => ids.owner!, 'aal1'],
@@ -48,10 +52,24 @@ describe('permisos de las funciones admin_*', () => {
   for (const [who, user, aal] of personas) {
     it(`${who}: todas fallan con forbidden`, async () => {
       for (const f of fns) {
+        if (who.startsWith('taller') && TALLER.includes(f.name)) continue;
         await expect(asUser(db, user(), `select ${f.call}`, [], aal), f.name).rejects.toThrow(/forbidden/);
       }
     });
   }
+
+  it('taller: ve pedidos y nada más', async () => {
+    for (const n of TALLER) {
+      const f = fns.find((x) => x.name === n)!;
+      await expect(asUser(db, ids.workshop!, `select ${f.call}`), n).resolves.toBeDefined();
+    }
+  });
+
+  it('registrar un reembolso es solo del dueño; pedirlo, también de la tienda', async () => {
+    await expect(asUser(db, ids.shop!, `select public.admin_order_refund_record($1::uuid, 100, 're_x')`, [randomUUID()])).rejects.toThrow(/forbidden/);
+    await expect(asUser(db, ids.owner!, `select public.admin_order_refund_record($1::uuid, 100, 're_x')`, [randomUUID()])).rejects.toThrow(/unknown_order/);
+    await expect(asUser(db, ids.shop!, `select public.admin_order_refund_request($1::uuid, null)`, [randomUUID()])).rejects.toThrow(/unknown_order/);
+  });
 
   it('anónimo: ni siquiera puede ejecutarlas', async () => {
     for (const f of fns) await expect(as(db, 'anon', `select ${f.call}`), f.name).rejects.toThrow(/permission denied/);
