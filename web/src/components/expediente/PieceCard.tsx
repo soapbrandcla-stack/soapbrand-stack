@@ -3,6 +3,7 @@ import { formatEuros } from '@/lib/money';
 import { watchers, type MarketItem } from '@/modules/catalog/market';
 import type { CatalogView } from '@/modules/catalog/view';
 import { FotoPendiente } from '../FotoPendiente';
+import { FotoReal } from '../FotoReal';
 
 /** Una pieza como parte de incidencia: número, unidades, foto real (o «Foto pendiente»), nombre en script y su insulto. */
 export function PieceCard({ item, view, index }: { item: MarketItem; view: CatalogView; index: number }) {
@@ -18,7 +19,7 @@ export function PieceCard({ item, view, index }: { item: MarketItem; view: Catal
       </div>
       <div className="x-card-pic">
         {photo
-          ? <img src={photo.url} alt={photo.alt || product.name} loading="lazy" />
+          ? <FotoReal photo={photo} alt={photo.alt || product.name} sizes="(max-width: 640px) 100vw, (max-width: 1100px) 50vw, 420px" fallback={<FotoPendiente label={product.name} />} />
           : <FotoPendiente label={product.name} />}
       </div>
       <h3>{product.name}</h3>

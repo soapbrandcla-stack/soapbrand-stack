@@ -1,6 +1,8 @@
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { PieceCard } from '@/components/expediente/PieceCard';
+import { FotoPendiente } from '@/components/FotoPendiente';
+import { FotoReal } from '@/components/FotoReal';
 import { Flash } from '@/components/panel/Flash';
 import { CostCard, FichaCard, optionLabel } from '@/components/panel/PieceForm';
 import { StockAdjust } from '@/components/panel/StockAdjust';
@@ -85,7 +87,7 @@ export default async function Pieza({ params, searchParams }: { params: Promise<
                 {p.images.map((img, i) => (
                   <li key={img.id}>
                     <figure className="pn-photo">
-                      <img src={img.url} alt={img.alt} width={300} height={400} loading="lazy" />
+                      <FotoReal photo={img} sizes="(max-width: 899px) 45vw, 200px" fallback={<FotoPendiente label={`${img.alt} (la foto no es del bucket del proyecto)`} className="" />} />
                       <figcaption>
                         <span>{i === 0 ? <strong className="pn-m">Portada · </strong> : null}{img.alt}</span>
                         <span className="pn-actions">

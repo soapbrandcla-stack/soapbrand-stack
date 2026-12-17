@@ -127,7 +127,8 @@ test('pedido #1042: cobrado sin stock, reembolso con confirmación (sin JS) y en
   await expect(page.getByRole('heading', { level: 1, name: /Pedido #1042/ })).toBeVisible();
   await expect(page.getByRole('alert').filter({ hasText: 'Cobrado sin stock.' })).toBeVisible();
   await expect(page.getByRole('alert').filter({ hasText: 'Cobrado sin stock.' })).toContainText('solo si tienes otra pieza');
-  await expect(page.getByText('Foto pendiente')).toBeVisible();
+  // Sin foto real: el hueco (borde discontinuo, sin texto, marcado TODO-MATERIAL).
+  await expect(page.locator('.pn-thumb.is-empty[data-todo="TODO-MATERIAL"]').first()).toBeVisible();
   await expect(page.getByRole('link', { name: /Ver ficha/ })).toHaveAttribute('href', '/panel/clientes/c-iker');
   await expect(page.getByRole('link', { name: 'Escribir al cliente' })).toHaveAttribute('href', /^mailto:iker\.s%40correo\.es\?subject=/);
   await page.getByRole('link', { name: 'Reembolsar 78 €' }).click();

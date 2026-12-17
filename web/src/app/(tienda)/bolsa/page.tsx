@@ -1,5 +1,6 @@
 import Link from 'next/link';
 import { FotoPendiente } from '@/components/FotoPendiente';
+import { FotoReal } from '@/components/FotoReal';
 import { formatEuros } from '@/lib/money';
 import { getCatalog } from '@/modules/catalog/source';
 import { setBagQuantity } from '@/modules/checkout/actions';
@@ -30,7 +31,7 @@ export default async function Bolsa({ searchParams }: { searchParams: Promise<{ 
           {bag.lines.map((l) => (
             <div key={l.variantId} className="tk-line" data-testid="bag-line">
               {view.imagesOf(l.product)[0]
-                ? <img className="tk-art" src={view.imagesOf(l.product)[0]!.url} alt="" width={56} height={70} loading="lazy" style={{ aspectRatio: '4 / 5', objectFit: 'cover' }} />
+                ? <FotoReal photo={view.imagesOf(l.product)[0]!} alt="" className="tk-art" sizes="56px" fallback={<FotoPendiente decorative />} />
                 : <FotoPendiente decorative />}
               <div>
                 <Link href={`/p/${l.product.slug}`}>{l.product.name}</Link>

@@ -3,6 +3,7 @@ import { formatEuros } from '@/lib/money';
 import type { Product } from '@/modules/catalog/domain';
 import type { CatalogView } from '@/modules/catalog/view';
 import { FotoPendiente } from './FotoPendiente';
+import { FotoReal } from './FotoReal';
 
 /** Una pieza colgada de la barra. Con fotos reales enseña la primera; si no, «Foto pendiente» (nunca el mockup). */
 export function ProductCard({ product, view }: { product: Product; view: CatalogView }) {
@@ -15,7 +16,7 @@ export function ProductCard({ product, view }: { product: Product; view: Catalog
       <span className="tk-piece-art">
         {n === 0 ? <span className="tk-sticker is-out">Agotado</span> : n <= 3 ? <span className="tk-sticker">Últimas</span> : null}
         {photo
-          ? <img src={photo.url} alt="" loading="lazy" />
+          ? <FotoReal photo={photo} alt="" sizes="(max-width: 820px) 50vw, 280px" fallback={<FotoPendiente decorative />} />
           : <FotoPendiente decorative />}
       </span>
       <span className="tk-piece-name">{product.name}</span>

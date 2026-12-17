@@ -1,4 +1,5 @@
 import type { NextConfig } from 'next';
+import { photoRemotePattern } from './src/modules/catalog/photos';
 
 const securityHeaders = [
   { key: 'X-Content-Type-Options', value: 'nosniff' },
@@ -17,6 +18,9 @@ const nextConfig: NextConfig = {
   // next/image sirve AVIF si el navegador lo acepta y si no WebP.
   // Pocos anchos (menos variantes que optimizar en Vercel) y caché larga: las fotos no cambian de URL.
   images: {
+    // Fotos reales de las piezas: solo el bucket «productos» del propio proyecto (lo demás no se optimiza ni se pinta).
+    // Las fotos editoriales locales (/colecciones/…) no necesitan nada.
+    remotePatterns: [photoRemotePattern(process.env.NEXT_PUBLIC_SUPABASE_URL)].filter((p) => p !== null),
     formats: ['image/avif', 'image/webp'],
     deviceSizes: [640, 828, 1080, 1440, 2048],
     imageSizes: [128, 256, 384],
