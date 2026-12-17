@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  BATCH_NAME_RE, dropDatesError, dropKpis, isoToMadridLocal, KEY_ALPHABET, keysCsv, madridLocalToIso, nextDrop, normalizeKey, formatKey,
+  BATCH_NAME_RE, dropDatesError, dropKpis, isoToMadridLocal, KEY_ALPHABET, keysCsv, madridLocalToIso, nextDrop, dropReminder, normalizeKey, formatKey,
   phaseSteps, PHASE_LABEL, waitlistCsv, type DropFacts,
 } from '@/modules/drops/domain';
 import { readBatch, readDrop, readNotice } from '@/modules/drops/forms';
@@ -82,6 +82,17 @@ describe('KPIs y drop próximo', () => {
     ];
     expect(nextDrop(list, now)?.id).toBe('c');
     expect(nextDrop([list[0]!], now)).toBeNull();
+  });
+});
+
+describe('recordatorio del Inicio', () => {
+  it('fecha de apertura, lista de espera con consentimiento y estado del aviso', () => {
+    const d = D({ opens_at: '2026-12-20T19:00:00Z', waitlist_consent: 214, notice: null });
+    expect(dropReminder(d)).toEqual({ title: 'Sweet Temptation abre el 20 dic', detail: '214 personas en lista de espera. Aviso sin programar.' });
+    expect(dropReminder({ ...d, waitlist_consent: 1 }).detail).toMatch(/^1 persona en lista/);
+    expect(dropReminder({ ...d, waitlist_consent: 0 }).detail).toMatch(/^Nadie en lista/);
+    const programado = dropReminder({ ...d, notice: { subject: 'x', scheduled_for: '2026-12-19T10:00:00Z', updated_at: '2026-12-15T10:00:00Z' } });
+    expect(programado.detail).toContain('Aviso programado para el 19 dic (envío real no activo).');
   });
 });
 

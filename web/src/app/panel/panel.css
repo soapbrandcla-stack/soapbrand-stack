@@ -324,6 +324,18 @@ a.pn-piece:hover .pn-piece-name { color: var(--pn-neon); }
 .pn-mail-cta { display: inline-block; padding: 8px 14px; background: var(--pn-neon); color: var(--pn-bg); font: 600 12px var(--mono); letter-spacing: .08em; text-transform: uppercase; }
 @media (min-width: 900px) { .pn-drop-title { font-size: 64px; } .pn-drop-title.is-small { font-size: 36px; } }
 
+/* ---------- inicio: ventas ---------- */
+.pn-ok { color: var(--pn-ok); }
+.pn-hot { color: var(--pn-neon) !important; }
+.pn-sales { display: flex; flex-direction: column; gap: 14px; }
+.pn-sales h2 { margin: 0; }
+.pn-sales-total { display: flex; flex-wrap: wrap; align-items: baseline; gap: 12px; margin: 0; }
+.pn-sales-total strong { font-size: 28px; font-weight: 500; }
+.pn-bars { display: flex; align-items: flex-end; gap: 3px; height: 160px; border-bottom: 1px solid var(--pn-line); }
+.pn-bars span { flex: 1; min-width: 2px; background: var(--pn-neon); opacity: .85; }
+.pn-sales-split { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; padding-top: 8px; border-top: 1px solid var(--pn-line2); }
+.pn-sales-split dd { margin: 0; font-size: 18px; }
+
 /* Va al final para ganar a las reglas de base (mismo peso, orden posterior). */
 /* ---------- menú lateral desde 900 px ---------- */
 @media (min-width: 900px) {

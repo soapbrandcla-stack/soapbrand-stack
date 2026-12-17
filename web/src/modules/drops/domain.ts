@@ -110,6 +110,14 @@ export function nextDrop<T extends Pick<DropFacts, 'draft' | 'opens_at' | 'phase
     .sort((a, b) => new Date(a.opens_at!).getTime() - new Date(b.opens_at!).getTime())[0] ?? null;
 }
 
+/** Fila de «Lo urgente» del Inicio: «Sweet Temptation abre el 20 dic» + «214 personas en lista de espera. Aviso sin programar.» */
+export function dropReminder(d: Pick<DropFacts, 'name' | 'opens_at' | 'waitlist_consent' | 'notice'>): { title: string; detail: string } {
+  const n = d.waitlist_consent;
+  const list = n ? `${n.toLocaleString('es-ES')} ${n === 1 ? 'persona' : 'personas'} en lista de espera.` : 'Nadie en lista de espera todavía.';
+  const notice = d.notice?.scheduled_for ? `Aviso programado para el ${shortDate(d.notice.scheduled_for)} (envío real no activo).` : 'Aviso sin programar.';
+  return { title: `${d.name} abre el ${shortDate(d.opens_at)}`, detail: `${list} ${notice}` };
+}
+
 // ---------------------------------------------------------------------------
 // Llaves
 // ---------------------------------------------------------------------------
