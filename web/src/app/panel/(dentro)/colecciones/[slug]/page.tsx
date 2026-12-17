@@ -129,7 +129,7 @@ export default async function Coleccion({ params, searchParams }: { params: Prom
             <h2 id="exportar">Exportar lista de espera</h2>
             <p className="pn-dim pn-small">Solo quien dio su consentimiento para este drop. CSV para Excel; queda apuntado quién lo descarga.</p>
             {write && (me.demo
-              ? <p className="pn-dim pn-small">Modo demo: no hay lista de espera de verdad que exportar.</p>
+              ? <p className="pn-dim pn-small">En la demostración no hay lista de espera de verdad que exportar.</p>
               : <a className="pn-btn" href={`/panel/colecciones/${d.slug}/lista-de-espera`} download>Exportar CSV ({d.waitlist_consent})</a>)}
           </section>
 

@@ -277,8 +277,23 @@ test('colecciones: el próximo drop con su línea de fases; la ficha genera llav
   const aviso = page.getByRole('region', { name: 'Aviso a la lista de espera' });
   await expect(aviso.getByText(/El envío real no está activo/)).toBeVisible();
   await expect(aviso.getByRole('figure', { name: 'Vista previa del correo' })).toContainText('Abrimos Sweet Temptation. Lo sentimos.');
+  await expect(aviso.getByRole('figure', { name: 'Vista previa del correo' })).toContainText('Darme de baja de este aviso');
+  await expect(aviso.getByRole('figure', { name: 'Vista previa del correo' })).not.toContainText('responde «baja»');
   await aviso.getByRole('button', { name: /Programar/ }).click();
   await expect(page.getByText('Modo demo: no se guarda nada.')).toBeVisible();
+});
+
+test('colecciones: revocar pide confirmación y quitar a alguien de la lista de espera (demo: no guarda)', async ({ page }) => {
+  await page.goto('/panel/colecciones/sweet-temptation');
+  const fila = page.getByRole('row', { name: /ST-TIKTOK/ });
+  await expect(fila.getByRole('checkbox', { name: /Sí, revocar/ })).not.toBeChecked();
+  const quitar = page.getByRole('region', { name: 'Quitar de la lista de espera' });
+  await quitar.getByLabel('Email').fill('alguien@example.com');
+  await quitar.getByRole('checkbox', { name: 'Sí, quitarlo de esta lista' }).check();
+  await quitar.getByRole('button', { name: 'Quitar de la lista' }).click();
+  await expect(page.getByText('Modo demo: no se guarda nada.')).toBeVisible();
+  // En demo no hay lista de verdad: no se ofrece exportar.
+  await expect(page.getByRole('region', { name: 'Exportar lista de espera' }).getByText(/no hay lista de espera de verdad/)).toBeVisible();
 });
 
 test('colecciones: nueva colección y exportar la lista de espera (CSV a prueba de Excel, sin caché)', async ({ page, request }) => {
@@ -296,5 +311,7 @@ test('colecciones: nueva colección y exportar la lista de espera (CSV a prueba 
   const body = await res.body();
   expect([...body.subarray(0, 3)]).toEqual([0xef, 0xbb, 0xbf]);
   expect((await request.get('/panel/colecciones/no-existe/lista-de-espera')).status()).toBe(404);
+  // Un enlace desde otra web no dispara la exportación.
+  expect((await request.get('/panel/colecciones/sweet-temptation/lista-de-espera', { headers: { 'Sec-Fetch-Site': 'cross-site' } })).status()).toBe(403);
   expect((await page.goto('/panel/colecciones/no-existe'))!.status()).toBe(404);
 });

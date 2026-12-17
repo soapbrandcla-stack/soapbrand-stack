@@ -3,7 +3,8 @@ import { expect, test } from '@playwright/test';
 
 // Accesibilidad automática (WCAG 2.0/2.1/2.2 A y AA) en las páginas de la fase 1, en modo demo.
 // Rompe con violaciones «serious» o «critical»; las «moderate»/«minor» no paran la CI por ahora.
-const PAGES = ['/', '/market', '/archivo', '/colecciones', '/colecciones/organic-fusion', '/biografia', '/grafico', '/customs', '/bolsa', '/checkout', '/p/gorro-espuma', '/drops/locked-drop', '/drops/visual-pack-001'];
+const PAGES = ['/', '/market', '/archivo', '/colecciones', '/colecciones/organic-fusion', '/biografia', '/grafico', '/customs', '/bolsa', '/checkout', '/p/gorro-espuma', '/drops/locked-drop', '/drops/visual-pack-001',
+  `/lista-de-espera/confirmar?t=${'a'.repeat(64)}`, `/lista-de-espera/baja?t=9b2f4c1e-0000-4000-8000-000000000001.${'b'.repeat(64)}`, '/legal/cookies'];
 
 for (const path of PAGES) {
   test(`axe: ${path} sin fallos graves de accesibilidad`, async ({ page }) => {

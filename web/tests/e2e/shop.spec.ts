@@ -77,3 +77,40 @@ test('drop con llave: «Tengo llave» sin JS acaba en error controlado en demo; 
   // Sin llave no hay botón de compra en sus piezas.
   await expect(page.getByRole('button', { name: 'Añadir a la bolsa' })).toHaveCount(0);
 });
+
+test('lista de espera: abrir el enlace de confirmar o de baja no hace nada solo; el botón sí (en demo no guarda ni borra)', async ({ page }) => {
+  await page.goto(`/lista-de-espera/confirmar?t=${'a'.repeat(64)}`);
+  await expect(page.getByRole('heading', { level: 1, name: 'Confirmar el aviso' })).toBeVisible();
+  await page.getByRole('button', { name: 'Confirmar el aviso' }).click();
+  await expect(page).toHaveURL(/estado=demo/);
+  await expect(page.getByRole('heading', { level: 1, name: 'Modo demo' })).toBeVisible();
+  // Un enlace mal formado no enseña el botón.
+  await page.goto('/lista-de-espera/confirmar?t=nope');
+  await expect(page.getByRole('heading', { level: 1, name: 'Ese enlace ya no vale' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Confirmar el aviso' })).toHaveCount(0);
+
+  await page.goto(`/lista-de-espera/baja?t=9b2f4c1e-0000-4000-8000-000000000001.${'b'.repeat(64)}`);
+  await page.getByRole('button', { name: 'Darme de baja' }).click();
+  await expect(page).toHaveURL(/estado=demo/);
+  await page.goto('/lista-de-espera/baja?t=x');
+  await expect(page.getByRole('heading', { level: 1, name: 'Ese enlace no vale' })).toBeVisible();
+});
+
+test('baja con un clic (RFC 8058): el POST del cliente de correo responde; un GET solo lleva a la página', async ({ request }) => {
+  const t = `9b2f4c1e-0000-4000-8000-000000000001.${'b'.repeat(64)}`;
+  const post = await request.post(`/api/lista-de-espera/baja?t=${t}`, { form: { 'List-Unsubscribe': 'One-Click' } });
+  expect(post.status()).toBe(200);
+  expect(await post.text()).toContain('Modo demo');
+  const get = await request.get(`/api/lista-de-espera/baja?t=${t}`, { maxRedirects: 0 });
+  expect(get.status()).toBe(303);
+  expect(get.headers().location).toContain(`/lista-de-espera/baja?t=${t}`);
+});
+
+test('las políticas cuentan las cookies de las llaves y los registros de seguridad', async ({ page }) => {
+  await page.goto('/legal/cookies');
+  await expect(page.getByText(/sbx_llaves: .*24 horas/)).toBeVisible();
+  await expect(page.getByText(/sbx_sesion: .*24 horas/)).toBeVisible();
+  await page.goto('/legal/privacidad');
+  await expect(page.getByText(/Registros técnicos de seguridad/)).toBeVisible();
+  await expect(page.getByText(/6 meses después de que el drop pase al archivo/)).toBeVisible();
+});
