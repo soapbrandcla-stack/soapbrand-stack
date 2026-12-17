@@ -119,6 +119,8 @@ describe('ficha de pieza', () => {
       [piece({ cost: { materials_cents: -1, minutes: 0, packaging_cents: 0 } }), /invalid_cost/],
       [piece({ cost: { materials_cents: 100, minutes: 1.5, packaging_cents: 0 } }), /invalid_cost/],
       [piece({ slug: 'gorro-espuma' }), /slug_taken/],
+      // Un valor que no es sí/no da su error, no un «error» genérico de Postgres.
+      [piece({ show_left: 'quizá' }), /invalid_product/], [piece({ show_left: 1 }), /invalid_product/],
     ];
     for (const [data, err] of bad) await expect(save(shop, null, data), JSON.stringify(data).slice(0, 80)).rejects.toThrow(err);
     // Pieza única: siempre 1 unidad, diga lo que diga el formulario.
@@ -237,6 +239,7 @@ describe('tallas', () => {
       [{ options: { talla: 'L' }, sku: SEED.variants[0]!.sku, price_cents: 100 }, /sku_taken/],
       [{ options: { talla: 'M' }, sku: 'OF-HOO-M2', price_cents: 100 }, /variant_exists/],
       [{ options: { talla: 'L' }, sku: 'X-1', price_cents: 100, stock: 10 }, /edition_exceeded/],
+      [{ options: { talla: 'L' }, sku: 'X-1', price_cents: 100, active: 'quizá' }, /invalid_variant/],
     ];
     for (const [data, err] of bad) await expect(addVariant(shop, id, data), JSON.stringify(data)).rejects.toThrow(err);
     // El SKU se guarda en mayúsculas; la edición conserva el id.
@@ -344,6 +347,13 @@ describe('fotos', () => {
     const { id } = await draftWithSize();
     for (let i = 0; i < 12; i++) await addImg(shop, id, IMG(id), `Foto ${i}`);
     await expect(addImg(shop, id, IMG(id), 'Una más')).rejects.toThrow(/too_many_images/);
+  });
+});
+
+describe('rendimiento', () => {
+  it('las vendidas de cada talla se cuentan con índice (admin_market la mira por cada talla)', async () => {
+    const idx = await db.query<{ indexdef: string }>(`select indexdef from pg_indexes where schemaname = 'public' and tablename = 'order_lines'`);
+    expect(idx.rows.some((r) => /\(variant_id\)/.test(r.indexdef))).toBe(true);
   });
 });
 

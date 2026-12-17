@@ -50,6 +50,8 @@ create table public.stock_movements (
   at timestamptz not null default now()
 );
 create index stock_movements_variant_idx on public.stock_movements (variant_id, at desc);
+-- Vendidas por talla (private.variant_sold, una vez por talla en admin_market).
+create index if not exists order_lines_variant_idx on public.order_lines (variant_id);
 
 -- Tamaño real de cada foto (la recodifica el servidor: WebP, lado largo ≤ 2400 px).
 -- La tienda lo usa para reservar su hueco. Las filas antiguas (si las hubiera) quedan sin tamaño.
@@ -423,7 +425,7 @@ declare
   v_id uuid;
 begin
   perform private.require_role(array['dueno', 'tienda']);
-  if jsonb_typeof(p_data) is distinct from 'object' then
+  if jsonb_typeof(p_data) is distinct from 'object' or coalesce(jsonb_typeof(p_data -> 'show_left'), 'null') not in ('boolean', 'null') then
     raise exception 'invalid_product' using errcode = '22023';
   end if;
   if v_slug !~ '^[a-z0-9]+(-[a-z0-9]+)*$' or char_length(v_slug) not between 3 and 80 then
@@ -462,9 +464,14 @@ begin
   end if;
 
   if p_id is null then
-    insert into public.products (slug, drop_id, artwork_id, support_id, name, description, care, status, edition, edition_size, show_left)
-    values (v_slug, v_drop, v_art, v_support, v_name, v_desc, v_care, 'draft', v_edition, v_size, coalesce((p_data ->> 'show_left')::boolean, true))
-    returning * into v_p;
+    begin
+      insert into public.products (slug, drop_id, artwork_id, support_id, name, description, care, status, edition, edition_size, show_left)
+      values (v_slug, v_drop, v_art, v_support, v_name, v_desc, v_care, 'draft', v_edition, v_size, coalesce((p_data ->> 'show_left')::boolean, true))
+      returning * into v_p;
+    exception when unique_violation then
+      -- Dos altas a la vez con la misma URL: la segunda llega aquí, no al exists de arriba.
+      raise exception 'slug_taken' using errcode = '22023';
+    end;
     v_id := v_p.id;
     v_before := null;
   else
@@ -482,10 +489,14 @@ begin
       raise exception 'support_locked' using errcode = '22023';
     end if;
     v_before := private.product_audit_view(p_id);
-    update public.products set slug = v_slug, name = v_name, drop_id = v_drop, artwork_id = v_art, support_id = v_support,
-      description = v_desc, care = v_care, edition = v_edition, edition_size = v_size,
-      show_left = coalesce((p_data ->> 'show_left')::boolean, show_left), updated_at = now()
-    where id = p_id;
+    begin
+      update public.products set slug = v_slug, name = v_name, drop_id = v_drop, artwork_id = v_art, support_id = v_support,
+        description = v_desc, care = v_care, edition = v_edition, edition_size = v_size,
+        show_left = coalesce((p_data ->> 'show_left')::boolean, show_left), updated_at = now()
+      where id = p_id;
+    exception when unique_violation then
+      raise exception 'slug_taken' using errcode = '22023';
+    end;
     -- Bajar las unidades de la edición por debajo de lo que ya hay (stock + vendidas) no cuadra.
     if private.edition_room(p_id) < 0 then
       raise exception 'edition_exceeded' using errcode = '22023';
@@ -583,7 +594,7 @@ begin
   if not found then
     raise exception 'unknown_product' using errcode = '22023';
   end if;
-  if jsonb_typeof(p_data) is distinct from 'object' then
+  if jsonb_typeof(p_data) is distinct from 'object' or coalesce(jsonb_typeof(p_data -> 'active'), 'null') not in ('boolean', 'null') then
     raise exception 'invalid_variant' using errcode = '22023';
   end if;
   select s.options into v_keys from public.supports s where s.id = v_p.support_id;
@@ -615,10 +626,15 @@ begin
       raise exception 'invalid_adjust' using errcode = '22023';
     end if;
     v_stock := coalesce((p_data ->> 'stock')::integer, 0);
-    insert into public.variants (product_id, sku, options, price_cents, stock, active, position)
-    values (p_product, v_sku, v_options, v_price, v_stock, coalesce((p_data ->> 'active')::boolean, true),
-            (select coalesce(max(position), 0) + 1 from public.variants where product_id = p_product))
-    returning * into v_v;
+    begin
+      insert into public.variants (product_id, sku, options, price_cents, stock, active, position)
+      values (p_product, v_sku, v_options, v_price, v_stock, coalesce((p_data ->> 'active')::boolean, true),
+              (select coalesce(max(position), 0) + 1 from public.variants where product_id = p_product))
+      returning * into v_v;
+    exception when unique_violation then
+      -- El único unique de variants es el SKU (dos altas a la vez con el mismo).
+      raise exception 'sku_taken' using errcode = '22023';
+    end;
     if v_p.edition_size is not null and private.edition_room(p_product) < 0 then
       raise exception 'edition_exceeded' using errcode = '22023';
     end if;
@@ -632,9 +648,13 @@ begin
       raise exception 'unknown_variant' using errcode = '22023';
     end if;
     v_before := private.variant_audit_view(p_id);
-    update public.variants set sku = v_sku, options = v_options, price_cents = v_price,
-      active = coalesce((p_data ->> 'active')::boolean, active)
-    where id = p_id;
+    begin
+      update public.variants set sku = v_sku, options = v_options, price_cents = v_price,
+        active = coalesce((p_data ->> 'active')::boolean, active)
+      where id = p_id;
+    exception when unique_violation then
+      raise exception 'sku_taken' using errcode = '22023';
+    end;
     perform private.log('variant_save', p_id, private.diff(v_before, private.variant_audit_view(p_id)) || jsonb_build_object('product_id', p_product));
   end if;
   update public.products set updated_at = now() where id = p_product;
@@ -660,11 +680,17 @@ begin
   if char_length(v_reason) not between 3 and 200 then
     raise exception 'adjust_reason' using errcode = '22023';
   end if;
+  -- Primero la pieza y luego la talla (el mismo orden que admin_variant_save, sin
+  -- interbloqueos): dos ajustes a la vez en tallas distintas no pasan los dos el
+  -- límite de la edición. Y la talla, como checkout_create, para leer bien las reservas.
+  select * into v_p from public.products where id = (select product_id from public.variants where id = p_variant) for update;
+  if not found then
+    raise exception 'unknown_variant' using errcode = '22023';
+  end if;
   select * into v_v from public.variants where id = p_variant for update;
   if not found then
     raise exception 'unknown_variant' using errcode = '22023';
   end if;
-  select * into v_p from public.products where id = v_v.product_id;
   v_new := case when p_mode = 'set' then p_value else v_v.stock::bigint + p_value end;
   if v_new < 0 then
     raise exception 'invalid_adjust' using errcode = '22023';
