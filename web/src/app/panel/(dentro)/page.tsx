@@ -4,8 +4,11 @@ import { attention, BOARD, customCode, customerStats, euros, madrid, pipelineSta
 import { listCustomers, listCustoms } from '@/modules/crm/source';
 import { lastUnitSizes, pieceState } from '@/modules/market/domain';
 import { listMarket } from '@/modules/market/source';
+import { dropReminder, nextDrop } from '@/modules/drops/domain';
+import { dropsNow, listDrops } from '@/modules/drops/source';
 import { canWriteOrders, STATUS_LABEL } from '@/modules/orders/domain';
-import { listOrders } from '@/modules/orders/source';
+import { deltaText, parseRange, RANGES, type HomeSales, type RangeKey } from '@/modules/orders/sales';
+import { homeSales, listOrders } from '@/modules/orders/source';
 import { canSee, requireStaff } from '@/modules/panel/auth';
 
 const SALUDOS = [
@@ -15,16 +18,21 @@ const SALUDOS = [
 ];
 const DIAS = ['Domingo', 'Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado'];
 
-export default async function Inicio({ searchParams }: { searchParams: Promise<{ 'sin-permiso'?: string; aviso?: string }> }) {
+export default async function Inicio({ searchParams }: { searchParams: Promise<{ 'sin-permiso'?: string; aviso?: string; ventas?: string }> }) {
   const me = await requireStaff('inicio');
   const sp = await searchParams;
   const now = new Date();
   const crm = canSee(me.role, 'customs');
   const shop = canSee(me.role, 'pedidos');
   const stock = canSee(me.role, 'market');
-  const [customs, customers, orders, market] = await Promise.all([
+  // Ventas y drops: dueño y tienda (admin_home_sales / admin_drops). El taller no ve dinero.
+  const money = canSee(me.role, 'colecciones');
+  const [customs, customers, orders, market, sales, drops] = await Promise.all([
     crm ? listCustoms() : [], crm ? listCustomers() : [], shop ? listOrders() : null, stock ? listMarket() : null,
+    money ? homeSales() : null, money ? listDrops() : null,
   ]);
+  const range = parseRange(sp.ventas);
+  const coming = drops ? nextDrop(drops.drops, dropsNow()) : null;
   // Piezas a la venta con alguna talla en su última unidad (datos reales del Market).
   const lastUnit = (market?.pieces ?? []).filter((x) => pieceState(x) === 'last').map((x) => ({ x, sizes: lastUnitSizes(x) }));
   const toPrepare = (orders?.counts.paid ?? 0) + (orders?.counts.preparing ?? 0);
@@ -34,6 +42,7 @@ export default async function Inicio({ searchParams }: { searchParams: Promise<{
   const c = customerStats(customers, now);
   const open = customs.filter((x) => x.stage !== 'cobrado' && x.stage !== 'perdido');
   const urgent = customs.map((x) => ({ x, why: attention(x, now) })).filter((u) => u.why);
+  const nUrgent = urgent.length + review.length + lastUnit.length + (coming ? 1 : 0);
   const { hour, weekday, day } = madrid(now);
   return (
     <>
@@ -53,16 +62,22 @@ export default async function Inicio({ searchParams }: { searchParams: Promise<{
       {crm ? (
         <>
           <section aria-label="Resumen"><dl className="pn-kpis">
-            {shop && <div className="pn-card pn-kpi"><dt className="pn-m">Por preparar</dt><dd><strong>{toPrepare}</strong></dd><dd className="pn-dim"><Link href="/panel/pedidos?estado=paid">{toPrepare === 1 ? 'pedido' : 'pedidos'} pagados o en preparación</Link></dd></div>}
-            <div className="pn-card pn-kpi"><dt className="pn-m">Customs abiertos</dt><dd><strong>{open.length}</strong></dd><dd className="pn-dim">{euros(p.openCents)} en juego</dd></div>
-            <div className="pn-card pn-kpi"><dt className="pn-m">Lo urgente</dt><dd><strong>{urgent.length + review.length + lastUnit.length}</strong></dd><dd className="pn-dim">Entregas cerca, presupuestos sin respuesta y últimas unidades</dd></div>
-            <div className="pn-card pn-kpi"><dt className="pn-m">Clientes</dt><dd><strong>{c.total}</strong></dd><dd className="pn-dim">+{c.newThisMonth} este mes</dd></div>
-            <div className="pn-card pn-kpi"><dt className="pn-m">Ventas y margen</dt><dd><strong>—</strong></dd><dd className="pn-dim">Llegan con Finanzas</dd></div>
+            {sales && <>
+              <div className="pn-card pn-kpi"><dt className="pn-m">Ventas hoy</dt><dd><strong>{euros(sales.today.cents)}</strong></dd>
+                <dd className="pn-dim">{sales.today.orders} {sales.today.orders === 1 ? 'pedido' : 'pedidos'}{sales.today.avgCents != null && ` · ticket medio ${euros(sales.today.avgCents)}`}</dd></div>
+              <div className="pn-card pn-kpi"><dt className="pn-m">{sales.month.label}</dt><dd><strong>{euros(sales.month.cents)}</strong></dd>
+                <dd className={sales.month.deltaBp != null && sales.month.deltaBp > 0 ? 'pn-ok' : 'pn-dim'}>{deltaText(sales.month)}</dd></div>
+            </>}
+            {shop && <div className="pn-card pn-kpi"><dt className="pn-m">Por preparar</dt><dd><strong>{toPrepare}</strong> <span className="pn-dim">{toPrepare === 1 ? 'pedido' : 'pedidos'}</span></dd>
+              <dd>{review.length ? <Link className="pn-hot" href="/panel/pedidos?estado=needs_attention">{review.length} a revisar: cobrado sin stock</Link> : <Link className="pn-dim" href="/panel/pedidos?estado=paid">Pagados o en preparación</Link>}</dd></div>}
+            <div className="pn-card pn-kpi"><dt className="pn-m">Customs abiertos</dt><dd><strong>{open.length}</strong> <span className="pn-dim">· {euros(p.openCents)}</span></dd><dd className="pn-dim">{c.total} clientes · +{c.newThisMonth} este mes</dd></div>
+            <div className="pn-card pn-kpi"><dt className="pn-m">Margen medio</dt><dd><strong className="pn-kpi-text">Pendiente de Finanzas</strong></dd><dd className="pn-dim">Sin cifra hasta tener materiales, taller y comisiones reales</dd></div>
           </dl></section>
+          {sales && <SalesCard sales={sales} range={range} />}
           <div className="pn-split">
             <section className="pn-card" aria-labelledby="urgente">
-              <div className="pn-card-head"><h2 id="urgente">Lo urgente</h2><span className="pn-m">{urgent.length + review.length + lastUnit.length} asuntos</span></div>
-              {urgent.length + review.length + lastUnit.length ? <ul className="pn-rows">{review.map((o) => (
+              <div className="pn-card-head"><h2 id="urgente">Lo urgente</h2><span className="pn-m">{nUrgent} {nUrgent === 1 ? 'asunto' : 'asuntos'}</span></div>
+              {nUrgent ? <ul className="pn-rows">{review.map((o) => (
                 <li className="pn-row" key={o.id}>
                   <span className="pn-chip is-hot">{STATUS_LABEL[o.status]}</span>
                   <span><Link href={`/panel/pedidos/${o.number}`}>Pedido #{o.number} · cobrado y a revisar</Link><br /><span className="pn-dim">{o.full_name} · reembolsar u ofrecer otra pieza</span></span>
@@ -79,7 +94,7 @@ export default async function Inicio({ searchParams }: { searchParams: Promise<{
                   <span className="pn-chip is-warn">Stock</span>
                   <span><Link href={`/panel/market/${x.slug}`}>Última unidad: {x.name}{sizes.length ? ` · ${sizes.join(', ')}` : ''}</Link><br /><span className="pn-dim">Cuando se agote, sale del Market y pasa a Archivo.</span></span>
                 </li>
-              ))}</ul> : <div className="pn-empty"><span className="pn-pin">Nada</span><span className="pn-dim">Ni un fuego. Sospechoso, pero disfrútalo.</span></div>}
+              ))}{coming && <DropRow drop={coming} />}</ul> : <div className="pn-empty"><span className="pn-pin">Nada</span><span className="pn-dim">Ni un fuego. Sospechoso, pero disfrútalo.</span></div>}
             </section>
             <aside>
               {shop && <LatestOrders orders={latest} />}
@@ -101,6 +116,46 @@ export default async function Inicio({ searchParams }: { searchParams: Promise<{
         </>
       )}
     </>
+  );
+}
+
+function DropRow({ drop }: { drop: Parameters<typeof dropReminder>[0] & { slug: string } }) {
+  const r = dropReminder(drop);
+  return (
+    <li className="pn-row">
+      <span className="pn-chip">Drop</span>
+      <span><Link href={`/panel/colecciones/${drop.slug}#aviso`}>{r.title}</Link><br /><span className="pn-dim">{r.detail}</span></span>
+    </li>
+  );
+}
+
+/** Ventas de la tienda y customs cobrados, netos de reembolsos. El periodo va por enlace (?ventas=): sin JS. */
+function SalesCard({ sales, range }: { sales: HomeSales; range: RangeKey }) {
+  const s = sales.ranges[range];
+  const max = Math.max(1, ...s.bars.map((b) => b.cents));
+  return (
+    <section className="pn-card pn-sales" aria-labelledby="ventas">
+      <div className="pn-inline is-spread">
+        <h2 id="ventas" tabIndex={-1}>Ventas</h2>
+        <nav className="pn-pills" aria-label="Periodo de ventas">
+          {RANGES.map((r) => (
+            <Link key={r.key} className="pn-pill" href={`/panel?ventas=${r.key}#ventas`} aria-current={r.key === range ? 'true' : undefined} scroll={false}>{r.label}</Link>
+          ))}
+        </nav>
+      </div>
+      <p className="pn-sales-total"><strong>{euros(s.total)}</strong> <span className="pn-m">{s.caption}</span></p>
+      <div className="pn-bars" role="img" aria-label={`Ventas por ${range === '12m' ? 'mes' : 'día'}, ${s.caption}: ${euros(s.total)} en total. Máximo ${euros(max === 1 && s.total === 0 ? 0 : max)}.`}>
+        {s.bars.map((b, i) => <span key={i} title={`${b.label}: ${euros(b.cents)}`} style={{ height: `${Math.max(1, Math.round((b.cents / max) * 100))}%` }} />)}
+      </div>
+      <div className="pn-inline is-spread pn-m" aria-hidden="true"><span>{s.from}</span><span>{range === '12m' ? 'este mes' : 'hoy'}</span></div>
+      {s.shop != null && s.customs != null && (
+        <dl className="pn-sales-split">
+          <div><dt className="pn-m">Tienda</dt><dd>{euros(s.shop)}</dd></div>
+          <div><dt className="pn-m">Customs cobrados</dt><dd>{euros(s.customs)}</dd></div>
+        </dl>
+      )}
+      <p className="pn-dim pn-xsmall pn-flat">Con IVA, neto de reembolsos. La conversión llega cuando haya analítica.</p>
+    </section>
   );
 }
 

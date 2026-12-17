@@ -16,7 +16,7 @@ const GROUPS: { label: string; items: Item[] }[] = [
     { key: 'inicio', label: 'Inicio', href: '/panel', ready: true },
     { key: 'pedidos', label: 'Pedidos', href: '/panel/pedidos', ready: true },
     { key: 'market', label: 'Market y stock', href: '/panel/market', ready: true },
-    { key: 'colecciones', label: 'Colecciones y drops', href: '/panel/colecciones', ready: false },
+    { key: 'colecciones', label: 'Colecciones y drops', href: '/panel/colecciones', ready: true },
   ] },
   { label: 'CRM', items: [
     { key: 'customs', label: 'Customs', href: '/panel/customs', ready: true },

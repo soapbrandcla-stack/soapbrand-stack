@@ -5,8 +5,9 @@
 import { cache } from 'react';
 import { isDemo } from '@/modules/catalog/source';
 import { supabaseUser } from '@/lib/supabase-server';
-import { demoExport, demoOrder, demoOrders } from './demo';
+import { demoExport, demoOrder, demoOrders, demoSales } from './demo';
 import type { ExportRow, OrderDetail, OrdersList } from './domain';
+import { buildSales, type HomeSales, type SalesDays } from './sales';
 
 export async function ordersRpc<T>(fn: string, args: Record<string, unknown> = {}): Promise<T> {
   const db = await supabaseUser();
@@ -38,4 +39,10 @@ export async function exportOrders(opts: { ids?: string[] | null; tab?: string; 
   return ordersRpc<ExportRow[]>('admin_orders_export', {
     p_ids: opts.ids?.length ? opts.ids : null, p_status: tabArg(tab), p_query: queryArg(q), p_purpose: opts.purpose,
   });
+}
+
+/** «Ventas» del Inicio (dueño y tienda): cobrado por día, neto de reembolsos, y customs cobrados. */
+export async function homeSales(): Promise<HomeSales> {
+  if (isDemo()) return demoSales();
+  return buildSales(await ordersRpc<SalesDays>('admin_home_sales'));
 }

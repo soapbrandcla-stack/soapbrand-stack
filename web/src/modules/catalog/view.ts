@@ -10,6 +10,8 @@ export type CatalogData = {
   variants: CatalogVariant[];
 };
 
+const NO_KEYS: ReadonlySet<string> = new Set();
+
 export class CatalogView {
   readonly now: Date;
   private readonly data: CatalogData;
@@ -67,7 +69,16 @@ export class CatalogView {
     return prices.length ? Math.min(...prices) : 0;
   }
 
-  purchasable(product: Product): boolean {
-    return isPurchasable(this.phaseOf(this.drop(product.dropId))) && this.available(product) > 0;
+  /**
+   * ¿Se puede comprar ya? Drop abierto, o en fase «llave» si esta persona tiene un
+   * permiso vigente para él (`unlocked`: ids de drop que da drop_key_grant_drops).
+   */
+  canBuyDrop(drop: Drop, unlocked: ReadonlySet<string> = NO_KEYS): boolean {
+    const phase = this.phaseOf(drop);
+    return isPurchasable(phase) || (phase === 'llave' && unlocked.has(drop.id));
+  }
+
+  purchasable(product: Product, unlocked: ReadonlySet<string> = NO_KEYS): boolean {
+    return this.canBuyDrop(this.drop(product.dropId), unlocked) && this.available(product) > 0;
   }
 }
