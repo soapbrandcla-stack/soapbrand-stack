@@ -299,6 +299,31 @@ a.pn-piece:hover .pn-piece-name { color: var(--pn-neon); }
   .pn-t.is-pieces tbody th a { min-height: 44px; }
 }
 
+/* ---------- colecciones y drops (06) ---------- */
+.pn-note.is-warn { border-left-color: var(--pn-warn); }
+.pn-t.is-narrow { min-width: 520px; }
+.pn-drop-hero { display: flex; flex-direction: column; gap: 18px; }
+.pn-drop-title { margin: 4px 0 0; font-size: 44px; font-weight: 400; line-height: 1.05; }
+.pn-drop-title.is-small { font-size: 32px; }
+.pn-drop-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 16px; }
+.pn-drop-kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 12px; margin: 0; }
+.pn-drop-kpis > div { display: flex; flex-direction: column; gap: 6px; padding: 12px; border: 1px solid var(--pn-line2); }
+.pn-drop-kpis dd { margin: 0; font-size: 17px; }
+.pn-phases li { display: flex; flex-direction: column; gap: 4px; }
+.pn-phases li.is-todo { color: var(--pn-soft); }
+.pn-phases li.is-skip { color: var(--pn-dim); border-top-style: dashed; }
+.pn-keys { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 6px; margin: 8px 0; padding: 0; list-style: none;
+  font: 500 15px var(--mono); letter-spacing: .06em; }
+.pn-keys li { padding: 8px 10px; border: 1px solid var(--pn-line); background: #0d0d0d; user-select: all; }
+.pn-keys-once { flex-direction: column; }
+.pn-mail { display: flex; flex-direction: column; gap: 10px; margin: 0; padding: 18px; border: 1px solid var(--pn-line); background: #0d0d0d; }
+.pn-mail p { margin: 0; }
+.pn-mail-head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px; padding-bottom: 10px; border-bottom: 1px solid var(--pn-line2); }
+.pn-mail-subject { font-weight: 600; }
+.pn-mail-name { font-size: 34px; line-height: 1.1; }
+.pn-mail-cta { display: inline-block; padding: 8px 14px; background: var(--pn-neon); color: var(--pn-bg); font: 600 12px var(--mono); letter-spacing: .08em; text-transform: uppercase; }
+@media (min-width: 900px) { .pn-drop-title { font-size: 64px; } .pn-drop-title.is-small { font-size: 36px; } }
+
 /* Va al final para ganar a las reglas de base (mismo peso, orden posterior). */
 /* ---------- menú lateral desde 900 px ---------- */
 @media (min-width: 900px) {

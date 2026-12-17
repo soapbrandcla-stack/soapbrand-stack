@@ -19,7 +19,8 @@ export function readDrop(f: FormData): FormResult<DropData> {
   const number = line(f, 'numero', 3);
   if (!/^\d{2,3}$/.test(number)) return { ok: false, error: 'invalid_number' };
   const slug = line(f, 'slug', 60).toLowerCase() || slugify(name);
-  if (!/^[a-z0-9]+(-[a-z0-9]+)*$/.test(slug) || slug.length < 3) return { ok: false, error: 'invalid_slug' };
+  // «nueva» es la ruta del alta en el panel (/panel/colecciones/nueva).
+  if (!/^[a-z0-9]+(-[a-z0-9]+)*$/.test(slug) || slug.length < 3 || slug === 'nueva') return { ok: false, error: 'invalid_slug' };
   const copy = block(f, 'texto', 601);
   if (copy.length > 600) return { ok: false, error: 'text_too_long' };
   const dates = ['anuncio', 'llave', 'apertura', 'archivo'].map((k) => madridLocalToIso(line(f, k, 20)));

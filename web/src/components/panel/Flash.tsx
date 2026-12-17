@@ -25,6 +25,13 @@ const AVISOS: Record<string, string> = {
   foto_quitada: 'Foto quitada.',
   foto_quitada_sin_archivo: 'Foto quitada de la ficha. El archivo no estaba en el bucket «productos» del proyecto: revísalo en Storage.',
   orden: 'Orden de las fotos cambiado.',
+  drop_creado: 'Colección guardada como borrador. Pon las fechas cuando las tengas.',
+  drop_guardado: 'Ficha y fechas guardadas. Las fases cambian solas en esas fechas.',
+  archivado: 'Drop pasado a Archivo.',
+  lote_revocado: 'Lote revocado: sus llaves ya no valen y los permisos que dieron han caducado.',
+  aviso_guardado: 'Borrador del aviso guardado. No se ha enviado nada.',
+  aviso_programado: 'Aviso guardado con su fecha prevista. El envío real no está activo: no saldrá ningún correo.',
+  prueba_no_enviada: 'El envío real no está activo todavía: no se ha mandado ninguna prueba. Revisa la vista previa de abajo.',
 };
 
 const ERRORES: Record<string, string> = {
@@ -94,6 +101,24 @@ const ERRORES: Record<string, string> = {
   image_unreadable: 'No se ha podido abrir la foto: parece dañada o no es una imagen. Expórtala otra vez.',
   storage_not_configured: 'Supabase no está configurado con https: no se puede subir.',
   upload_error: 'Storage no ha aceptado la foto. No se ha guardado nada.',
+  // Colecciones y drops
+  invalid_number: 'El número del drop son 2 o 3 cifras (01, 02…).',
+  number_taken: 'Ya hay otro drop con ese número.',
+  invalid_drop: 'Revisa la ficha del drop: alguna fecha no se entiende.',
+  invalid_date: 'Alguna fecha no se entiende. Usa el selector de fecha y hora.',
+  dates_order: 'Las fechas no van en orden: anuncio ≤ llave < apertura < archivo.',
+  key_needs_announce: 'Para tener fase de llave, el drop tiene que anunciarse antes (si no, nadie lo ve).',
+  key_needs_open: 'La fase de llave necesita fecha de apertura: es lo que la termina.',
+  archive_needs_open: 'Para archivar en una fecha, el drop tiene que abrir antes.',
+  publish_needs_date: 'Fuera de borrador hace falta una fecha de anuncio o de apertura.',
+  unknown_drop: 'Ese drop no existe.',
+  archive_not_open: 'Solo se pasa a Archivo un drop que ya ha abierto.',
+  invalid_batch: 'Revisa el lote: nombre en mayúsculas con guiones (ST-TIKTOK), canal, de 1 a 1.000 usos por llave, de 1 a 500 llaves y caducidad futura.',
+  batch_taken: 'Ese drop ya tiene un lote con ese nombre.',
+  no_key_phase: 'Este drop no tiene fase de llave por delante: pon la fecha de llave antes de la apertura.',
+  drop_archived: 'El drop ya está en el Archivo: no se generan llaves.',
+  unknown_batch: 'Ese lote no existe.',
+  invalid_notice: 'El asunto va de 1 a 120 caracteres y la fecha prevista tiene que entenderse.',
   error: 'No se ha podido guardar. Inténtalo otra vez; si sigue, avisa.',
 };
 
