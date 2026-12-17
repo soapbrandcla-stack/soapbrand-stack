@@ -177,6 +177,34 @@ describe('publicar: la tienda solo ve lo publicado', () => {
     expect((await visible()).product).toBe(1);
   });
 
+  it('no se publica sin stock: en el Archivo saldría «VENDIDA» sin haber vendido nada', async () => {
+    const { id } = await save(shop, null, piece());
+    const m = await addVariant(shop, id, { options: { talla: 'M' }, sku: 'OF-HOO-M', price_cents: 12400 });
+    await expect(one(shop, 'public.admin_product_publish($1::uuid)', [id])).rejects.toThrow(/publish_no_stock/);
+    // El stock de una talla desactivada no cuenta.
+    await addVariant(shop, id, { options: { talla: 'L' }, sku: 'OF-HOO-L', price_cents: 12400, stock: 2, active: false });
+    await expect(one(shop, 'public.admin_product_publish($1::uuid)', [id])).rejects.toThrow(/publish_no_stock/);
+    expect((await as(db, 'anon', 'select 1 from public.products where id = $1', [id]))).toHaveLength(0);
+    expect(archiveItems(await storeView()).some((x) => x.product.slug === 'hoodie-organic-fusion')).toBe(false);
+    expect(await audit('product_publish')).toHaveLength(0);
+    await adjust(shop, m, 'set', 1, 'Primera tanda cosida');
+    await one(shop, 'public.admin_product_publish($1::uuid)', [id]);
+    expect(pieceState((await market(shop)).pieces.find((p) => p.id === id)!)).toBe('last');
+  });
+
+  it('una publicada que se agota vendiendo se puede editar («Publicar cambios») y, despublicada, volver al Archivo', async () => {
+    const { id, v } = await draftWithSize();
+    await one(shop, 'public.admin_product_publish($1::uuid)', [id]);
+    const o = await createOrder(db, [{ variant_id: v, quantity: 3 }]);
+    await as(db, 'service_role', 'select public.checkout_attach_session($1::uuid, $2)', [o.order_id, 'cs_9']);
+    await as(db, 'service_role', 'select public.checkout_confirm_paid($1, $2, $3, $4)', ['evt_9', 'cs_9', o.total_cents, 'pi_9']);
+    expect(await stockOf(db, v)).toBe(0);
+    await one(shop, 'public.admin_product_publish($1::uuid)', [id]);
+    await one(shop, 'public.admin_product_unpublish($1::uuid)', [id]);
+    await one(shop, 'public.admin_product_publish($1::uuid)', [id]);
+    expect(archiveItems(await storeView()).find((x) => x.product.slug === 'hoodie-organic-fusion')?.label).toBe('VENDIDA');
+  });
+
   it('no se publica sin tallas activas', async () => {
     const { id } = await save(shop, null, piece());
     await expect(one(shop, 'public.admin_product_publish($1::uuid)', [id])).rejects.toThrow(/publish_incomplete/);

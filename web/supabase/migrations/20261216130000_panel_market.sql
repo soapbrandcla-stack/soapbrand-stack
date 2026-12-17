@@ -506,7 +506,10 @@ begin
 end;
 $$;
 
--- Publicar: sale en la web (si su drop está visible). Hace falta tirada y al menos una talla activa.
+-- Publicar: sale en la web (si su drop está visible). Hace falta tirada, al menos una talla activa
+-- y stock en alguna talla activa: sin stock saldría en el Archivo sellada «VENDIDA» sin haber vendido
+-- nada. Lo que se agotó vendiendo sí puede volver (al Archivo, que es verdad). Mismas reglas que
+-- publishBlocker() en src/modules/market/domain.ts.
 create or replace function public.admin_product_publish(p_id uuid)
 returns void language plpgsql security definer set search_path = '' as $$
 declare
@@ -523,6 +526,10 @@ begin
   end if;
   if v_p.status = 'published' and v_p.active then
     return;
+  end if;
+  if not exists (select 1 from public.variants where product_id = p_id and active and stock > 0)
+     and not exists (select 1 from public.variants v where v.product_id = p_id and private.variant_sold(v.id) > 0) then
+    raise exception 'publish_no_stock' using errcode = '22023';
   end if;
   v_before := private.product_audit_view(p_id);
   update public.products set status = 'published', active = true, updated_at = now() where id = p_id;

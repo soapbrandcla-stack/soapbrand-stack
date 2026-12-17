@@ -32,7 +32,7 @@ export default async function NuevaPieza({ searchParams }: { searchParams: Promi
           <CostCard piece={null} rateCents={form.rate_cents} />
           <section className="pn-card pn-stack" aria-labelledby="visibilidad">
             <h2 id="visibilidad" className="pn-flat">Visibilidad</h2>
-            <p className="pn-small pn-flat">Borrador: no sale en la web hasta que la publiques con al menos una talla.</p>
+            <p className="pn-small pn-flat">Borrador: no sale en la web hasta que la publiques con al menos una talla con stock.</p>
             <label className="pn-check"><span>Mostrar «quedan X»</span><input form="pieza" type="checkbox" name="quedan" value="1" defaultChecked /></label>
           </section>
         </aside>

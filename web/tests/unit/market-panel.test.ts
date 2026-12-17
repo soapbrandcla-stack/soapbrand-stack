@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
-  dropLabel, filterPieces, fromPrice, hoursLabel, lastUnitSizes, marketKpis, MARKET_TABS, pieceMargin, pieceState, runLabel, severalPrices, slugify,
+  dropLabel, filterPieces, fromPrice, publishBlocker, hoursLabel, lastUnitSizes, marketKpis, MARKET_TABS, pieceMargin, pieceState, runLabel, severalPrices, slugify,
   stockSummary, tabCounts, type MarketVariant, type PieceFacts,
 } from '@/modules/market/domain';
 import { hoursToMinutes, readAdjust, readPiece, readVariant } from '@/modules/market/forms';
@@ -150,7 +150,25 @@ describe('formularios', () => {
     expect(readAdjust(form({ talla: 'x', modo: 'delta', cantidad: '2', motivo: 'Recuento' }))).toEqual({ ok: false, error: 'unknown_variant' });
   });
   it('los errores nuevos de la base se reconocen', () => {
-    for (const e of ['slug_taken', 'below_reserved', 'edition_exceeded', 'publish_incomplete', 'adjust_reason', 'sku_taken', 'invalid_order']) expect(errorCode(e)).toBe(e);
+    for (const e of ['slug_taken', 'below_reserved', 'edition_exceeded', 'publish_incomplete', 'adjust_reason', 'sku_taken', 'invalid_order', 'publish_no_stock']) expect(errorCode(e)).toBe(e);
+  });
+});
+
+describe('publicar: nunca una pieza sin stock (saldría en el Archivo como «VENDIDA» sin haber vendido nada)', () => {
+  it('borrador o despublicada: hace falta tirada, una talla activa y stock en alguna talla activa', () => {
+    expect(publishBlocker(P({ status: 'draft' }))).toBeNull();
+    expect(publishBlocker(P({ status: 'draft', edition: null }))).toBe('publish_incomplete');
+    expect(publishBlocker(P({ status: 'draft', variants: [] }))).toBe('publish_incomplete');
+    expect(publishBlocker(P({ status: 'draft', variants: [V({ active: false })] }))).toBe('publish_incomplete');
+    expect(publishBlocker(P({ status: 'draft', variants: [V({ stock: 0 })] }))).toBe('publish_no_stock');
+    // El stock de una talla desactivada no cuenta.
+    expect(publishBlocker(P({ status: 'hidden', variants: [V({ stock: 0 }), V({ stock: 4, active: false })] }))).toBe('publish_no_stock');
+    expect(publishBlocker(P({ status: 'hidden', variants: [V({ stock: 0 }), V({ stock: 1 })] }))).toBeNull();
+  });
+  it('lo que se agotó vendiendo sí vuelve (al Archivo es verdad) y una publicada se puede seguir editando', () => {
+    expect(publishBlocker(P({ status: 'hidden', variants: [V({ stock: 0, sold: 3 })] }))).toBeNull();
+    expect(publishBlocker(P({ status: 'published', variants: [V({ stock: 0 })] }))).toBeNull();
+    expect(publishBlocker(P({ status: 'published', active: false, variants: [V({ stock: 0 })] }))).toBe('publish_no_stock');
   });
 });
 

@@ -72,6 +72,7 @@ const ERRORES: Record<string, string> = {
   support_locked: 'Con tallas creadas no se cambia el tipo de prenda: sus opciones dependen de él.',
   edition_exceeded: 'No cabe en la edición: stock de todas las tallas + vendidas no puede pasar de las unidades de la edición.',
   publish_incomplete: 'Para publicar hacen falta la tirada y al menos una talla activa con precio.',
+  publish_no_stock: 'Pon stock antes de publicar: sin unidades, la pieza saldría en el Archivo como «VENDIDA» sin haber vendido nada. Los cambios de la ficha sí se han guardado.',
   invalid_variant: 'Revisa la talla.',
   invalid_options: 'Rellena todas las opciones de la talla (como mucho 40 caracteres cada una).',
   invalid_sku: 'El SKU solo admite letras, números, guiones y puntos (de 2 a 60).',

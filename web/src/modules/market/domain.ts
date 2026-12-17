@@ -76,6 +76,19 @@ export function pieceState(p: Pick<PieceFacts, 'status' | 'active' | 'drop' | 'v
   return live(p).some((v) => availableOf(v) === 1) ? 'last' : 'ok';
 }
 
+/**
+ * ¿Se puede publicar? null si sí; si no, el código de error (los mismos que
+ * admin_product_publish en SQL). Una publicada ya está: «Publicar cambios» solo guarda.
+ * Sin stock en ninguna talla activa no se publica: la tienda la pondría en el
+ * Archivo sellada «VENDIDA» sin haber vendido nada. Lo que se agotó vendiendo sí.
+ */
+export function publishBlocker(p: Pick<PieceFacts, 'status' | 'active' | 'edition' | 'variants'>): 'publish_incomplete' | 'publish_no_stock' | null {
+  if (!p.edition || !live(p).length) return 'publish_incomplete';
+  if (p.status === 'published' && p.active) return null;
+  if (!live(p).some((v) => v.stock > 0) && !p.variants.some((v) => v.sold > 0)) return 'publish_no_stock';
+  return null;
+}
+
 export const MARKET_TABS: readonly { key: string; label: string; states: PieceState[] }[] = [
   { key: 'market', label: 'En el Market', states: ['ok', 'last'] },
   { key: 'out', label: 'Agotadas', states: ['out'] },

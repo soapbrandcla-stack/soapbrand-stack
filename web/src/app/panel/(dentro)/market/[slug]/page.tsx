@@ -9,7 +9,7 @@ import { CatalogView } from '@/modules/catalog/view';
 import { euros } from '@/modules/crm/domain';
 import { moveImageAction, removeImage, saveVariant, unpublishPiece, uploadImage } from '@/modules/market/actions';
 import {
-  availableOf, dropLabel, lastUnitSizes, piecesLeft, pieceState, runLabel, STATE_CHIP, STATE_LABEL, type PieceDetail,
+  availableOf, dropLabel, lastUnitSizes, piecesLeft, pieceState, publishBlocker, runLabel, STATE_CHIP, STATE_LABEL, type PieceDetail,
 } from '@/modules/market/domain';
 import { MAX_IMAGES } from '@/modules/market/images';
 import { getPiece } from '@/modules/market/source';
@@ -19,6 +19,11 @@ import { requireStaff } from '@/modules/panel/auth';
 export const metadata = { title: 'Pieza' };
 
 type Search = { aviso?: string; error?: string; talla?: string };
+
+const BLOCKER_TEXT = {
+  publish_incomplete: 'elige la tirada y añade al menos una talla activa.',
+  publish_no_stock: 'pon stock en alguna talla activa. Sin unidades saldría en el Archivo como «VENDIDA» sin haber vendido nada.',
+} as const;
 
 /** La tarjeta del Market de la tienda, con los datos de esta pieza (foto real o «Foto pendiente»). */
 function preview(p: PieceDetail) {
@@ -44,6 +49,7 @@ export default async function Pieza({ params, searchParams }: { params: Promise<
   const st = pieceState(p);
   const published = p.status === 'published';
   const last = lastUnitSizes(p);
+  const blocker = publishBlocker(p);
   const keys = p.support.options.length ? p.support.options : ['talla'];
   const editing = sp.talla === 'nueva' ? null : p.variants.find((v) => v.id === sp.talla) ?? null;
   const showVariantForm = sp.talla === 'nueva' || editing !== null;
@@ -203,6 +209,7 @@ export default async function Pieza({ params, searchParams }: { params: Promise<
           <section className="pn-card pn-stack" aria-labelledby="visibilidad">
             <h2 id="visibilidad" className="pn-flat">Visibilidad</h2>
             <p className="pn-small pn-flat">{published ? (st === 'soon' ? 'Publicada: sale en la web cuando abra su drop.' : 'Publicada: sale en la web.') : p.status === 'hidden' ? 'Despublicada: no sale en la web.' : 'Borrador: no sale en la web.'}</p>
+            {blocker && <p className="pn-small pn-flat"><strong>Para publicar: </strong>{BLOCKER_TEXT[blocker]}</p>}
             <label className="pn-check"><span>Mostrar «quedan X»</span><input form="pieza" type="checkbox" name="quedan" value="1" defaultChecked={p.show_left} /></label>
             {published && (
               <form action={unpublishPiece}>{back}<button className="pn-btn" type="submit">Despublicar</button></form>
