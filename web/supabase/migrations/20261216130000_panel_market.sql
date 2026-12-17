@@ -762,25 +762,33 @@ end;
 $$;
 
 -- -----------------------------------------------------------------------------
--- Fotos en Supabase Storage: bucket público «productos» (solo lectura para todos;
--- subir, cambiar y borrar, solo el equipo con rol dueño o tienda y segundo factor).
+-- Fotos en Supabase Storage: bucket público «productos». Público quiere decir que
+-- cada foto se descarga por su URL (/storage/v1/object/public/…) sin ninguna
+-- política; por eso NO hay lectura para anon: con ella cualquiera listaría el
+-- bucket con la clave pública y vería las fotos de borradores y de drops sin
+-- anunciar. Listar, subir y borrar: solo el equipo con rol dueño o tienda y
+-- segundo factor (Storage necesita ver la fila para borrarla). Sin política de
+-- cambio: nadie sobrescribe una foto subida (la subida va con upsert: false).
+-- Solo WebP de hasta 4 MB con nombre <uuid de la pieza>/<uuid>.webp: el servidor
+-- recodifica cada foto (sin metadatos) antes de subirla (src/modules/market/images.ts).
 -- En una base sin Storage (pruebas) esta parte se salta.
 -- -----------------------------------------------------------------------------
 do $storage$
 begin
   if exists (select 1 from pg_namespace where nspname = 'storage') then
     insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
-    values ('productos', 'productos', true, 8388608, array['image/jpeg', 'image/png', 'image/webp', 'image/avif'])
+    values ('productos', 'productos', true, 4194304, array['image/webp'])
     on conflict (id) do update set public = true, file_size_limit = excluded.file_size_limit, allowed_mime_types = excluded.allowed_mime_types;
     execute 'drop policy if exists productos_read on storage.objects';
+    execute 'drop policy if exists productos_list on storage.objects';
     execute 'drop policy if exists productos_insert on storage.objects';
     execute 'drop policy if exists productos_update on storage.objects';
     execute 'drop policy if exists productos_delete on storage.objects';
-    execute $p$create policy productos_read on storage.objects for select to anon, authenticated using (bucket_id = 'productos')$p$;
+    execute $p$create policy productos_list on storage.objects for select to authenticated
+      using (bucket_id = 'productos' and private.can_manage_catalog())$p$;
     execute $p$create policy productos_insert on storage.objects for insert to authenticated
-      with check (bucket_id = 'productos' and private.can_manage_catalog())$p$;
-    execute $p$create policy productos_update on storage.objects for update to authenticated
-      using (bucket_id = 'productos' and private.can_manage_catalog()) with check (bucket_id = 'productos' and private.can_manage_catalog())$p$;
+      with check (bucket_id = 'productos' and private.can_manage_catalog()
+        and name ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.webp$')$p$;
     execute $p$create policy productos_delete on storage.objects for delete to authenticated
       using (bucket_id = 'productos' and private.can_manage_catalog())$p$;
   end if;

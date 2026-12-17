@@ -365,29 +365,44 @@ describe('KPIs del Market', () => {
 });
 
 describe('Storage: bucket «productos»', () => {
-  it('lectura pública; escribir y borrar, solo dueño o tienda con segundo factor', async () => {
+  it('nadie lista el bucket desde fuera; escribir, ver la lista y borrar, solo dueño o tienda con segundo factor', async () => {
     db = await freshDb({ storage: true });
     owner = await addStaff(db, 'dueno');
     shop = await addStaff(db, 'tienda');
     workshop = await addStaff(db, 'taller');
     const bucket = (await db.query<{ public: boolean; file_size_limit: number; allowed_mime_types: string[] }>(
       `select public, file_size_limit, allowed_mime_types from storage.buckets where id = 'productos'`)).rows[0]!;
-    expect(bucket).toEqual({ public: true, file_size_limit: 8388608, allowed_mime_types: ['image/jpeg', 'image/png', 'image/webp', 'image/avif'] });
-    const put = (user: string | null, name: string, aal = 'aal2', b = 'productos') =>
-      asUser(db, user, `insert into storage.objects (bucket_id, name) values ($1, $2)`, [b, name], aal);
+    // Público para descargar por su URL (sin política de lectura); solo WebP (el servidor recodifica cada foto) y 4 MB.
+    expect(bucket).toEqual({ public: true, file_size_limit: 4194304, allowed_mime_types: ['image/webp'] });
+    const name = (ext = 'webp') => `${randomUUID()}/${randomUUID()}.${ext}`;
+    const put = (user: string | null, n: string, aal = 'aal2', b = 'productos') =>
+      asUser(db, user, `insert into storage.objects (bucket_id, name) values ($1, $2)`, [b, n], aal);
     await db.query(`insert into storage.buckets (id, name) values ('otro', 'otro')`);
-    await put(shop, 'p/1.webp');
-    await put(owner, 'p/2.webp');
-    await expect(put(workshop, 'p/3.webp')).rejects.toThrow(/row-level security/);
-    await expect(put(owner, 'p/4.webp', 'aal1')).rejects.toThrow(/row-level security/);
-    await expect(put(null, 'p/5.webp')).rejects.toThrow(/row-level security/);
-    await expect(put(shop, 'p/6.webp', 'aal2', 'otro')).rejects.toThrow(/row-level security/);
-    await expect(as(db, 'anon', `insert into storage.objects (bucket_id, name) values ('productos', 'p/7.webp')`)).rejects.toThrow(/row-level security/);
-    expect((await as(db, 'anon', `select name from storage.objects where bucket_id = 'productos' order by name`)).map((r) => r.name)).toEqual(['p/1.webp', 'p/2.webp']);
+    const a = name(), b = name();
+    await put(shop, a);
+    await put(owner, b);
+    await expect(put(workshop, name())).rejects.toThrow(/row-level security/);
+    await expect(put(owner, name(), 'aal1')).rejects.toThrow(/row-level security/);
+    await expect(put(null, name())).rejects.toThrow(/row-level security/);
+    await expect(put(shop, name(), 'aal2', 'otro')).rejects.toThrow(/row-level security/);
+    await expect(as(db, 'anon', `insert into storage.objects (bucket_id, name) values ('productos', $1)`, [name()])).rejects.toThrow(/row-level security/);
+    // Solo nombres <uuid de la pieza>/<uuid>.webp (los que genera el servidor).
+    for (const bad of ['p/1.webp', `${randomUUID()}/foto.webp`, name('jpg'), name('svg'), `${randomUUID()}/../${randomUUID()}.webp`, `x/${name()}`]) {
+      await expect(put(shop, bad), bad).rejects.toThrow(/row-level security/);
+    }
+    // Listar (y con eso descubrir fotos de borradores o de drops sin anunciar): ni anon, ni el taller, ni sin segundo factor.
+    const list = `select name from storage.objects where bucket_id = 'productos' order by name`;
+    expect(await as(db, 'anon', list)).toEqual([]);
+    expect(await asUser(db, workshop, list)).toEqual([]);
+    expect(await asUser(db, owner, list, [], 'aal1')).toEqual([]);
+    expect((await asUser(db, shop, list)).map((r) => r.name)).toEqual([a, b].sort());
+    // Sin política de cambio: nadie sobrescribe ni renombra una foto ya subida (se sube con upsert: false).
+    await asUser(db, shop, `update storage.objects set name = $2 where name = $1`, [a, name()]);
+    expect((await db.query(`select 1 from storage.objects where name = $1`, [a])).rows).toHaveLength(1);
     // Borrar: el taller no ve nada que borrar; la tienda sí.
-    await asUser(db, workshop, `delete from storage.objects where name = 'p/1.webp'`);
-    expect((await db.query(`select 1 from storage.objects where name = 'p/1.webp'`)).rows).toHaveLength(1);
-    await asUser(db, shop, `delete from storage.objects where name = 'p/1.webp'`);
-    expect((await db.query(`select 1 from storage.objects where name = 'p/1.webp'`)).rows).toHaveLength(0);
+    await asUser(db, workshop, `delete from storage.objects where name = $1`, [a]);
+    expect((await db.query(`select 1 from storage.objects where name = $1`, [a])).rows).toHaveLength(1);
+    await asUser(db, shop, `delete from storage.objects where name = $1`, [a]);
+    expect((await db.query(`select 1 from storage.objects where name = $1`, [a])).rows).toHaveLength(0);
   });
 });
