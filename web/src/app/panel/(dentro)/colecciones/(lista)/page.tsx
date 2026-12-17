@@ -4,7 +4,7 @@ import { Flash } from '@/components/panel/Flash';
 import { shortDate } from '@/modules/crm/domain';
 import { archiveDrop } from '@/modules/drops/actions';
 import { canWriteDrops, dayHour, nextDrop, PHASE_CHIP, PHASE_LABEL, type DropFacts } from '@/modules/drops/domain';
-import { getDrop, listDrops } from '@/modules/drops/source';
+import { getDrop, listDrops, dropsNow } from '@/modules/drops/source';
 import { requireStaff } from '@/modules/panel/auth';
 
 export const metadata = { title: 'Colecciones y drops' };
@@ -20,7 +20,7 @@ export default async function Colecciones({ searchParams }: { searchParams: Prom
   const sp = await searchParams;
   const { drops } = await listDrops();
   const write = canWriteDrops(me.role);
-  const featured = nextDrop(drops, new Date()) ?? null;
+  const featured = nextDrop(drops, dropsNow()) ?? null;
   const detail = featured ? await getDrop(featured.slug) : null;
   const rest = drops.filter((d) => d.id !== featured?.id);
   return (
@@ -96,7 +96,7 @@ export default async function Colecciones({ searchParams }: { searchParams: Prom
               <div className="pn-card-head"><h2 id="llaves-lista">Llaves de acceso anticipado</h2>
                 {write && <Link className="pn-btn is-small" href={`/panel/colecciones/${featured.slug}#llaves`}>Generar lote</Link>}</div>
               {detail.batches.length ? (
-                <div className="pn-scroll">
+                <div className="pn-scroll" role="region" tabIndex={0} aria-label={`Lotes de llaves de ${featured.name} (desplazable)`}>
                   <table className="pn-t is-narrow">
                     <caption className="pn-sr">Lotes de llaves de {featured.name}</caption>
                     <thead><tr><th scope="col">Lote</th><th scope="col">Usos</th><th scope="col">Caduca</th><th scope="col">Canal</th></tr></thead>

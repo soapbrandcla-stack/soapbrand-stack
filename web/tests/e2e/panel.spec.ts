@@ -6,7 +6,9 @@ const PAGES = ['/panel', '/panel/clientes', '/panel/clientes/c-lucia', '/panel/c
   '/panel/pedidos', '/panel/pedidos?estado=sin-pagar', '/panel/pedidos/1042', '/panel/pedidos/1042?reembolsar=1', '/panel/pedidos/1040',
   '/panel/pedidos/etiquetas?ids=o-1045,o-1042', '/panel/no-existe',
   '/panel/market', '/panel/market?estado=draft', '/panel/market?estado=out', '/panel/market?ajustar=1', '/panel/market/nueva',
-  '/panel/market/hoodie-organic-fusion', '/panel/market/hoodie-organic-fusion?talla=nueva', '/panel/market/bolso-sweet-temptation'];
+  '/panel/market/hoodie-organic-fusion', '/panel/market/hoodie-organic-fusion?talla=nueva', '/panel/market/bolso-sweet-temptation',
+  '/panel?ventas=7d', '/panel?ventas=12m', '/panel/colecciones', '/panel/colecciones/sweet-temptation', '/panel/colecciones/organic-fusion',
+  '/panel/colecciones/nueva', '/panel/colecciones/sweet-temptation?aviso=aviso_programado'];
 
 for (const path of PAGES) {
   test(`panel ${path}: carga sin la cabecera de la tienda y sin fallos graves de accesibilidad`, async ({ page }) => {
@@ -234,4 +236,65 @@ test('nueva pieza: ficha vacía y guardar el borrador en demo avisa', async ({ p
   for (const campo of ['Colección', 'Tipo de prenda (soporte)', 'Arte', 'Tirada']) await page.getByLabel(campo).selectOption({ index: 1 });
   await page.getByRole('button', { name: 'Guardar borrador' }).first().click();
   await expect(page.getByText('Modo demo: no se guarda nada.')).toBeVisible();
+});
+
+test('inicio: ventas del diseño, periodo por enlace, margen pendiente y el próximo drop en lo urgente', async ({ page }) => {
+  await page.goto('/panel');
+  const kpis = page.getByRole('region', { name: 'Resumen' });
+  await expect(kpis.getByText('312 €')).toBeVisible();
+  await expect(kpis.getByText('3 pedidos · ticket medio 104 €')).toBeVisible();
+  await expect(kpis.getByText('▲ 18 % frente a noviembre')).toBeVisible();
+  await expect(kpis.getByText('Pendiente de Finanzas')).toBeVisible();
+  await expect(kpis.getByText('58 %')).toHaveCount(0);
+  const ventas = page.getByRole('region', { name: 'Ventas' });
+  await expect(ventas.getByRole('img', { name: /Ventas por día, últimos 30 días: 4\.870 €/ })).toBeVisible();
+  await expect(ventas.getByText('Customs cobrados')).toBeVisible();
+  await ventas.getByRole('link', { name: '12 meses' }).click();
+  await expect(page).toHaveURL(/ventas=12m/);
+  await expect(page.getByRole('region', { name: 'Ventas' }).getByRole('link', { name: '12 meses' })).toHaveAttribute('aria-current', 'true');
+  await expect(page.getByRole('region', { name: 'Ventas' }).getByRole('img', { name: /por mes, últimos 12 meses/ })).toBeVisible();
+  const urgente = page.getByRole('region', { name: /Lo urgente/ });
+  await expect(urgente.getByRole('link', { name: 'Sweet Temptation abre el 20 dic' })).toHaveAttribute('href', '/panel/colecciones/sweet-temptation#aviso');
+  await expect(urgente.getByText('214 personas en lista de espera. Aviso sin programar.')).toBeVisible();
+});
+
+test('colecciones: el próximo drop con su línea de fases; la ficha genera llaves y guarda el aviso sin enviar (demo)', async ({ page }) => {
+  await page.goto('/panel/colecciones');
+  await expect(page.getByRole('heading', { level: 1, name: 'Colecciones y drops' })).toBeVisible();
+  await expect(page.getByRole('list', { name: 'Fases del drop' }).first().locator('[aria-current="step"]')).toContainText('Con llave');
+  await expect(page.getByRole('link', { name: 'Vista previa' }).first()).toHaveAttribute('href', '/drops/sweet-temptation');
+  await page.getByRole('link', { name: /Editar fechas/ }).first().click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Sweet Temptation' })).toBeVisible();
+  await expect(page.getByRole('row', { name: /ST-TIKTOK/ })).toContainText('9 / 25');
+  // Generar lote: en demo no hay llaves de verdad.
+  const llaves = page.getByRole('region', { name: 'Llaves de acceso anticipado' });
+  await llaves.getByRole('textbox', { name: 'Lote' }).fill('ST-PRUEBA');
+  await llaves.getByRole('textbox', { name: 'Canal' }).fill('En mano');
+  await llaves.getByRole('button', { name: 'Generar lote' }).click();
+  await expect(llaves.getByText(/Modo demo: no se guarda nada\. Aquí no se generan llaves\./)).toBeVisible();
+  await expect(llaves.getByText('Solo se ven ahora.')).toHaveCount(0);
+  // Aviso: el envío real no está activo; «Programar» guarda el borrador (en demo avisa).
+  const aviso = page.getByRole('region', { name: 'Aviso a la lista de espera' });
+  await expect(aviso.getByText(/El envío real no está activo/)).toBeVisible();
+  await expect(aviso.getByRole('figure', { name: 'Vista previa del correo' })).toContainText('Abrimos Sweet Temptation. Lo sentimos.');
+  await aviso.getByRole('button', { name: /Programar/ }).click();
+  await expect(page.getByText('Modo demo: no se guarda nada.')).toBeVisible();
+});
+
+test('colecciones: nueva colección y exportar la lista de espera (CSV a prueba de Excel, sin caché)', async ({ page, request }) => {
+  await page.goto('/panel/colecciones/nueva');
+  await expect(page.getByRole('heading', { level: 1, name: 'Nueva colección' })).toBeVisible();
+  await expect(page.getByLabel(/^Borrador/)).toBeChecked();
+  await page.getByLabel('Nombre').fill('Prueba');
+  await page.getByLabel('Número').fill('09');
+  await page.getByRole('button', { name: 'Crear colección' }).click();
+  await expect(page.getByText('Modo demo: no se guarda nada.')).toBeVisible();
+  const res = await request.get('/panel/colecciones/sweet-temptation/lista-de-espera');
+  expect(res.status()).toBe(200);
+  expect(res.headers()['content-type']).toContain('text/csv');
+  expect(res.headers()['cache-control']).toContain('no-store');
+  const body = await res.body();
+  expect([...body.subarray(0, 3)]).toEqual([0xef, 0xbb, 0xbf]);
+  expect((await request.get('/panel/colecciones/no-existe/lista-de-espera')).status()).toBe(404);
+  expect((await page.goto('/panel/colecciones/no-existe'))!.status()).toBe(404);
 });

@@ -5,7 +5,7 @@ import { listCustomers, listCustoms } from '@/modules/crm/source';
 import { lastUnitSizes, pieceState } from '@/modules/market/domain';
 import { listMarket } from '@/modules/market/source';
 import { dropReminder, nextDrop } from '@/modules/drops/domain';
-import { listDrops } from '@/modules/drops/source';
+import { dropsNow, listDrops } from '@/modules/drops/source';
 import { canWriteOrders, STATUS_LABEL } from '@/modules/orders/domain';
 import { deltaText, parseRange, RANGES, type HomeSales, type RangeKey } from '@/modules/orders/sales';
 import { homeSales, listOrders } from '@/modules/orders/source';
@@ -32,7 +32,7 @@ export default async function Inicio({ searchParams }: { searchParams: Promise<{
     money ? homeSales() : null, money ? listDrops() : null,
   ]);
   const range = parseRange(sp.ventas);
-  const coming = drops ? nextDrop(drops.drops, now) : null;
+  const coming = drops ? nextDrop(drops.drops, dropsNow()) : null;
   // Piezas a la venta con alguna talla en su última unidad (datos reales del Market).
   const lastUnit = (market?.pieces ?? []).filter((x) => pieceState(x) === 'last').map((x) => ({ x, sizes: lastUnitSizes(x) }));
   const toPrepare = (orders?.counts.paid ?? 0) + (orders?.counts.preparing ?? 0);

@@ -65,7 +65,7 @@ export default async function Coleccion({ params, searchParams }: { params: Prom
           <section className="pn-card pn-stack pn-gap" aria-labelledby="llaves">
             <h2 id="llaves" tabIndex={-1}>Llaves de acceso anticipado</h2>
             {d.batches.length ? (
-              <div className="pn-scroll">
+              <div className="pn-scroll" role="region" tabIndex={0} aria-label={`Lotes de llaves de ${d.name} (desplazable)`}>
                 <table className="pn-t is-narrow">
                   <caption className="pn-sr">Lotes de llaves de {d.name}</caption>
                   <thead><tr><th scope="col">Lote</th><th scope="col">Usos</th><th scope="col">Caduca</th><th scope="col">Canal</th>{write && <th scope="col"><span className="pn-sr">Acciones</span></th>}</tr></thead>

@@ -56,3 +56,24 @@ test('un drop en borrador no existe', async ({ page }) => {
   const res = await page.goto('/drops/next-chapter');
   expect(res?.status()).toBe(404);
 });
+
+test('drop con llave: «Tengo llave» sin JS acaba en error controlado en demo; «Avísame» pide consentimiento y no guarda', async ({ page }) => {
+  await page.goto('/drops/locked-drop');
+  const llave = page.getByRole('region', { name: 'Tengo llave' });
+  await llave.getByLabel('Tu llave').fill('ABCDE-FGHJK');
+  await llave.getByRole('button', { name: 'Usar llave' }).click();
+  await expect(page).toHaveURL(/llave=key_invalid/);
+  await expect(page.getByRole('alert').filter({ hasText: 'Esa llave no existe.' })).toContainText('Modo demo');
+  const avisame = page.getByRole('region', { name: 'Avísame' });
+  await expect(avisame.getByText('Modo demo: no se guarda nada.')).toBeVisible();
+  const consent = avisame.getByRole('checkbox', { name: /Quiero que me aviséis/ });
+  await expect(consent).not.toBeChecked();
+  await expect(avisame.getByRole('link', { name: 'política de privacidad' })).toHaveAttribute('href', '/legal/privacidad');
+  await avisame.getByLabel('Email').fill('prueba@example.com');
+  await consent.check();
+  await avisame.getByRole('button', { name: 'Avísame' }).click();
+  await expect(page).toHaveURL(/avisame=demo/);
+  await expect(page.getByText('Modo demo: no se ha guardado nada.')).toBeVisible();
+  // Sin llave no hay botón de compra en sus piezas.
+  await expect(page.getByRole('button', { name: 'Añadir a la bolsa' })).toHaveCount(0);
+});

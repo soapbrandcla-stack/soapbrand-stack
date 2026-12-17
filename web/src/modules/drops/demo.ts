@@ -12,6 +12,9 @@ import type { DropDetail, DropFacts, DropsList, KeyBatch } from './domain';
 
 const TODO = 'TODO-MATERIAL';
 
+/** «Hoy» del canvas: con la fase fija, el próximo drop se elige con esta fecha y la demo no caduca el 20 dic. */
+export const DEMO_NOW = '2026-12-16T12:00:00Z';
+
 const DROPS: DropFacts[] = [
   {
     id: 'd-sweet-temptation', slug: 'sweet-temptation', number: '02', name: 'Sweet Temptation', copy: TODO, draft: false,

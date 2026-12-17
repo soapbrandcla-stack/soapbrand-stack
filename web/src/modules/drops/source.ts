@@ -6,7 +6,7 @@
 import { cache } from 'react';
 import { isDemo } from '@/modules/catalog/source';
 import { supabaseUser } from '@/lib/supabase-server';
-import { demoDrop, demoDrops } from './demo';
+import { DEMO_NOW, demoDrop, demoDrops } from './demo';
 import type { DropDetail, DropsList } from './domain';
 
 async function rpc<T>(fn: string, args: Record<string, unknown> = {}): Promise<T> {
@@ -15,6 +15,9 @@ async function rpc<T>(fn: string, args: Record<string, unknown> = {}): Promise<T
   if (error) throw new Error(`${fn}: ${error.message}`);
   return data as T;
 }
+
+/** Fecha con la que se elige el próximo drop: la de hoy, o la del canvas en demo (fases fijas). */
+export const dropsNow = () => (isDemo() ? new Date(DEMO_NOW) : new Date());
 
 export const DROP_SLUG_RE = /^[a-z0-9]+(-[a-z0-9]+)*$/;
 
