@@ -1,11 +1,14 @@
 -- =============================================================================
 -- SOAPBRXND · panel · Colecciones y drops (06) + ventas del Inicio (01)
 -- Fases por fecha (borrador, anunciado, llave, abierto, agotado, archivo),
--- lotes de llaves de acceso anticipado (solo se guarda el hash SHA-256 de cada
--- código; los códigos se ven una vez, al generarlos), canje en el servidor con
--- freno de intentos, permisos de compra para la fase «llave» en checkout_create,
--- lista de espera pública con prueba de consentimiento en el CRM, borrador del
--- aviso a la lista (no se envía nada), exportación auditada y ventas del Inicio.
+-- lotes de llaves de acceso anticipado (el servidor genera los códigos y la base
+-- solo guarda su HMAC con un secreto que no tiene; los códigos se ven una vez,
+-- al generarlos), canje en el servidor con freno por sesión y por red (huellas
+-- HMAC, se borran a las 24 h; sin tope global), permisos de compra para la fase
+-- «llave» en checkout_create, lista de espera pública con doble opt-in (pendiente
+-- de confirmar 48 h; solo al confirmar entra en la lista y deja la prueba en el
+-- CRM), baja con un clic y desde el panel, purga programable, borrador del aviso
+-- (no se envía nada), exportación auditada y ventas del Inicio.
 -- Panel: dueño y tienda. Tienda pública: solo service_role (servidor).
 -- Diseño: canvas «SOAPBRXND · Back-office y CRM», pantallas 01 y 06.
 -- =============================================================================
@@ -44,16 +47,20 @@ create table public.drop_key_grants (
 create index drop_key_grants_drop_idx on public.drop_key_grants (drop_id, expires_at);
 create index drop_key_grants_key_idx on public.drop_key_grants (key_id);
 
--- Intentos de canje por sesión (hash de la IP que calcula el servidor): freno a probar códigos.
+-- Intentos de canje: freno a probar códigos. Huellas HMAC (con un secreto que
+-- solo tiene el servidor) de la sesión del navegador y de la red (IPv4 o /64 de
+-- IPv6): la base nunca ve una IP. Se borran a las 24 h.
 create table public.drop_key_attempts (
   id bigint generated always as identity primary key,
   session_hash text not null check (session_hash ~ '^[0-9a-f]{64}$'),
+  net_hash text not null check (net_hash ~ '^[0-9a-f]{64}$'),
   drop_id uuid,
   ok boolean not null,
   at timestamptz not null default now()
 );
 create index drop_key_attempts_session_idx on public.drop_key_attempts (session_hash, at);
-create index drop_key_attempts_fail_idx on public.drop_key_attempts (at) where not ok;
+create index drop_key_attempts_net_idx on public.drop_key_attempts (net_hash, at);
+create index drop_key_attempts_at_idx on public.drop_key_attempts (at);
 
 -- Borrador del aviso a la lista de espera. En esta fase NO se envía nada.
 create table public.drop_notices (
@@ -71,8 +78,37 @@ alter table public.customer_consents add constraint customer_consents_purpose_ch
   check (purpose in ('comunicaciones', 'avisarte de este drop'));
 alter table public.customer_consents add column drop_id uuid references public.drops (id);
 
--- Freno de la lista de espera (por email y en total).
-create index waitlist_created_idx on public.waitlist (created_at);
+-- Lista de espera con doble opt-in: «Avísame» deja aquí la petición, pendiente
+-- de confirmar. Solo al abrir el enlace del correo (token aleatorio de un solo
+-- uso; aquí, su SHA-256) pasa a public.waitlist con la prueba en el CRM. Lo
+-- pendiente no cuenta en cifras ni exportaciones y se borra a las 48 h.
+-- El id se conserva al confirmar (el enlace de baja firmado lo usa).
+create table public.waitlist_pending (
+  id uuid primary key default gen_random_uuid(),
+  drop_id uuid not null references public.drops (id),
+  email text not null check (email = lower(email) and char_length(email) <= 254 and email ~ '^[^@[:space:]]+@[^@[:space:]]+\.[^@[:space:]]+$'),
+  token_hash text not null unique check (token_hash ~ '^[0-9a-f]{64}$'),
+  wording text not null check (char_length(wording) between 1 and 500),
+  expires_at timestamptz not null,
+  created_at timestamptz not null default now(),
+  unique (drop_id, email)
+);
+create index waitlist_pending_expires_idx on public.waitlist_pending (expires_at);
+
+-- Freno de «Avísame» (cada alta manda un correo): por red y por email, con
+-- huellas HMAC que calcula el servidor. Sin tope global. Se borran a las 24 h.
+create table public.waitlist_attempts (
+  id bigint generated always as identity primary key,
+  net_hash text not null check (net_hash ~ '^[0-9a-f]{64}$'),
+  email_hash text not null check (email_hash ~ '^[0-9a-f]{64}$'),
+  at timestamptz not null default now()
+);
+create index waitlist_attempts_net_idx on public.waitlist_attempts (net_hash, at);
+create index waitlist_attempts_email_idx on public.waitlist_attempts (email_hash, at);
+create index waitlist_attempts_at_idx on public.waitlist_attempts (at);
+
+-- Purga de las listas de drops archivados.
+create index waitlist_drop_idx on public.waitlist (drop_id);
 
 -- -----------------------------------------------------------------------------
 -- Reglas en la base
@@ -114,32 +150,18 @@ returns text language sql immutable set search_path = '' as $$
   end
 $$;
 
--- «k7mx2-qrpwz » → «K7MX2QRPWZ» (como normalizeKey en TS) y su hash.
-create or replace function private.normalize_key(p_code text)
-returns text language sql immutable set search_path = '' as $$
-  select left(regexp_replace(upper(coalesce(p_code, '')), '[^A-Z0-9]', '', 'g'), 40)
-$$;
-create or replace function private.key_hash(p_value text)
+-- SHA-256 en hex de un token aleatorio de 256 bits (permisos de compra, enlaces
+-- de confirmar). Con esa entropía no hace falta secreto. Los códigos de llave NO
+-- pasan por aquí: llegan ya como HMAC del servidor (src/modules/drops/secure.ts).
+create or replace function private.token_hash(p_value text)
 returns text language sql immutable set search_path = '' as $$
   select encode(sha256(convert_to(p_value, 'UTF8')), 'hex')
 $$;
 
--- Código nuevo: 10 caracteres de un alfabeto de 32 sin ambiguos (0/O, 1/I), 50 bits.
--- Sale de los bytes aleatorios de gen_random_uuid() (generador fuerte del servidor),
--- solo de los que no fija la versión 4; 256 es múltiplo de 32, así que no hay sesgo.
-create or replace function private.new_key_code()
-returns text language plpgsql volatile set search_path = '' as $$
-declare
-  v_alpha constant text := 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-  v_b bytea := uuid_send(gen_random_uuid());
-  v_i integer;
-  v_out text := '';
-begin
-  foreach v_i in array array[0, 1, 2, 3, 4, 5, 7, 9, 10, 11] loop
-    v_out := v_out || substr(v_alpha, (get_byte(v_b, v_i) % 32) + 1, 1);
-  end loop;
-  return v_out;
-end;
+-- ¿Tiene forma de huella (64 hex)?
+create or replace function private.is_hex64(p_value text)
+returns boolean language sql immutable set search_path = '' as $$
+  select coalesce(p_value ~ '^[0-9a-f]{64}$', false)
 $$;
 
 -- Token del permiso de compra: 64 caracteres hex de dos uuid aleatorios.
@@ -152,7 +174,7 @@ $$;
 create or replace function private.drop_facts(p_drop public.drops)
 returns jsonb language sql stable security definer set search_path = '' as $$
   with pv as (
-    select v.id, v.price_cents, v.active and p.active and p.status <> 'hidden' as live, greatest(0, v.stock - private.held(v.id)) as available
+    select v.id, v.price_cents, v.active and p.active and p.status = 'published' as live, greatest(0, v.stock - private.held(v.id)) as available
     from public.variants v join public.products p on p.id = v.product_id where p.drop_id = p_drop.id
   ), sold as (
     select l.line_cents, l.quantity, o.total_cents, o.refunded_cents
@@ -166,7 +188,8 @@ returns jsonb language sql stable security definer set search_path = '' as $$
     'created_at', p_drop.created_at,
     'sold_out', private.drop_sold_out(p_drop.id),
     'phase', private.drop_phase(p_drop, private.drop_sold_out(p_drop.id)),
-    'pieces', (select count(*) from public.products p where p.drop_id = p_drop.id and p.active and p.status <> 'hidden'),
+    -- Solo lo que se puede vender: piezas publicadas (como drop_sold_out y la tienda).
+    'pieces', (select count(*) from public.products p where p.drop_id = p_drop.id and p.active and p.status = 'published'),
     'units_available', (select coalesce(sum(available), 0) from pv where live),
     'potential_cents', (select coalesce(sum(available * price_cents::bigint), 0) from pv where live),
     'units_sold', (select coalesce(sum(quantity), 0) from sold),
@@ -252,7 +275,8 @@ begin
   if v_number !~ '^[0-9]{2,3}$' then
     raise exception 'invalid_number' using errcode = '22023';
   end if;
-  if v_slug !~ '^[a-z0-9]+(-[a-z0-9]+)*$' or char_length(v_slug) not between 3 and 60 then
+  -- «nueva» choca con la ruta /panel/colecciones/nueva.
+  if v_slug !~ '^[a-z0-9]+(-[a-z0-9]+)*$' or char_length(v_slug) not between 3 and 60 or v_slug = 'nueva' then
     raise exception 'invalid_slug' using errcode = '22023';
   end if;
   if char_length(v_copy) > 600 then
@@ -335,9 +359,10 @@ begin
 end;
 $$;
 
--- Genera un lote. p_data: name, channel, uses_per_key, count, expires_at (ISO o null).
--- Devuelve los códigos EN CLARO una sola vez; la base solo guarda su hash.
--- El registro apunta el lote, el canal y cuántas, nunca un código.
+-- Registra un lote. p_data: name, channel, uses_per_key, expires_at (ISO o null) y
+-- hashes: las huellas HMAC-SHA256 de los códigos, que genera y calcula el servidor
+-- con su secreto (DROP_KEY_SECRET). La base nunca ve un código ni el secreto.
+-- El registro apunta el lote, el canal y cuántas (antes/después), nunca un código.
 create or replace function public.admin_drop_keys_generate(p_drop uuid, p_data jsonb)
 returns jsonb language plpgsql security definer set search_path = '' as $$
 declare
@@ -348,27 +373,27 @@ declare
   v_count integer;
   v_expires timestamptz;
   v_batch uuid;
-  v_codes text[] := '{}';
-  v_code text;
 begin
   perform private.require_role(array['dueno', 'tienda']);
   select * into v_d from public.drops where id = p_drop for update;
   if not found then
     raise exception 'unknown_drop' using errcode = '22023';
   end if;
-  if jsonb_typeof(p_data) is distinct from 'object'
-     or coalesce(p_data ->> 'uses_per_key', '') !~ '^[0-9]{1,4}$' or coalesce(p_data ->> 'count', '') !~ '^[0-9]{1,3}$' then
+  if jsonb_typeof(p_data) is distinct from 'object' or jsonb_typeof(p_data -> 'hashes') is distinct from 'array'
+     or coalesce(p_data ->> 'uses_per_key', '') !~ '^[0-9]{1,4}$' then
     raise exception 'invalid_batch' using errcode = '22023';
   end if;
   v_uses := (p_data ->> 'uses_per_key')::integer;
-  v_count := (p_data ->> 'count')::integer;
+  v_count := jsonb_array_length(p_data -> 'hashes');
   begin
     v_expires := nullif(p_data ->> 'expires_at', '')::timestamptz;
   exception when others then
     raise exception 'invalid_batch' using errcode = '22023';
   end;
   if v_name !~ '^[A-Z0-9]+(-[A-Z0-9]+)*$' or char_length(v_name) not between 2 and 40 or char_length(v_channel) not between 1 and 40
-     or v_uses not between 1 and 1000 or v_count not between 1 and 500 or v_expires <= now() then
+     or v_uses not between 1 and 1000 or v_count not between 1 and 500 or v_expires <= now()
+     or exists (select 1 from jsonb_array_elements(p_data -> 'hashes') e where jsonb_typeof(e) <> 'string' or not private.is_hex64(e #>> '{}'))
+     or (select count(distinct e #>> '{}') from jsonb_array_elements(p_data -> 'hashes') e) <> v_count then
     raise exception 'invalid_batch' using errcode = '22023';
   end if;
   if v_d.archived_at is not null and v_d.archived_at <= now() then
@@ -384,18 +409,16 @@ begin
   insert into public.drop_key_batches (drop_id, name, channel, uses_per_key, key_count, expires_at, created_by)
   values (p_drop, v_name, v_channel, v_uses, v_count, v_expires, auth.uid())
   returning id into v_batch;
-  while cardinality(v_codes) < v_count loop
-    v_code := private.new_key_code();
+  begin
     insert into public.drop_keys (drop_id, batch_id, code_hash, max_uses, expires_at)
-    values (p_drop, v_batch, private.key_hash(v_code), v_uses, v_expires)
-    on conflict (code_hash) do nothing;
-    if found then
-      v_codes := array_append(v_codes, v_code);
-    end if;
-  end loop;
-  perform private.log('drop_keys_generate', v_batch, jsonb_build_object('drop', p_drop, 'lote', v_name, 'canal', v_channel,
-    'llaves', v_count, 'usos_por_llave', v_uses, 'caduca', v_expires));
-  return jsonb_build_object('batch_id', v_batch, 'name', v_name, 'codes', to_jsonb(v_codes));
+    select p_drop, v_batch, e #>> '{}', v_uses, v_expires from jsonb_array_elements(p_data -> 'hashes') e;
+  exception when unique_violation then
+    -- Un código repetido (casi imposible con 50 bits): no se crea nada y el servidor lo vuelve a intentar.
+    raise exception 'key_collision' using errcode = '22023';
+  end;
+  perform private.log('drop_keys_generate', v_batch, private.diff('{}'::jsonb, jsonb_build_object('drop', p_drop, 'lote', v_name,
+    'canal', v_channel, 'llaves', v_count, 'usos_por_llave', v_uses, 'caduca', v_expires)));
+  return jsonb_build_object('batch_id', v_batch, 'name', v_name, 'keys', v_count);
 end;
 $$;
 
@@ -418,7 +441,9 @@ begin
   update public.drop_key_grants g set expires_at = now()
   where g.expires_at > now() and g.key_id in (select k.id from public.drop_keys k where k.batch_id = p_batch);
   get diagnostics v_grants = row_count;
-  perform private.log('drop_key_batch_revoke', p_batch, jsonb_build_object('drop', v_b.drop_id, 'lote', v_b.name, 'permisos_caducados', v_grants));
+  perform private.log('drop_key_batch_revoke', p_batch,
+    private.diff(jsonb_build_object('revoked_at', null, 'permisos_vigentes', v_grants), jsonb_build_object('revoked_at', now(), 'permisos_vigentes', 0))
+    || jsonb_build_object('drop', v_b.drop_id, 'lote', v_b.name));
 end;
 $$;
 
@@ -494,28 +519,36 @@ $$;
 -- -----------------------------------------------------------------------------
 -- Tienda pública (solo el servidor, con la clave de servicio)
 -- -----------------------------------------------------------------------------
--- Canjear una llave. p_session: hash SHA-256 (hex) de la IP que calcula el servidor.
+-- Canjear una llave. Todo llega ya como huella HMAC que calcula el servidor con
+-- sus secretos: p_code_hash (el código, DROP_KEY_SECRET), p_session (la sesión
+-- del navegador) y p_net (la red: IPv4 o /64 de IPv6), estas dos con RATE_LIMIT_SECRET.
 -- Devuelve {ok, token, expires_at} o {ok: false, error}: key_invalid, key_expired,
 -- key_used_up, not_key_phase o rate_limited. No lanza en los fallos que cuentan como
 -- intento, para que el intento quede apuntado (un raise desharía el apunte).
--- Freno: 10 fallos por sesión en una hora y 500 en total por hora.
-create or replace function public.drop_key_redeem(p_drop uuid, p_code text, p_session text)
+-- Freno: 10 fallos en una hora por sesión y 10 por red. Sin tope global: con 50
+-- bits por código, probar a ciegas no compensa, y un tope global lo podría agotar
+-- cualquiera para dejar fuera a todo el mundo. Los intentos se borran a las 24 h.
+create or replace function public.drop_key_redeem(p_drop uuid, p_code_hash text, p_session text, p_net text)
 returns jsonb language plpgsql security definer set search_path = '' as $$
 declare
   v_d public.drops;
-  v_code text := private.normalize_key(p_code);
   v_k public.drop_keys;
   v_b public.drop_key_batches;
   v_token text;
   v_expires timestamptz;
 begin
-  if p_session is null or p_session !~ '^[0-9a-f]{64}$' then
+  if not private.is_hex64(p_session) or not private.is_hex64(p_net) then
     raise exception 'invalid_session' using errcode = '22023';
   end if;
-  -- Un canje a la vez por sesión, para que el freno cuente bien.
-  perform pg_advisory_xact_lock(hashtext('drop_key_redeem:' || p_session));
+  if not private.is_hex64(p_code_hash) then
+    raise exception 'invalid_key' using errcode = '22023';
+  end if;
+  -- Un canje a la vez por sesión y por red, para que el freno cuente bien (siempre en este orden).
+  perform pg_advisory_xact_lock(hashtext('drop_key_redeem:s:' || p_session));
+  perform pg_advisory_xact_lock(hashtext('drop_key_redeem:n:' || p_net));
+  delete from public.drop_key_attempts where at < now() - interval '24 hours';
   if (select count(*) from public.drop_key_attempts where session_hash = p_session and not ok and at > now() - interval '1 hour') >= 10
-     or (select count(*) from public.drop_key_attempts where not ok and at > now() - interval '1 hour') >= 500 then
+     or (select count(*) from public.drop_key_attempts where net_hash = p_net and not ok and at > now() - interval '1 hour') >= 10 then
     return jsonb_build_object('ok', false, 'error', 'rate_limited');
   end if;
   select * into v_d from public.drops where id = p_drop;
@@ -523,29 +556,28 @@ begin
     return jsonb_build_object('ok', false, 'error', 'not_key_phase');
   end if;
 
-  if char_length(v_code) = 10 then
-    select * into v_k from public.drop_keys where code_hash = private.key_hash(v_code) and drop_id = p_drop for update;
-  end if;
+  select * into v_k from public.drop_keys where code_hash = p_code_hash and drop_id = p_drop for update;
   if v_k.id is null then
-    insert into public.drop_key_attempts (session_hash, drop_id, ok) values (p_session, p_drop, false);
+    insert into public.drop_key_attempts (session_hash, net_hash, drop_id, ok) values (p_session, p_net, p_drop, false);
     return jsonb_build_object('ok', false, 'error', 'key_invalid');
   end if;
   select * into v_b from public.drop_key_batches where id = v_k.batch_id;
   if v_b.revoked_at is not null or (v_k.expires_at is not null and v_k.expires_at <= now()) then
-    insert into public.drop_key_attempts (session_hash, drop_id, ok) values (p_session, p_drop, false);
+    insert into public.drop_key_attempts (session_hash, net_hash, drop_id, ok) values (p_session, p_net, p_drop, false);
     return jsonb_build_object('ok', false, 'error', 'key_expired');
   end if;
   if v_k.uses >= v_k.max_uses then
-    insert into public.drop_key_attempts (session_hash, drop_id, ok) values (p_session, p_drop, false);
+    insert into public.drop_key_attempts (session_hash, net_hash, drop_id, ok) values (p_session, p_net, p_drop, false);
     return jsonb_build_object('ok', false, 'error', 'key_used_up');
   end if;
 
   update public.drop_keys set uses = uses + 1 where id = v_k.id;
   v_token := private.new_grant_token();
-  v_expires := least(now() + interval '24 hours', coalesce(v_d.opens_at, now() + interval '24 hours'));
+  -- 24 h, o menos si el drop abre antes o la llave caduca antes.
+  v_expires := least(now() + interval '24 hours', coalesce(v_d.opens_at, 'infinity'), coalesce(v_k.expires_at, 'infinity'));
   insert into public.drop_key_grants (drop_id, key_id, token_hash, expires_at)
-  values (p_drop, v_k.id, private.key_hash(v_token), v_expires);
-  insert into public.drop_key_attempts (session_hash, drop_id, ok) values (p_session, p_drop, true);
+  values (p_drop, v_k.id, private.token_hash(v_token), v_expires);
+  insert into public.drop_key_attempts (session_hash, net_hash, drop_id, ok) values (p_session, p_net, p_drop, true);
   perform private.log('drop_key_redeem', p_drop, jsonb_build_object('lote', v_b.name,
     'usos', jsonb_build_object('antes', v_k.uses, 'despues', v_k.uses + 1)), 'web');
   return jsonb_build_object('ok', true, 'token', v_token, 'expires_at', v_expires);
@@ -555,7 +587,7 @@ $$;
 -- Hashes de los tokens que manda el navegador (como mucho 10, solo con forma de token).
 create or replace function private.grant_hashes(p_tokens text[])
 returns text[] language sql immutable set search_path = '' as $$
-  select coalesce(array_agg(private.key_hash(t)), '{}')
+  select coalesce(array_agg(private.token_hash(t)), '{}')
   from (select t from unnest(coalesce(p_tokens, '{}')) t where t ~ '^[0-9a-f]{64}$' limit 10) x
 $$;
 
@@ -567,22 +599,36 @@ returns uuid[] language sql stable security definer set search_path = '' as $$
   where g.token_hash = any (private.grant_hashes(p_tokens)) and g.expires_at > now() and private.drop_key_phase(d)
 $$;
 
--- Lista de espera («Avísame»). Email en minúsculas, consentimiento explícito
--- obligatorio (prueba en el CRM: origen «lista de espera», propósito «avisarte
--- de este drop»), idempotente (misma respuesta esté o no ya apuntado), campo
--- trampa (responde «ok» y no guarda) y freno: 5 drops por email en 24 h y 200
--- altas por hora en total. Solo en las fases «anunciado» y «llave».
-create or replace function public.waitlist_join(p_drop uuid, p_email text, p_consent boolean, p_hp text)
-returns text language plpgsql security definer set search_path = '' as $$
+-- Texto literal de la casilla (igual que waitlistConsentText en src/modules/drops/domain.ts)
+-- y versión del aviso: es lo que se guarda como prueba del consentimiento.
+create or replace function private.waitlist_wording(p_drop public.drops)
+returns text language sql immutable set search_path = '' as $$
+  select left('«Quiero que me aviséis por correo cuando abra ' || p_drop.name || '.» Casilla sin marcar de «Avísame» en /drops/'
+    || p_drop.slug || ' (aviso v2026-12-17). Solo para avisar de este drop.', 500)
+$$;
+
+-- «Avísame», primer paso del doble opt-in. Email en minúsculas, consentimiento
+-- explícito obligatorio, campo trampa (responde «ignored» y no guarda). Deja la
+-- petición pendiente de confirmar 48 h con el SHA-256 del token del enlace
+-- (p_token_hash; el token lo genera el servidor y va en el correo). No crea ficha
+-- en el CRM ni prueba de consentimiento: eso pasa al confirmar.
+-- p_net y p_email_hash: huellas HMAC (RATE_LIMIT_SECRET) de la red y del email
+-- para el freno: 10 altas por hora por red y 5 en 24 h por email (nadie recibe
+-- más de 5 correos de confirmación al día). Sin tope global.
+-- Devuelve {status: 'pending', id} (hay que mandar el correo), {status: 'already'}
+-- (ya estaba confirmado: no se manda nada) o {status: 'ignored'} (trampa).
+-- Solo en las fases «anunciado» y «llave».
+create or replace function public.waitlist_join(p_drop uuid, p_email text, p_consent boolean, p_hp text,
+  p_net text, p_email_hash text, p_token_hash text)
+returns jsonb language plpgsql security definer set search_path = '' as $$
 declare
   v_email text := lower(btrim(coalesce(p_email, '')));
   v_d public.drops;
-  v_w public.waitlist;
-  v_customer uuid;
   v_phase text;
+  v_id uuid;
 begin
   if btrim(coalesce(p_hp, '')) <> '' then
-    return 'ok';
+    return jsonb_build_object('status', 'ignored');
   end if;
   if char_length(v_email) > 254 or v_email !~ '^[^@[:space:]]+@[^@[:space:]]+\.[^@[:space:]]+$' then
     raise exception 'invalid_email' using errcode = '22023';
@@ -590,36 +636,188 @@ begin
   if p_consent is not true then
     raise exception 'consent_required' using errcode = '22023';
   end if;
+  if not private.is_hex64(p_net) or not private.is_hex64(p_email_hash) or not private.is_hex64(p_token_hash) then
+    raise exception 'invalid_session' using errcode = '22023';
+  end if;
   select * into v_d from public.drops where id = p_drop;
   v_phase := case when found then private.drop_phase(v_d, false) end;
   if v_phase is null or v_phase not in ('anunciado', 'llave') then
     raise exception 'waitlist_closed' using errcode = '22023';
   end if;
-  -- Un alta a la vez, para que el freno cuente bien.
-  perform pg_advisory_xact_lock(hashtext('waitlist_join'));
-  select * into v_w from public.waitlist where drop_id = p_drop and lower(btrim(email)) = v_email for update;
-  if found and v_w.consent then
-    return 'ok';
+  -- Una a la vez por red y por email, para que el freno cuente bien (siempre en este orden).
+  perform pg_advisory_xact_lock(hashtext('waitlist_join:n:' || p_net));
+  perform pg_advisory_xact_lock(hashtext('waitlist_join:e:' || p_email_hash));
+  delete from public.waitlist_pending where expires_at <= now();
+  delete from public.waitlist_attempts where at < now() - interval '24 hours';
+  if exists (select 1 from public.waitlist where drop_id = p_drop and lower(btrim(email)) = v_email and consent) then
+    delete from public.waitlist_pending where drop_id = p_drop and email = v_email;
+    return jsonb_build_object('status', 'already');
   end if;
-  if (select count(*) from public.waitlist where lower(btrim(email)) = v_email and created_at > now() - interval '24 hours') >= 5
-     or (select count(*) from public.waitlist where created_at > now() - interval '1 hour') >= 200 then
+  if (select count(*) from public.waitlist_attempts where net_hash = p_net and at > now() - interval '1 hour') >= 10
+     or (select count(*) from public.waitlist_attempts where email_hash = p_email_hash and at > now() - interval '24 hours') >= 5 then
     raise exception 'rate_limited' using errcode = '22023';
   end if;
-  if v_w.id is null then
-    -- El trigger del CRM crea (o completa) la ficha con origen «lista de espera».
-    insert into public.waitlist (email, drop_id, consent) values (v_email, p_drop, true);
-  else
-    update public.waitlist set consent = true where id = v_w.id;
+  insert into public.waitlist_attempts (net_hash, email_hash) values (p_net, p_email_hash);
+  -- Volver a apuntarse renueva el enlace (el anterior deja de valer).
+  insert into public.waitlist_pending (drop_id, email, token_hash, wording, expires_at)
+  values (p_drop, v_email, p_token_hash, private.waitlist_wording(v_d), now() + interval '48 hours')
+  on conflict (drop_id, email) do update set token_hash = excluded.token_hash, wording = excluded.wording,
+    expires_at = excluded.expires_at, created_at = now()
+  returning id into v_id;
+  perform private.log('waitlist_join', p_drop, jsonb_build_object('drop', v_d.slug, 'pendiente', true), 'web');
+  return jsonb_build_object('status', 'pending', 'id', v_id);
+end;
+$$;
+
+-- Segundo paso: el enlace del correo (p_token_hash = SHA-256 del token). Vale una
+-- vez y durante 48 h. Solo entonces entra en la lista (el trigger del CRM crea o
+-- completa la ficha) y queda la prueba: origen «lista de espera», propósito
+-- «avisarte de este drop», el texto literal de la casilla y la confirmación.
+-- Devuelve {status: 'ok' | 'closed' | 'invalid', drop?, name?}.
+create or replace function public.waitlist_confirm(p_token_hash text)
+returns jsonb language plpgsql security definer set search_path = '' as $$
+declare
+  v_p public.waitlist_pending;
+  v_d public.drops;
+  v_w public.waitlist;
+  v_customer uuid;
+begin
+  if not private.is_hex64(p_token_hash) then
+    return jsonb_build_object('status', 'invalid');
   end if;
-  v_customer := (select id from public.customers where email = v_email and anonymized_at is null);
+  select * into v_p from public.waitlist_pending where token_hash = p_token_hash and expires_at > now() for update;
+  if not found then
+    return jsonb_build_object('status', 'invalid');
+  end if;
+  delete from public.waitlist_pending where id = v_p.id;
+  select * into v_d from public.drops where id = v_p.drop_id;
+  if private.drop_phase(v_d, false) not in ('anunciado', 'llave') then
+    return jsonb_build_object('status', 'closed', 'drop', v_d.slug, 'name', v_d.name);
+  end if;
+  select * into v_w from public.waitlist where drop_id = v_p.drop_id and lower(btrim(email)) = v_p.email for update;
+  if found and v_w.consent then
+    return jsonb_build_object('status', 'ok', 'drop', v_d.slug, 'name', v_d.name);
+  end if;
+  if found then
+    delete from public.waitlist where id = v_w.id;
+  end if;
+  insert into public.waitlist (id, email, drop_id, consent) values (v_p.id, v_p.email, v_p.drop_id, true);
+  v_customer := (select id from public.customers where email = v_p.email and anonymized_at is null);
   if v_customer is not null then
     insert into public.customer_consents (customer_id, purpose, granted, source, wording, drop_id)
     values (v_customer, 'avisarte de este drop', true, 'lista de espera',
-            left('Casilla sin marcar de «Avísame» en /drops/' || v_d.slug || ': acepta que le avisemos por correo de este drop ('
-                 || v_d.name || '). No incluye otras comunicaciones.', 500), p_drop);
+            left(v_p.wording || ' Confirmado con el enlace del correo de confirmación.', 500), v_p.drop_id);
   end if;
-  perform private.log('waitlist_join', coalesce(v_customer, p_drop), jsonb_build_object('drop', v_d.slug), 'web');
+  perform private.log('waitlist_confirm', coalesce(v_customer, v_p.drop_id), jsonb_build_object('drop', v_d.slug), 'web');
+  return jsonb_build_object('status', 'ok', 'drop', v_d.slug, 'name', v_d.name);
+end;
+$$;
+
+-- Baja con el enlace firmado de cualquier correo de la lista de espera (el
+-- servidor comprueba la firma y pasa el id). Pendiente: se borra y el enlace de
+-- confirmar deja de valer. Confirmada: se quita de la lista y queda la retirada
+-- en el historial del CRM. Siempre «ok» (también si no existe o ya se dio de baja).
+create or replace function public.waitlist_withdraw(p_id uuid)
+returns text language plpgsql security definer set search_path = '' as $$
+declare
+  v_drop uuid;
+  v_w public.waitlist;
+  v_d public.drops;
+  v_customer uuid;
+begin
+  if p_id is null then
+    return 'ok';
+  end if;
+  delete from public.waitlist_pending where id = p_id returning drop_id into v_drop;
+  if v_drop is not null then
+    perform private.log('waitlist_withdraw', v_drop, jsonb_build_object('pendiente', true), 'web');
+    return 'ok';
+  end if;
+  select * into v_w from public.waitlist where id = p_id for update;
+  if not found then
+    return 'ok';
+  end if;
+  delete from public.waitlist where id = p_id;
+  select * into v_d from public.drops where id = v_w.drop_id;
+  v_customer := (select id from public.customers where email = lower(btrim(v_w.email)) and anonymized_at is null);
+  if v_customer is not null then
+    insert into public.customer_consents (customer_id, purpose, granted, source, wording, drop_id)
+    values (v_customer, 'avisarte de este drop', false, 'baja en el correo',
+            left('Baja con el enlace del correo de la lista de espera de ' || v_d.name || '.', 500), v_w.drop_id);
+  end if;
+  perform private.log('waitlist_withdraw', coalesce(v_customer, v_w.drop_id),
+    private.diff(jsonb_build_object('en_lista', true), jsonb_build_object('en_lista', false)) || jsonb_build_object('drop', v_d.slug), 'web');
   return 'ok';
+end;
+$$;
+
+-- Panel: quitar a alguien de la lista de espera de un drop (lo pide por correo,
+-- por teléfono…). Queda en el registro (sin el email) y como retirada en el CRM.
+create or replace function public.admin_waitlist_remove(p_drop uuid, p_email text)
+returns void language plpgsql security definer set search_path = '' as $$
+declare
+  v_email text := lower(btrim(coalesce(p_email, '')));
+  v_d public.drops;
+  v_pending integer;
+  v_listed integer;
+  v_customer uuid;
+begin
+  perform private.require_role(array['dueno', 'tienda']);
+  select * into v_d from public.drops where id = p_drop;
+  if not found then
+    raise exception 'unknown_drop' using errcode = '22023';
+  end if;
+  delete from public.waitlist_pending where drop_id = p_drop and email = v_email;
+  get diagnostics v_pending = row_count;
+  delete from public.waitlist where drop_id = p_drop and lower(btrim(email)) = v_email;
+  get diagnostics v_listed = row_count;
+  if v_pending + v_listed = 0 then
+    raise exception 'not_in_waitlist' using errcode = '22023';
+  end if;
+  v_customer := (select id from public.customers where email = v_email and anonymized_at is null);
+  if v_listed > 0 and v_customer is not null then
+    insert into public.customer_consents (customer_id, purpose, granted, source, wording, author, drop_id)
+    values (v_customer, 'avisarte de este drop', false, 'panel',
+            left('Quitado de la lista de espera de ' || v_d.name || ' desde el panel.', 500), auth.uid(), p_drop);
+  end if;
+  perform private.log('waitlist_remove', coalesce(v_customer, p_drop),
+    private.diff(jsonb_build_object('en_lista', true), jsonb_build_object('en_lista', false)) || jsonb_build_object('drop', v_d.slug));
+end;
+$$;
+
+-- Purga (tarea programada, una vez al día; ver web/README.md): lo pendiente de
+-- confirmar caducado (48 h), los intentos de más de 24 h, los permisos caducados
+-- hace más de 24 h y las listas de espera de drops archivados hace más de 6 meses
+-- (plazo propuesto, pendiente del OK del dueño; está en la política de privacidad).
+create or replace function public.drops_purge()
+returns jsonb language plpgsql security definer set search_path = '' as $$
+declare
+  v_pending integer;
+  v_key_attempts integer;
+  v_wait_attempts integer;
+  v_grants integer;
+  v_total integer := 0;
+  v_n integer;
+  v_d record;
+begin
+  delete from public.waitlist_pending where expires_at <= now();
+  get diagnostics v_pending = row_count;
+  delete from public.drop_key_attempts where at < now() - interval '24 hours';
+  get diagnostics v_key_attempts = row_count;
+  delete from public.waitlist_attempts where at < now() - interval '24 hours';
+  get diagnostics v_wait_attempts = row_count;
+  delete from public.drop_key_grants where expires_at < now() - interval '24 hours';
+  get diagnostics v_grants = row_count;
+  for v_d in select d.id, d.slug from public.drops d where d.archived_at < now() - interval '6 months' loop
+    delete from public.waitlist where drop_id = v_d.id;
+    get diagnostics v_n = row_count;
+    if v_n > 0 then
+      v_total := v_total + v_n;
+      perform private.log('waitlist_purge', v_d.id, jsonb_build_object('drop', v_d.slug, 'filas', v_n), 'trigger');
+    end if;
+  end loop;
+  return jsonb_build_object('waitlist', v_total, 'pending', v_pending, 'key_attempts', v_key_attempts,
+    'waitlist_attempts', v_wait_attempts, 'grants', v_grants);
 end;
 $$;
 
@@ -793,28 +991,35 @@ alter table public.drop_key_batches enable row level security;
 alter table public.drop_key_grants enable row level security;
 alter table public.drop_key_attempts enable row level security;
 alter table public.drop_notices enable row level security;
+alter table public.waitlist_pending enable row level security;
+alter table public.waitlist_attempts enable row level security;
 revoke all on public.drop_key_batches, public.drop_key_grants, public.drop_key_attempts, public.drop_notices,
-  public.drop_keys, public.waitlist from anon, authenticated;
+  public.drop_keys, public.waitlist, public.waitlist_pending, public.waitlist_attempts from anon, authenticated;
 
 revoke all on function public.admin_drops(), public.admin_drop(text), public.admin_drop_save(uuid, jsonb), public.admin_drop_archive(uuid),
   public.admin_drop_keys_generate(uuid, jsonb), public.admin_drop_key_batch_revoke(uuid),
-  public.admin_drop_notice_save(uuid, text, timestamptz), public.admin_waitlist_export(uuid), public.admin_home_sales()
+  public.admin_drop_notice_save(uuid, text, timestamptz), public.admin_waitlist_export(uuid), public.admin_home_sales(),
+  public.admin_waitlist_remove(uuid, text)
   from public, anon;
 -- Las admin_* las llama el usuario con su sesión: cada una comprueba rol y aal2.
 grant execute on function public.admin_drops(), public.admin_drop(text), public.admin_drop_save(uuid, jsonb), public.admin_drop_archive(uuid),
   public.admin_drop_keys_generate(uuid, jsonb), public.admin_drop_key_batch_revoke(uuid),
-  public.admin_drop_notice_save(uuid, text, timestamptz), public.admin_waitlist_export(uuid), public.admin_home_sales()
+  public.admin_drop_notice_save(uuid, text, timestamptz), public.admin_waitlist_export(uuid), public.admin_home_sales(),
+  public.admin_waitlist_remove(uuid, text)
   to authenticated;
 
 -- Tienda pública: solo el servidor con la clave de servicio.
-revoke all on function public.drop_key_redeem(uuid, text, text), public.drop_key_grant_drops(text[]),
-  public.waitlist_join(uuid, text, boolean, text), public.checkout_create(uuid, jsonb, jsonb, integer, text[])
+revoke all on function public.drop_key_redeem(uuid, text, text, text), public.drop_key_grant_drops(text[]),
+  public.waitlist_join(uuid, text, boolean, text, text, text, text), public.waitlist_confirm(text), public.waitlist_withdraw(uuid),
+  public.drops_purge(), public.checkout_create(uuid, jsonb, jsonb, integer, text[])
   from public, anon, authenticated;
-grant execute on function public.drop_key_redeem(uuid, text, text), public.drop_key_grant_drops(text[]),
-  public.waitlist_join(uuid, text, boolean, text), public.checkout_create(uuid, jsonb, jsonb, integer, text[])
+grant execute on function public.drop_key_redeem(uuid, text, text, text), public.drop_key_grant_drops(text[]),
+  public.waitlist_join(uuid, text, boolean, text, text, text, text), public.waitlist_confirm(text), public.waitlist_withdraw(uuid),
+  public.drops_purge(), public.checkout_create(uuid, jsonb, jsonb, integer, text[])
   to service_role;
 
 revoke all on function private.drop_sold_out(uuid), private.drop_phase(public.drops, boolean), private.drop_key_phase(public.drops),
-  private.drop_dates_error(boolean, timestamptz, timestamptz, timestamptz, timestamptz), private.normalize_key(text), private.key_hash(text),
-  private.new_key_code(), private.new_grant_token(), private.drop_facts(public.drops), private.drop_audit_view(uuid), private.grant_hashes(text[])
+  private.drop_dates_error(boolean, timestamptz, timestamptz, timestamptz, timestamptz), private.token_hash(text), private.is_hex64(text),
+  private.new_grant_token(), private.drop_facts(public.drops), private.drop_audit_view(uuid), private.grant_hashes(text[]),
+  private.waitlist_wording(public.drops)
   from public, anon, authenticated;

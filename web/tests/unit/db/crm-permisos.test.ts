@@ -42,7 +42,7 @@ describe('permisos de las funciones admin_*', () => {
       'admin_stock_adjust', 'admin_product_image_add', 'admin_product_image_remove', 'admin_product_image_reorder',
       // Colecciones y drops + ventas del Inicio (20261216140000_panel_drops.sql)
       'admin_drops', 'admin_drop', 'admin_drop_save', 'admin_drop_archive', 'admin_drop_keys_generate', 'admin_drop_key_batch_revoke',
-      'admin_drop_notice_save', 'admin_waitlist_export', 'admin_home_sales']) expect(names).toContain(n);
+      'admin_drop_notice_save', 'admin_waitlist_export', 'admin_home_sales', 'admin_waitlist_remove']) expect(names).toContain(n);
   });
 
   // Lo único que el taller puede usar: ver pedidos (spec general, «Roles»). Si llega otra, añádela aquí a propósito.
@@ -90,7 +90,7 @@ describe('permisos de las funciones admin_*', () => {
   });
 
   it('tienda pública (llaves, lista de espera, checkout): solo service_role', async () => {
-    for (const fn of ['drop_key_redeem', 'drop_key_grant_drops', 'waitlist_join', 'checkout_create']) {
+    for (const fn of ['drop_key_redeem', 'drop_key_grant_drops', 'waitlist_join', 'waitlist_confirm', 'waitlist_withdraw', 'drops_purge', 'checkout_create']) {
       const r = (await db.query<{ anon: boolean; auth: boolean; svc: boolean }>(`select bool_or(has_function_privilege('anon', p.oid, 'execute')) as anon,
         bool_or(has_function_privilege('authenticated', p.oid, 'execute')) as auth, bool_and(has_function_privilege('service_role', p.oid, 'execute')) as svc
         from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname = $1`, [fn])).rows[0]!;

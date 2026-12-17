@@ -121,12 +121,12 @@ export function dropReminder(d: Pick<DropFacts, 'name' | 'opens_at' | 'waitlist_
 // ---------------------------------------------------------------------------
 // Llaves
 // ---------------------------------------------------------------------------
-/** 32 signos sin los que se confunden (0/O, 1/I): 5 bits por carácter, 10 caracteres = 50 bits. Igual que private.new_key_code. */
+/** 32 signos sin los que se confunden (0/O, 1/I): 5 bits por carácter, 10 caracteres = 50 bits. Los genera el servidor (secure.ts). */
 export const KEY_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 export const KEY_LENGTH = 10;
 export const BATCH_NAME_RE = /^[A-Z0-9]+(-[A-Z0-9]+)*$/;
 
-/** Lo que escribe la gente («k7mx2-qrpwz ») → «K7MX2QRPWZ». Igual que private.normalize_key. */
+/** Lo que escribe la gente («k7mx2-qrpwz ») → «K7MX2QRPWZ». La huella (HMAC) se calcula sobre esto. */
 export const normalizeKey = (raw: string) => raw.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 40);
 /** «K7MX2QRPWZ» → «K7MX2-QRPWZ» (más fácil de leer y de dictar). */
 export const formatKey = (code: string) => (code.length === KEY_LENGTH ? `${code.slice(0, 5)}-${code.slice(5)}` : code);
@@ -173,3 +173,14 @@ export function isoToMadridLocal(iso: string | null): string {
   const p = madrid(new Date(iso));
   return `${p.year}-${two(p.month)}-${two(p.day)}T${two(p.hour)}:${two(p.minute)}`;
 }
+
+// ---------------------------------------------------------------------------
+// Lista de espera
+// ---------------------------------------------------------------------------
+/**
+ * Texto literal de la casilla de «Avísame». La base guarda este mismo texto
+ * (waitlist_join → private.waitlist_wording) como prueba del consentimiento.
+ */
+export const waitlistConsentText = (dropName: string) => `Quiero que me aviséis por correo cuando abra ${dropName}.`;
+/** Versión del aviso de «Avísame» (cambiar si cambia el texto de la casilla o del aviso de protección de datos). */
+export const WAITLIST_NOTICE_VERSION = '2026-12-17';
