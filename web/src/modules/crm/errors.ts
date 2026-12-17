@@ -13,6 +13,10 @@ export const KNOWN = [
   'unknown_product', 'slug_locked', 'support_locked', 'edition_exceeded', 'publish_incomplete', 'publish_no_stock', 'invalid_variant', 'invalid_options',
   'invalid_sku', 'invalid_price', 'sku_taken', 'variant_exists', 'unknown_variant', 'invalid_adjust', 'adjust_reason', 'below_reserved',
   'invalid_image', 'alt_required', 'too_many_images', 'unknown_image', 'invalid_order',
+  // Colecciones y drops (20261216140000_panel_drops.sql)
+  'dates_order', 'key_needs_open', 'key_needs_announce', 'archive_needs_open', 'publish_needs_date', 'invalid_drop', 'invalid_number',
+  'number_taken', 'unknown_drop', 'archive_not_open', 'invalid_batch', 'batch_taken', 'no_key_phase', 'drop_archived', 'unknown_batch',
+  'invalid_notice', 'invalid_date',
 ] as const;
 
 /** Por igualdad: «invalid_customer» contiene «invalid_custom» y no debe confundirse. */

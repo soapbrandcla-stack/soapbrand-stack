@@ -6,6 +6,7 @@
  */
 import type { ExportRow, OrderDetail, OrderRow, OrdersList, OrderStatus } from './domain';
 import { UNPAID } from './domain';
+import { MONTH_SHORT, type HomeSales } from './sales';
 
 const TODO = 'TODO-MATERIAL';
 /** Hora de Madrid en diciembre (UTC+1) → ISO. */
@@ -120,3 +121,32 @@ export function demoExport(ids: string[] | null, tab = 'todos', q = ''): ExportR
 }
 
 export const DEMO_IDS = DEMO.map((d) => d.id);
+
+// ---------------------------------------------------------------------------
+// «Ventas» del Inicio de ejemplo (Inicio.dc.html, renderVals): hoy, diciembre
+// frente a noviembre y las barras de 7 días, 30 días y 12 meses, con el 15 dic
+// del canvas como «hoy». El reparto tienda / customs solo lo da para 30 días.
+// ---------------------------------------------------------------------------
+const CANVAS_SALES: Record<'7d' | '30d' | '12m', number[]> = {
+  '7d': [120, 0, 245, 65, 188, 410, 312],
+  '30d': [65, 0, 130, 65, 245, 0, 188, 120, 65, 310, 0, 65, 130, 0, 245, 188, 65, 0, 120, 65, 380, 130, 65, 0, 245, 120, 188, 65, 410, 312],
+  '12m': [1200, 980, 1500, 1100, 1900, 2400, 1700, 900, 2100, 3100, 4120, 4870],
+};
+const CANVAS_TOTAL = { '7d': 134_000, '30d': 487_000, '12m': 2_587_000 } as const;
+
+export function demoSales(): HomeSales {
+  const end = Date.UTC(2026, 11, 15);
+  const daily = (k: '7d' | '30d') => CANVAS_SALES[k].map((e, i, all) => {
+    const d = new Date(end - (all.length - 1 - i) * 86_400_000);
+    return { label: `${d.getUTCDate()} ${MONTH_SHORT[d.getUTCMonth()]}`, cents: e * 100 };
+  });
+  return {
+    today: { cents: 31_200, orders: 3, avgCents: 10_400 },
+    month: { label: 'Diciembre', cents: 487_000, prevLabel: 'noviembre', prevShort: 'nov', prevCents: null, prevDays: null, deltaBp: 1800 },
+    ranges: {
+      '7d': { bars: daily('7d'), total: CANVAS_TOTAL['7d'], shop: null, customs: null, caption: 'últimos 7 días', from: 'hace 7 días' },
+      '30d': { bars: daily('30d'), total: CANVAS_TOTAL['30d'], shop: 327_000, customs: 160_000, caption: 'últimos 30 días', from: 'hace 30 días' },
+      '12m': { bars: CANVAS_SALES['12m'].map((e, i) => ({ label: MONTH_SHORT[i]!, cents: e * 100 })), total: CANVAS_TOTAL['12m'], shop: null, customs: null, caption: 'últimos 12 meses', from: 'ene' },
+    },
+  };
+}
