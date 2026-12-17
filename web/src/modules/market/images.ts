@@ -133,7 +133,7 @@ export async function removeProductImage(i: { id: string; supabaseUrl: string | 
   return { ok: true, fileRemoved: !rm.error };
 }
 
-/** Nuevo orden al pulsar «Subir» o «Bajar» en una foto (null si no se puede mover). */
+/** Nuevo orden al pulsar «Mover antes» o «Mover después» en una foto (null si no se puede mover). */
 export function moveImage(ids: string[], id: string, dir: 'up' | 'down'): string[] | null {
   const i = ids.indexOf(id);
   const j = dir === 'up' ? i - 1 : i + 1;

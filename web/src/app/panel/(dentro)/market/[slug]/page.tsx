@@ -81,7 +81,7 @@ export default async function Pieza({ params, searchParams }: { params: Promise<
       <div className="pn-split">
         <div>
           <section className="pn-card pn-stack pn-gap" aria-labelledby="fotos">
-            <div className="pn-card-head pn-flat"><h2 id="fotos">Fotos</h2><span className="pn-dim pn-small">La primera es la portada</span></div>
+            <div className="pn-card-head pn-flat"><h2 id="fotos" tabIndex={-1}>Fotos</h2><span className="pn-dim pn-small">La primera es la portada</span></div>
             {p.images.length ? (
               <ol className="pn-photos">
                 {p.images.map((img, i) => (
@@ -92,8 +92,8 @@ export default async function Pieza({ params, searchParams }: { params: Promise<
                         <span>{i === 0 ? <strong className="pn-m">Portada · </strong> : null}{img.alt}</span>
                         <span className="pn-actions">
                           <form action={moveImageAction}>{back}<input type="hidden" name="orden" value={order} /><input type="hidden" name="foto_id" value={img.id} />
-                            <button className="pn-btn" type="submit" name="mover" value="subir" disabled={i === 0} aria-label={`Subir la foto ${i + 1}`}>Subir</button>
-                            <button className="pn-btn" type="submit" name="mover" value="bajar" disabled={i === p.images.length - 1} aria-label={`Bajar la foto ${i + 1}`}>Bajar</button>
+                            <button className="pn-btn" type="submit" name="mover" value="subir" disabled={i === 0} aria-label={`Mover antes la foto ${i + 1}`}>Mover antes</button>
+                            <button className="pn-btn" type="submit" name="mover" value="bajar" disabled={i === p.images.length - 1} aria-label={`Mover después la foto ${i + 1}`}>Mover después</button>
                           </form>
                           <form action={removeImage}>{back}<input type="hidden" name="foto_id" value={img.id} />
                             <button className="pn-btn" type="submit" aria-label={`Quitar la foto ${i + 1}`}>Quitar</button>
@@ -218,6 +218,14 @@ export default async function Pieza({ params, searchParams }: { params: Promise<
             )}
             <span className="pn-dim pn-small">Al llegar a 0 sale del Market y pasa a Archivo con su ficha. «Mostrar quedan X» se guarda con «{published ? 'Publicar cambios' : 'Guardar borrador'}».</span>
           </section>
+          {/* En móvil la cabecera queda muy arriba: los mismos botones al final de la ficha. */}
+          <div className="pn-card pn-stack">
+            <p className="pn-dim pn-small pn-flat">Guarda la ficha antes de subir fotos, añadir tallas o ajustar stock: esas acciones recargan la página y lo que no hayas guardado se pierde.</p>
+            <div className="pn-actions">
+              {!published && <button className="pn-btn" type="submit" form="pieza" name="intencion" value="borrador">Guardar borrador</button>}
+              <button className="pn-btn is-main" type="submit" form="pieza" name="intencion" value="publicar">Publicar cambios</button>
+            </div>
+          </div>
         </aside>
       </div>
     </>

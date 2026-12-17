@@ -35,6 +35,9 @@ export default async function NuevaPieza({ searchParams }: { searchParams: Promi
             <p className="pn-small pn-flat">Borrador: no sale en la web hasta que la publiques con al menos una talla con stock.</p>
             <label className="pn-check"><span>Mostrar «quedan X»</span><input form="pieza" type="checkbox" name="quedan" value="1" defaultChecked /></label>
           </section>
+          <div className="pn-card pn-stack">
+            <div className="pn-actions"><button className="pn-btn is-main" type="submit" form="pieza" name="intencion" value="borrador">Guardar borrador</button></div>
+          </div>
         </aside>
       </div>
     </>

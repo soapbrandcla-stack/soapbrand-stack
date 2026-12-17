@@ -1,7 +1,9 @@
 /*
  * Coste y margen por unidad (lo usan Market y Finanzas). Puro y en céntimos enteros.
  *   · IVA 21 % siempre incluido en el precio: base = precio / 1,21 (redondeado).
- *   · Comisión de pago ≈ 1,5 % del precio con IVA + 0,25 € (tarjeta, Link y PayPal; supuesto común).
+ *   · Comisión de pago ≈ 1,5 % del precio con IVA + 0,25 €: ESTIMACIÓN con la tarifa de Stripe para tarjetas
+ *     del EEE. PayPal (≈ 2,9–3,5 % + 0,35 €) y las tarjetas de fuera del EEE cuestan más, así que con ellas el margen
+ *     real es algo menor. Finanzas debe usar la comisión real de cada cobro (balance_transaction.fee) cuando la tenga.
  *   · Beneficio = base − materiales − horas × tarifa de taller − comisión − packaging.
  *   · Margen % sobre la base (lo que de verdad es nuestro).
  * Las divisiones redondean al par más cercano con aritmética entera (divideHalfEven).
@@ -10,7 +12,7 @@ import { BASIS_POINTS, divideHalfEven, ratioBp, type BasisPoints, type Cents } f
 
 /** IVA general, siempre incluido en los precios de la tienda. */
 export const VAT_BP: BasisPoints = 2100;
-/** Comisión de pago aproximada: parte proporcional (sobre el precio con IVA) y parte fija. */
+/** Comisión de pago estimada (tarjeta del EEE en Stripe): parte proporcional (sobre el precio con IVA) y parte fija. */
 export const PAYMENT_FEE_BP: BasisPoints = 150;
 export const PAYMENT_FEE_FIXED_CENTS: Cents = 25;
 /** Tarifa de taller por defecto (settings.workshop_rate_cents; hoy 12 €/h). */

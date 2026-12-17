@@ -221,7 +221,9 @@ test('pieza: ficha, tallas con reservas, margen y la tarjeta del Market con «Fo
   await expect(page.getByLabel('Descripción · búrlate del trabajo, nunca del cliente')).toBeVisible();
   // El diseño no dice de qué arte es (TODO-MATERIAL): hay que elegirlo para guardar.
   await page.getByLabel('Arte').selectOption({ index: 1 });
-  await page.getByRole('button', { name: 'Publicar cambios' }).click();
+  // Está arriba y, para el móvil, también al final de la ficha.
+  await expect(page.getByRole('button', { name: 'Publicar cambios' })).toHaveCount(2);
+  await page.getByRole('button', { name: 'Publicar cambios' }).last().click();
   await expect(page.getByText('Modo demo: no se guarda nada.')).toBeVisible();
 });
 
@@ -230,6 +232,6 @@ test('nueva pieza: ficha vacía y guardar el borrador en demo avisa', async ({ p
   await expect(page.getByRole('heading', { level: 1, name: 'Nueva pieza' })).toBeVisible();
   await page.getByLabel('Nombre').fill('Pieza de prueba');
   for (const campo of ['Colección', 'Tipo de prenda (soporte)', 'Arte', 'Tirada']) await page.getByLabel(campo).selectOption({ index: 1 });
-  await page.getByRole('button', { name: 'Guardar borrador' }).click();
+  await page.getByRole('button', { name: 'Guardar borrador' }).first().click();
   await expect(page.getByText('Modo demo: no se guarda nada.')).toBeVisible();
 });

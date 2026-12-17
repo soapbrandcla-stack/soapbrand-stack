@@ -95,19 +95,20 @@ export default async function Market({ searchParams }: { searchParams: Promise<S
       <div className="pn-card pn-flush">
         {rows.length > 0 ? (
           <div className="pn-scroll">
-            <table className="pn-t is-pieces" aria-label="Piezas">
-              <thead><tr>
-                <th scope="col">Pieza</th><th scope="col">Tirada</th><th scope="col">Stock por talla</th>
-                <th scope="col" className="pn-num">Precio</th><th scope="col" className="pn-num">Margen</th><th scope="col">Estado</th>
+            {/* Roles explícitos: en móvil las filas son tarjetas (display: flex) y Safari/VoiceOver perdería la tabla sin ellos. */}
+            <table className="pn-t is-pieces" aria-label="Piezas" role="table">
+              <thead role="rowgroup"><tr role="row">
+                <th scope="col" role="columnheader">Pieza</th><th scope="col" role="columnheader">Tirada</th><th scope="col" role="columnheader">Stock por talla</th>
+                <th scope="col" role="columnheader" className="pn-num">Precio</th><th scope="col" role="columnheader" className="pn-num">Margen</th><th scope="col" role="columnheader">Estado</th>
               </tr></thead>
-              <tbody>
+              <tbody role="rowgroup">
                 {rows.map((p) => {
                   const st = pieceState(p);
                   const price = fromPrice(p);
                   const mg = pieceMargin(p, m.rate_cents);
                   return (
-                    <tr key={p.id}>
-                      <th scope="row">
+                    <tr key={p.id} role="row">
+                      <th scope="row" role="rowheader">
                         <Link className="pn-piece" href={`/panel/market/${p.slug}`}>
                           <PieceThumb url={p.image?.url} alt="" />
                           <span className="pn-stack-tight">
@@ -116,11 +117,11 @@ export default async function Market({ searchParams }: { searchParams: Promise<S
                           </span>
                         </Link>
                       </th>
-                      <td className="pn-dim" data-label="Tirada">{runLabel(p.edition, p.edition_size)}</td>
-                      <td className="pn-mono pn-small" data-label="Stock por talla">{stockSummary(p)}</td>
-                      <td className="pn-mono pn-num" data-label="Precio">{price == null ? '—' : `${severalPrices(p) ? 'desde ' : ''}${euros(price)}`}</td>
-                      <td className="pn-mono pn-num" data-label="Margen">{mg ? pct(mg.marginBp) : <span className="pn-dim">Sin coste</span>}</td>
-                      <td data-label="Estado"><span className={`pn-chip ${STATE_CHIP[st]}`}>{STATE_LABEL[st]}</span></td>
+                      <td role="cell" className="pn-dim" data-label="Tirada">{runLabel(p.edition, p.edition_size)}</td>
+                      <td role="cell" className="pn-mono pn-small" data-label="Stock por talla">{stockSummary(p)}</td>
+                      <td role="cell" className="pn-mono pn-num" data-label="Precio">{price == null ? '—' : `${severalPrices(p) ? 'desde ' : ''}${euros(price)}`}</td>
+                      <td role="cell" className="pn-mono pn-num" data-label="Margen">{mg ? pct(mg.marginBp) : <span className="pn-dim">Sin coste</span>}</td>
+                      <td role="cell" data-label="Estado"><span className={`pn-chip ${STATE_CHIP[st]}`}>{STATE_LABEL[st]}</span></td>
                     </tr>
                   );
                 })}

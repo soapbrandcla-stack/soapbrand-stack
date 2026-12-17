@@ -104,7 +104,7 @@ export function CostCard({ piece, rateCents }: { piece: PieceDetail | null; rate
             <div><dt className="pn-dim">Precio sin IVA ({VAT_BP / 100} % incluido)</dt><dd className="pn-mono">{eurosExact(m.baseCents)}</dd></div>
             <div><dt className="pn-dim">Materiales</dt><dd className="pn-mono">−{eurosExact(m.materialsCents)}</dd></div>
             <div><dt className="pn-dim">Horas ({hoursLabel(piece!.cost!.minutes)} × {rate})</dt><dd className="pn-mono">−{eurosExact(m.labourCents)}</dd></div>
-            <div><dt className="pn-dim">Comisión de pago (≈{pctOf(PAYMENT_FEE_BP)} + {eurosExact(PAYMENT_FEE_FIXED_CENTS)})</dt><dd className="pn-mono">−{eurosExact(m.feeCents)}</dd></div>
+            <div><dt className="pn-dim">Comisión de pago con tarjeta (≈{pctOf(PAYMENT_FEE_BP)} + {eurosExact(PAYMENT_FEE_FIXED_CENTS)})</dt><dd className="pn-mono">−{eurosExact(m.feeCents)}</dd></div>
             <div><dt className="pn-dim">Packaging</dt><dd className="pn-mono">−{eurosExact(m.packagingCents)}</dd></div>
             <div className="is-total"><dt>Beneficio por unidad</dt><dd className="pn-mono">{eurosExact(m.profitCents)}</dd></div>
           </dl>

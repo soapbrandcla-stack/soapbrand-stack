@@ -43,11 +43,12 @@ async function call(fn: string, args: Record<string, unknown>, back: string): Pr
   return data;
 }
 
-function done(back: string, aviso: string): never {
+/** Vuelve con el aviso. Las acciones de fotos vuelven a la tarjeta «Fotos» (#fotos), no al principio de la ficha. */
+function done(back: string, aviso: string, anchor: '' | '#fotos' = ''): never {
   revalidatePath('/panel/market');
   revalidatePath(back);
   // La tienda lee el catálogo en cada petición (force-dynamic): no hay caché que invalidar.
-  redirect(join(back, `aviso=${aviso}`));
+  redirect(join(back, `aviso=${aviso}`) + anchor);
 }
 
 const productId = (f: FormData, back: string) => {
@@ -134,7 +135,7 @@ export async function uploadImage(f: FormData): Promise<void> {
     console.error('panel: subir foto', r.error);
     redirect(join(back, `error=${r.error}`));
   }
-  done(back, 'foto');
+  done(back, 'foto', '#fotos');
 }
 
 export async function removeImage(f: FormData): Promise<void> {
@@ -143,10 +144,10 @@ export async function removeImage(f: FormData): Promise<void> {
   const { storage, rpc } = await rpcOf();
   const r = await removeProductImage({ id: String(f.get('foto_id') ?? ''), supabaseUrl: process.env.NEXT_PUBLIC_SUPABASE_URL, storage, rpc });
   if (!r.ok) redirect(join(back, `error=${r.error}`));
-  done(back, r.fileRemoved ? 'foto_quitada' : 'foto_quitada_sin_archivo');
+  done(back, r.fileRemoved ? 'foto_quitada' : 'foto_quitada_sin_archivo', '#fotos');
 }
 
-/** «Subir» / «Bajar» una foto: el orden completo que se vio en la ficha, con esa foto movida un puesto. */
+/** «Mover antes» / «Mover después» una foto: el orden completo que se vio en la ficha, con esa foto movida un puesto. */
 export async function moveImageAction(f: FormData): Promise<void> {
   const back = backOf(f);
   await writer(back);
@@ -155,5 +156,5 @@ export async function moveImageAction(f: FormData): Promise<void> {
   const next = moveImage(ids, String(f.get('foto_id') ?? ''), f.get('mover') === 'bajar' ? 'down' : 'up');
   if (!next) redirect(join(back, 'error=invalid_order'));
   await call('admin_product_image_reorder', { p_product: product, p_ids: next }, back);
-  done(back, 'orden');
+  done(back, 'orden', '#fotos');
 }
