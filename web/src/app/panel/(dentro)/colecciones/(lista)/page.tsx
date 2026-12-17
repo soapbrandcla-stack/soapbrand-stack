@@ -97,7 +97,7 @@ export default async function Colecciones({ searchParams }: { searchParams: Prom
                 {write && <Link className="pn-btn is-small" href={`/panel/colecciones/${featured.slug}#llaves`}>Generar lote</Link>}</div>
               {detail.batches.length ? (
                 <div className="pn-scroll" role="region" tabIndex={0} aria-label={`Lotes de llaves de ${featured.name} (desplazable)`}>
-                  <table className="pn-t is-narrow">
+                  <table className="pn-t is-keys">
                     <caption className="pn-sr">Lotes de llaves de {featured.name}</caption>
                     <thead><tr><th scope="col">Lote</th><th scope="col">Usos</th><th scope="col">Caduca</th><th scope="col">Canal</th></tr></thead>
                     <tbody>
