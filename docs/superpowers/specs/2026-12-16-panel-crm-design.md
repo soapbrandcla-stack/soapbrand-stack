@@ -100,6 +100,45 @@ Migración `20261216130000_panel_market.sql`. Reglas en `src/modules/market/doma
 - Al quitar una foto se borra primero la fila (deja de salir) y luego el archivo; si el archivo no estaba en el bucket, se avisa para revisarlo en Storage.
 - Margen con el precio más bajo cuando las tallas tienen precios distintos.
 
+## Colecciones y drops (06)
+
+Migración `20261216140000_panel_drops.sql`. Reglas puras en `src/modules/drops/domain.ts` (fechas, línea de fases, KPIs, llaves, CSV, hora de Madrid) y `src/modules/drops/store.ts` (cookie y mensajes de la tienda); los tests comprueban que la fase y la validación de fechas dan lo mismo en SQL y en TS.
+
+### Decisiones
+
+1. **Fases por fecha** (sin cambiar a mano): borrador → anunciado → con llave → abierto → agotado (solo, sin stock) → archivo. Fechas en hora de Madrid en el panel (`datetime-local`, `madridLocalToIso`), guardadas en UTC. Orden: anuncio ≤ llave < apertura < archivo (`dates_order`, `key_needs_announce`, `key_needs_open`, `archive_needs_open`); quitar el borrador exige fecha de apertura (`publish_needs_date`). Lo mismo en `admin_drop_save` y `dropDatesError()`. El slug solo cambia en borrador (`slug_locked`) y no puede ser «nueva» (ruta del panel).
+2. **Pasar a Archivo** pone `archived_at = now()` solo a un drop abierto o agotado (`archive_not_open`); repetirlo no cambia nada.
+3. **Llaves** (`drop_key_batches` + `drop_keys.batch_id`): lote con nombre (`ST-TIKTOK`), canal, llaves (1–500), usos por llave (1–1000) y caducidad (por defecto, la apertura). Código de 10 caracteres de un alfabeto de 32 sin ambiguos (sin 0/O/1/I; 50 bits) sacado de `gen_random_uuid()`; la base **solo guarda el SHA-256**. `admin_drop_keys_generate` devuelve los códigos en claro una vez; el panel los enseña con «Solo se ven ahora.» y un CSV (`data:` de la misma respuesta, sin guardarlo ni pasarlo por la URL). El registro apunta lote, canal y cuántas, nunca un código (test). Revocar un lote anula sus llaves y caduca ya los permisos que dieron.
+4. **Canje** (`drop_key_redeem`, solo `service_role`): normaliza el código, bloquea la llave (`for update`), comprueba drop, fase «con llave», caducidad, lote revocado y usos. Si vale, crea un **permiso** (`drop_key_grants`): token aleatorio de 64 hex que va en la cookie `sbx_llaves` (httpOnly, `sameSite=lax`, `secure` en producción, 24 h, hasta 5 tokens) y del que la base solo guarda el hash; caduca al abrir el drop o a las 24 h (lo que llegue antes). Los fallos no lanzan error (devuelven `{ok:false, error}`) para que el intento quede apuntado: freno de **10 fallos por sesión y hora** (sesión = SHA-256 de la IP que calcula el servidor; no se guarda la IP) y **500 fallos por hora en total**.
+5. **Compra con llave**: `checkout_create` se redefine con un 5.º parámetro `p_grants text[]` y un solo cambio: una talla de un drop en fase «con llave» solo pasa con un permiso vigente de ese drop (si no, `unavailable_variant`). Tests: sin permiso falla, con permiso pasa, con permiso caducado falla. La ficha y la bolsa preguntan `drop_key_grant_drops` para pintar el botón de compra (`CatalogView.canBuyDrop`).
+6. **Lista de espera** (`waitlist_join`, solo `service_role`): email en minúsculas, casilla **sin marcar** obligatoria, campo trampa (responde «ok» y no guarda), idempotente, freno de 5 altas por email en 24 h y 200 por hora en total, solo en «anunciado» y «con llave». La prueba va al CRM: `customer_consents` con origen «lista de espera», propósito «avisarte de este drop», `drop_id` y el texto de la casilla. No es consentimiento de comunicaciones generales.
+7. **Aviso a la lista** (`drop_notices`): asunto y fecha prevista. «Enviarme una prueba» y «Programar» **no envían nada**: guardan el borrador y el panel lo dice («El envío real no está activo»). Vista previa con la identidad Expediente.
+8. **Exportar lista de espera** (`admin_waitlist_export`, ruta `/panel/colecciones/<slug>/lista-de-espera`): solo quien dio consentimiento para ese drop («Borrar datos» ya quita sus filas); CSV con BOM, `;` y celdas a prueba de fórmulas; queda en el registro (filas, nunca los emails). Sin caché.
+9. **KPIs** (`private.drop_facts`): piezas (sin despublicadas) y unidades disponibles; vendidas e ingresos (con IVA, netos de reembolsos prorrateados por línea); «si se vende todo» = disponible × precio; lista de espera con consentimiento; llaves usadas/total de lotes sin revocar.
+10. **Tienda** (`/drops/[slug]`): «Tengo llave» (acción de servidor, sin JS) y «Avísame» con aviso del art. 13 RGPD y enlace a la política. En demo: «Modo demo: no se guarda nada.» y la llave acaba en «Esa llave no existe» (no hay llave de demo).
+11. **Roles**: todo dueño y tienda (`require_role(['dueno','tienda'])`); el taller no ve la sección. Cada función nueva tiene su test de rol sin permiso y entra en el test parametrizado de permisos.
+
+### Desviaciones del canvas
+
+- La tarjeta destacada es el **próximo drop en abrir** (en demo, Sweet Temptation con la fecha del canvas fija, para que la demo no caduque el 20 dic).
+- «Editar fechas» lleva a la ficha (`/panel/colecciones/<slug>#fechas`); el canvas no dibuja ficha ni alta: se añaden con los mismos bloques.
+- La línea de fases marca «sin llave» o «sin fecha» cuando un drop no las tiene, y «automático» en Agotado.
+
+### Supuestos que conviene confirmar
+
+- Plazo de conservación de la lista de espera (propuesta: hasta abrir el drop + 30 días); no hay purga automática.
+- Freno de canje: 500 fallos por hora en total puede dejar sin canjear a gente legítima si un bot lo agota; alternativa: captcha (fase D).
+- Un código de 50 bits sin sal es fuerte contra probar a ciegas (freno), pero quien robe la base podría sacar códigos de su hash en un tiempo razonable; si importa, HMAC con un secreto del servidor.
+- La lavandería (`/api/bolsa`) no vende piezas de un drop con llave (solo la ficha).
+
+## Inicio (01)
+
+1. **Ventas** (`admin_home_sales`, dueño y tienda; el taller no ve dinero): por día de Madrid, lo cobrado en la tienda **neto de reembolsos** (los reembolsos cuentan el día del pago del pedido) y los customs cobrados (`quote_cents`, etapa «cobrado», por fecha de cobro). Con IVA. `buildSales()` (puro, con tests) arma hoy (pedidos y ticket medio), el mes contra **los mismos días del mes anterior** («▲ 18 % frente al 1–15 nov») y barras de 7 d, 30 d y 12 m con su reparto Tienda / Customs cobrados.
+2. El periodo se elige por enlace (`?ventas=7d|30d|12m`), sin JS; el gráfico es `role="img"` con el total en su etiqueta.
+3. **Margen medio**: «Pendiente de Finanzas», sin cifra (el canvas pone 58 %: no se inventa). Tampoco hay conversión (no hay analítica).
+4. **Lo urgente** suma el próximo drop: «Sweet Temptation abre el 20 dic · 214 personas en lista de espera. Aviso sin programar.» con enlace al aviso.
+5. **Demo**: cifras del canvas (312 €, 4.870 €, ▲ 18 % frente a noviembre, barras). Las barras de 30 días del canvas suman 3.981 € pero su total dice 4.870 €: se respeta el total del canvas.
+
 ## Supuestos que conviene confirmar
 
 - Acceso en **tres pasos** (código por correo y luego código de app). El canvas dibuja email → código de app; Supabase necesita un primer factor, y con código por correo no hay contraseñas que guardar.
@@ -109,7 +148,7 @@ Migración `20261216130000_panel_market.sql`. Reglas en `src/modules/market/doma
 
 ## Puesta en marcha (cuando toque, en un proyecto de prueba)
 
-1. Ejecutar `web/supabase/migrations/20261216090000_panel_crm.sql` después de la de la tienda, y luego `20261216120000_panel_pedidos.sql` y `20261216130000_panel_market.sql`. Esta última crea el bucket público `productos` (4 MB, solo WebP) y sus políticas si existe el esquema `storage` (en Supabase, siempre); si no, crear el bucket a mano con esos datos.
+1. Ejecutar `web/supabase/migrations/20261216090000_panel_crm.sql` después de la de la tienda, y luego `20261216120000_panel_pedidos.sql`, `20261216130000_panel_market.sql` y `20261216140000_panel_drops.sql`. Esta última crea el bucket público `productos` (4 MB, solo WebP) y sus políticas si existe el esquema `storage` (en Supabase, siempre); si no, crear el bucket a mano con esos datos.
    En Stripe (modo prueba), añadir al endpoint del webhook los eventos `refund.created`, `refund.updated`, `refund.failed` y `charge.refunded`.
 2. Supabase → *Auth → Providers → Email*: activar, desactivar «Allow new users to sign up» y poner en la plantilla del correo el código (`{{ .Token }}`).
 3. Supabase → *Auth → Multi-Factor*: activar TOTP. Opcional: time-box de sesión a 12 h.
@@ -123,6 +162,6 @@ Migración `20261216130000_panel_market.sql`. Reglas en `src/modules/market/doma
 
 ## Siguientes bloques (propuesta)
 
-1. **Operación**: ~~Pedidos~~ (hecho, ver «Pedidos (02–03)»), ~~Market y stock~~ (hecho, ver «Market y Pieza (04–05)»), Colecciones y drops.
+1. **Operación**: ~~Pedidos~~ (hecho, ver «Pedidos (02–03)»), ~~Market y stock~~ (hecho, ver «Market y Pieza (04–05)»), ~~Colecciones y drops~~ (hecho, ver «Colecciones y drops (06)»). Siguiente: envío real del aviso a la lista de espera (Resend, con baja).
 2. **Control**: Taller (órdenes y fichaje de horas, que alimenta `custom_items`), Finanzas (gastos, comisiones, margen por colección), Contenido web, Ajustes y equipo (invitar, roles, tarifas).
 3. CRM, segunda vuelta: enlace de pago de la señal, PDF de presupuesto, correos a segmentos solo con consentimiento, arrastre en el tablero.
