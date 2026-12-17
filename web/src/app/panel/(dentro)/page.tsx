@@ -2,6 +2,8 @@ import Link from 'next/link';
 import { Flash } from '@/components/panel/Flash';
 import { attention, BOARD, customCode, customerStats, euros, madrid, pipelineStats, shortDate } from '@/modules/crm/domain';
 import { listCustomers, listCustoms } from '@/modules/crm/source';
+import { lastUnitSizes, pieceState } from '@/modules/market/domain';
+import { listMarket } from '@/modules/market/source';
 import { canWriteOrders, STATUS_LABEL } from '@/modules/orders/domain';
 import { listOrders } from '@/modules/orders/source';
 import { canSee, requireStaff } from '@/modules/panel/auth';
@@ -19,9 +21,12 @@ export default async function Inicio({ searchParams }: { searchParams: Promise<{
   const now = new Date();
   const crm = canSee(me.role, 'customs');
   const shop = canSee(me.role, 'pedidos');
-  const [customs, customers, orders] = await Promise.all([
-    crm ? listCustoms() : [], crm ? listCustomers() : [], shop ? listOrders() : null,
+  const stock = canSee(me.role, 'market');
+  const [customs, customers, orders, market] = await Promise.all([
+    crm ? listCustoms() : [], crm ? listCustomers() : [], shop ? listOrders() : null, stock ? listMarket() : null,
   ]);
+  // Piezas a la venta con alguna talla en su última unidad (datos reales del Market).
+  const lastUnit = (market?.pieces ?? []).filter((x) => pieceState(x) === 'last').map((x) => ({ x, sizes: lastUnitSizes(x) }));
   const toPrepare = (orders?.counts.paid ?? 0) + (orders?.counts.preparing ?? 0);
   const review = (orders?.orders ?? []).filter((o) => o.status === 'needs_attention');
   const latest = (orders?.orders ?? []).slice(0, 3);
@@ -50,14 +55,14 @@ export default async function Inicio({ searchParams }: { searchParams: Promise<{
           <section aria-label="Resumen"><dl className="pn-kpis">
             {shop && <div className="pn-card pn-kpi"><dt className="pn-m">Por preparar</dt><dd><strong>{toPrepare}</strong></dd><dd className="pn-dim"><Link href="/panel/pedidos?estado=paid">{toPrepare === 1 ? 'pedido' : 'pedidos'} pagados o en preparación</Link></dd></div>}
             <div className="pn-card pn-kpi"><dt className="pn-m">Customs abiertos</dt><dd><strong>{open.length}</strong></dd><dd className="pn-dim">{euros(p.openCents)} en juego</dd></div>
-            <div className="pn-card pn-kpi"><dt className="pn-m">Lo urgente</dt><dd><strong>{urgent.length + review.length}</strong></dd><dd className="pn-dim">Entregas cerca o presupuestos sin respuesta</dd></div>
+            <div className="pn-card pn-kpi"><dt className="pn-m">Lo urgente</dt><dd><strong>{urgent.length + review.length + lastUnit.length}</strong></dd><dd className="pn-dim">Entregas cerca, presupuestos sin respuesta y últimas unidades</dd></div>
             <div className="pn-card pn-kpi"><dt className="pn-m">Clientes</dt><dd><strong>{c.total}</strong></dd><dd className="pn-dim">+{c.newThisMonth} este mes</dd></div>
             <div className="pn-card pn-kpi"><dt className="pn-m">Ventas y margen</dt><dd><strong>—</strong></dd><dd className="pn-dim">Llegan con Finanzas</dd></div>
           </dl></section>
           <div className="pn-split">
             <section className="pn-card" aria-labelledby="urgente">
-              <div className="pn-card-head"><h2 id="urgente">Lo urgente</h2><span className="pn-m">{urgent.length + review.length} asuntos</span></div>
-              {urgent.length + review.length ? <ul className="pn-rows">{review.map((o) => (
+              <div className="pn-card-head"><h2 id="urgente">Lo urgente</h2><span className="pn-m">{urgent.length + review.length + lastUnit.length} asuntos</span></div>
+              {urgent.length + review.length + lastUnit.length ? <ul className="pn-rows">{review.map((o) => (
                 <li className="pn-row" key={o.id}>
                   <span className="pn-chip is-hot">{STATUS_LABEL[o.status]}</span>
                   <span><Link href={`/panel/pedidos/${o.number}`}>Pedido #{o.number} · cobrado y a revisar</Link><br /><span className="pn-dim">{o.full_name} · reembolsar u ofrecer otra pieza</span></span>
@@ -68,6 +73,11 @@ export default async function Inicio({ searchParams }: { searchParams: Promise<{
                   <span className="pn-chip is-warn">{why}</span>
                   <span><Link href={`/panel/customs/${x.id}`}>{x.title}</Link><br /><span className="pn-dim">{customCode(x.number)} · {x.customer.name || x.customer.email}</span></span>
                   <span className="pn-mono pn-end">{euros(x.quote_cents)}</span>
+                </li>
+              ))}{lastUnit.map(({ x, sizes }) => (
+                <li className="pn-row" key={x.id}>
+                  <span className="pn-chip is-warn">Stock</span>
+                  <span><Link href={`/panel/market/${x.slug}`}>Última unidad: {x.name}{sizes.length ? ` · ${sizes.join(', ')}` : ''}</Link><br /><span className="pn-dim">Cuando se agote, sale del Market y pasa a Archivo.</span></span>
                 </li>
               ))}</ul> : <div className="pn-empty"><span className="pn-pin">Nada</span><span className="pn-dim">Ni un fuego. Sospechoso, pero disfrútalo.</span></div>}
             </section>

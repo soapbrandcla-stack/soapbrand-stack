@@ -21,7 +21,8 @@ pnpm build && pnpm e2e   # extremo a extremo, escritorio y móvil
 | Base de datos, reservas y pagos | `supabase/migrations/20261115120000_tienda.sql` |
 | Bolsa en cookie (`sbx_bolsa`, solo ids y cantidades) | `src/modules/checkout/cart.ts` |
 | Stripe Checkout + webhook | `src/modules/payments/` y `src/app/api/stripe/webhook` |
-| Mockups de pixel de cada pieza (silueta del soporte rellena con el arte) | `src/modules/catalog/mockup.ts` + `src/components/ProductArt.tsx` |
+| Mockups de pixel (silueta del soporte rellena con el arte): solo en la lavandería | `src/modules/catalog/mockup.ts` |
+| Foto real de cada pieza o hueco «Foto pendiente» (tienda y panel) | `product_images` + `src/components/FotoPendiente.tsx` |
 | Correos de pedido (Resend) | `src/modules/mail/` |
 | Diseño de la tienda (pared de azulejo, barra, etiqueta cosida, ticket) | `src/app/globals.css`, clases `tk-` |
 | Expediente (portada y secciones) | `src/app/page.tsx`, `src/components/expediente/`, textos en `src/data/expediente.ts` y `src/data/colecciones.ts`, Market y Archivo en `src/modules/catalog/market.ts`, customs en `src/modules/customs/` (correo por Resend a `ORDER_NOTIFY_EMAIL`) |
@@ -48,15 +49,15 @@ Reutilizado de L'Atelier (`adhara-web`): dinero en céntimos, bolsa en cookie, z
    En local: `stripe listen --forward-to localhost:3000/api/stripe/webhook`.
 3. **Vercel:** proyecto con *Root Directory* = `web`, variables de `.env.example` y `CRON_SECRET`. El cron diario (`vercel.json`) marca como caducados los pedidos sin pagar; las reservas ya dejan de contar solas al vencer, y Stripe avisa de cada sesión caducada.
 4. **Correos (Resend):** verifica tu dominio en Resend y pon `RESEND_API_KEY` y `EMAIL_FROM`. Al confirmarse un pago se manda la confirmación al cliente y, si pones `ORDER_NOTIFY_EMAIL`, un aviso a la tienda (con «REVISAR» en el asunto si el pedido necesita atención). Sin esas variables no se envía nada.
-5. **Fotos reales:** crea en Supabase Storage un bucket público `productos`, sube las fotos y añade una fila por foto en `product_images` (`product_id`, `url`, `alt`, `position`). La ficha y las tarjetas usan las fotos en cuanto existen; sin fotos se enseña el mockup de pixel.
+5. **Fotos reales:** la migración `20261216130000_panel_market.sql` crea el bucket público `productos` de Storage (4 MB, solo WebP; nadie lo lista con la clave pública; suben, listan y borran dueño y tienda con aal2). Las fotos se suben desde el panel, en la ficha de cada pieza (`/panel/market/<slug>`), en JPEG, PNG, WebP o AVIF de hasta 4 MB y con texto alternativo obligatorio; el servidor las recodifica con sharp (WebP, lado largo ≤ 2400 px, sin EXIF ni GPS) antes de guardarlas. La primera es la portada. La tienda las sirve con `next/image`, que solo admite el bucket del proyecto (`images.remotePatterns` sale de `NEXT_PUBLIC_SUPABASE_URL`, así que esa variable tiene que estar al hacer el build). La tienda (portada, Market, Archivo, colecciones, ficha y bolsa) enseña la foto real o, sin fotos, el hueco «Foto pendiente». El mockup de pixel solo se usa en la lavandería.
 6. **Prueba completa en modo test:** compra con la tarjeta `4242 4242 4242 4242`, comprueba que el pedido pasa a `paid` y que baja el stock.
-7. **Panel (`/panel`):** ejecuta `supabase/migrations/20261216090000_panel_crm.sql` después de la de la tienda y sigue «Puesta en marcha» del [diseño del panel](../docs/superpowers/specs/2026-12-16-panel-crm-design.md) (correo con código, TOTP, usuarios del equipo). La sesión de 12 h **solo existe si se configura** en *Supabase → Auth → Sessions → Time-box*; el código no la impone.
+7. **Panel (`/panel`):** ejecuta `supabase/migrations/20261216090000_panel_crm.sql` después de la de la tienda (y luego `20261216120000_panel_pedidos.sql` y `20261216130000_panel_market.sql`) y sigue «Puesta en marcha» del [diseño del panel](../docs/superpowers/specs/2026-12-16-panel-crm-design.md) (correo con código, TOTP, usuarios del equipo). La sesión de 12 h **solo existe si se configura** en *Supabase → Auth → Sessions → Time-box*; el código no la impone.
 
 ## Riesgos conocidos
 
 - **Acaparar stock sin pagar:** está limitado a 3 pagos a medias por email, pero un bot con muchos emails aún puede reservar piezas 45 min. Antes de un drop con mucha demanda: captcha en el checkout (fase D).
-- **Panel a medias:** el CRM (clientes y customs) ya está en `/panel`; los pedidos aún se gestionan desde Stripe y Supabase. Los que necesitan revisión llegan por correo a `ORDER_NOTIFY_EMAIL` y quedan en los logs de Vercel («stripe: pedido a revisar»).
-- **Sin fotos reales** el catálogo usa mockups de pixel: sirven para la demo, no para vender ropa.
+- **Panel a medias:** el CRM (clientes y customs), los pedidos y el Market (piezas, stock, fotos y margen) ya están en `/panel`; colecciones y drops, taller, finanzas, contenido y ajustes aún no. Los pedidos que necesitan revisión llegan además por correo a `ORDER_NOTIFY_EMAIL` y quedan en los logs de Vercel («stripe: pedido a revisar»).
+- **Sin fotos reales** la tienda enseña «Foto pendiente» (`TODO-MATERIAL`): hay que subirlas desde el panel antes de vender.
 - **Formulario de customs:** guarda en el CRM con freno en la base (3 solicitudes por email en 24 h y 20 por hora en total, con aviso claro). Un bot puede agotar el cupo de la hora y dejar fuera solicitudes legítimas durante esa hora; si pasa, captcha (fase D).
 - **Derecho de supresión fuera de la base:** «Borrar datos» en el panel anonimiza cliente, pedidos, lista de espera, customs y registro de cambios, pero **no** llega a Stripe ni a Resend. Procedimiento a mano tras borrar en el panel: Stripe → *Customers* y *Payments*, buscar por el email y borrar el cliente (los pagos se quedan por obligación fiscal); Resend → *Emails*, buscar por el email (los registros caducan solos según el plan). Los logs de Vercel caducan solos.
 - **Plazos de conservación sin purga automática:** la política de privacidad dice que las solicitudes de custom que no acaban en encargo se borran a los 12 meses; todavía no hay tarea que lo haga. Hasta que exista, hay que revisarlo a mano (o usar «Borrar datos»).
@@ -67,4 +68,4 @@ Reutilizado de L'Atelier (`adhara-web`): dinero en céntimos, bolsa en cookie, z
 
 ## Pendiente (siguientes fases)
 
-Panel: pedidos, market, drops, taller, finanzas, contenido y ajustes (alta de equipo y roles; hoy solo por SQL) · purga automática por plazos y exportar datos de un cliente · email de envío con seguimiento · llaves de drop validadas en servidor · lista de espera · fotos reales y guía de tallas · textos legales revisados · Daniel con IA.
+Panel: drops, taller, finanzas, contenido y ajustes (alta de equipo y roles; hoy solo por SQL) · purga automática por plazos y exportar datos de un cliente · email de envío con seguimiento · llaves de drop validadas en servidor · lista de espera · guía de tallas · textos legales revisados · Daniel con IA.

@@ -1,11 +1,11 @@
 import Link from 'next/link';
 import { formatEuros } from '@/lib/money';
-import { roomSprite } from '@/modules/catalog/room';
 import { watchers, type MarketItem } from '@/modules/catalog/market';
 import type { CatalogView } from '@/modules/catalog/view';
-import { ProductArt } from '../ProductArt';
+import { FotoPendiente } from '../FotoPendiente';
+import { FotoReal } from '../FotoReal';
 
-/** Una pieza como parte de incidencia: número, unidades, foto, nombre en script y su insulto. */
+/** Una pieza como parte de incidencia: número, unidades, foto real (o «Foto pendiente»), nombre en script y su insulto. */
 export function PieceCard({ item, view, index }: { item: MarketItem; view: CatalogView; index: number }) {
   const { product, left, label } = item;
   const sold = left <= 0;
@@ -15,12 +15,12 @@ export function PieceCard({ item, view, index }: { item: MarketItem; view: Catal
     <article className={`x-card${sold ? ' is-sold' : ''}`} style={{ animationDelay: `${Math.min(index, 8) * 70}ms` }}>
       <div className="x-card-top x-mono">
         <span>PIEZA Nº {String(index + 1).padStart(3, '0')}</span>
-        <span className={sold ? undefined : 'x-red'}>{sold ? 'UNIDADES 0' : label}</span>
+        <span className={sold ? undefined : 'x-red'}>{sold ? 'UNIDADES 0' : product.showLeft === false ? '' : label}</span>
       </div>
       <div className="x-card-pic">
         {photo
-          ? <img src={photo.url} alt={photo.alt || product.name} loading="lazy" />
-          : <ProductArt id={`x-${product.slug}`} sprite={roomSprite(view.support(product.supportId).slug)} spec={view.artwork(product.artworkId).pattern} label={product.name} />}
+          ? <FotoReal photo={photo} alt={photo.alt || product.name} sizes="(max-width: 640px) 100vw, (max-width: 1100px) 50vw, 420px" fallback={<FotoPendiente label={product.name} />} />
+          : <FotoPendiente label={product.name} />}
       </div>
       <h3>{product.name}</h3>
       <p><span className="x-mono" style={{ display: 'block' }}>Motivo de la incidencia</span>{product.description}</p>

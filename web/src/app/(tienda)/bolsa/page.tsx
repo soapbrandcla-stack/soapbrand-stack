@@ -1,7 +1,7 @@
 import Link from 'next/link';
-import { ProductArt } from '@/components/ProductArt';
+import { FotoPendiente } from '@/components/FotoPendiente';
+import { FotoReal } from '@/components/FotoReal';
 import { formatEuros } from '@/lib/money';
-import { roomSprite } from '@/modules/catalog/room';
 import { getCatalog } from '@/modules/catalog/source';
 import { setBagQuantity } from '@/modules/checkout/actions';
 import { SHIPPING_RATES } from '@/modules/checkout/quote';
@@ -30,7 +30,9 @@ export default async function Bolsa({ searchParams }: { searchParams: Promise<{ 
           <p className="tk-ticket-head"><span>SOAPBRXND</span><small>{bag.lines.reduce((n, l) => n + l.quantity, 0)} uds.</small></p>
           {bag.lines.map((l) => (
             <div key={l.variantId} className="tk-line" data-testid="bag-line">
-              <ProductArt id={`b-${l.variantId}`} sprite={roomSprite(view.support(l.product.supportId).slug)} spec={view.artwork(l.product.artworkId).pattern} label="" />
+              {view.imagesOf(l.product)[0]
+                ? <FotoReal photo={view.imagesOf(l.product)[0]!} alt="" className="tk-art" sizes="56px" fallback={<FotoPendiente decorative />} />
+                : <FotoPendiente decorative />}
               <div>
                 <Link href={`/p/${l.product.slug}`}>{l.product.name}</Link>
                 <small>{l.label}, {formatEuros(l.unitCents)}</small>

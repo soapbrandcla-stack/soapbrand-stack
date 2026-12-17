@@ -70,3 +70,44 @@ test('SEO: la portada declara la organización y cada sección tiene su URL can�
     await expect(page.locator('link[rel="canonical"]')).toHaveAttribute('href', path === '/' ? /^https?:\/\/[^/]+\/?$/ : new RegExp(`${path}$`));
   }
 });
+
+// Decisión del dueño (2026-12-16): en la tienda, fotos reales de la prenda o «Foto pendiente»; el mockup pixel solo vive en la lavandería.
+test('las piezas sin foto real enseñan «Foto pendiente», nunca el mockup pixel', async ({ page }) => {
+  for (const path of ['/market', '/archivo']) {
+    await page.goto(path);
+    await expect(page.getByRole('img', { name: /^Foto pendiente: / }).first()).toBeVisible();
+    await expect(page.locator('svg[shape-rendering="crispEdges"]')).toHaveCount(0);
+  }
+  await page.goto('/colecciones/organic-fusion');
+  await expect(page.locator('svg[shape-rendering="crispEdges"]')).toHaveCount(0);
+  await page.goto('/market');
+  await page.getByRole('link', { name: /^La quiero:/ }).first().click();
+  await expect(page.getByRole('img', { name: /^Foto pendiente: / }).first()).toBeVisible();
+  await expect(page.locator('svg[shape-rendering="crispEdges"]')).toHaveCount(0);
+});
+
+// Revisión I-4 y M-5: una foto real (next/image con su ancho y alto reales) ocupa la misma caja 4:5 que «Foto pendiente»,
+// sea cual sea su proporción; así nada se mueve al cargar. En demo no hay fotos: se cambia el hueco por un <img> como el de next/image.
+test('una foto real ocupa la misma caja 4:5 que «Foto pendiente», también si es apaisada', async ({ page }) => {
+  const swaps: [string, string][] = [
+    ['/market', '.x-card-pic svg'], ['/', '.x-card-pic svg'], ['/archivo', '.x-card-pic svg'],
+    ['/p/gorro-espuma', '.tk-photos svg'], ['/drops/first-signal', '.tk-piece-art svg'],
+  ];
+  for (const [path, selector] of swaps) {
+    await page.goto(path);
+    for (const [w, h] of [[1920, 2400], [2400, 1600]]) {
+      const box = await page.locator(selector).first().evaluate((el, [w, h]) => {
+        const before = el.getBoundingClientRect();
+        const img = document.createElement('img');
+        img.width = w!; img.height = h!; img.alt = '';
+        img.setAttribute('class', el.getAttribute('class') ?? '');
+        el.replaceWith(img);
+        const after = img.getBoundingClientRect();
+        img.replaceWith(el);
+        return { before: [Math.round(before.width), Math.round(before.height)], after: [Math.round(after.width), Math.round(after.height)] };
+      }, [w, h]);
+      expect(box.after, `${path} ${selector} ${w}×${h}`).toEqual(box.before);
+      expect(Math.abs(box.after[1]! / box.after[0]! - 1.25), `${path} ${selector} 4:5`).toBeLessThan(0.03);
+    }
+  }
+});

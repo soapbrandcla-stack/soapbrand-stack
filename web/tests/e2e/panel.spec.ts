@@ -4,7 +4,9 @@ import { expect, test } from '@playwright/test';
 // Panel interno en modo demo (sin Supabase): datos de ejemplo del diseño, nada se guarda.
 const PAGES = ['/panel', '/panel/clientes', '/panel/clientes/c-lucia', '/panel/customs', '/panel/customs?vista=lista', '/panel/customs/cu-gira', '/panel/customs/nuevo', '/panel/clientes/nuevo',
   '/panel/pedidos', '/panel/pedidos?estado=sin-pagar', '/panel/pedidos/1042', '/panel/pedidos/1042?reembolsar=1', '/panel/pedidos/1040',
-  '/panel/pedidos/etiquetas?ids=o-1045,o-1042', '/panel/no-existe'];
+  '/panel/pedidos/etiquetas?ids=o-1045,o-1042', '/panel/no-existe',
+  '/panel/market', '/panel/market?estado=draft', '/panel/market?estado=out', '/panel/market?ajustar=1', '/panel/market/nueva',
+  '/panel/market/hoodie-organic-fusion', '/panel/market/hoodie-organic-fusion?talla=nueva', '/panel/market/bolso-sweet-temptation'];
 
 for (const path of PAGES) {
   test(`panel ${path}: carga sin la cabecera de la tienda y sin fallos graves de accesibilidad`, async ({ page }) => {
@@ -125,7 +127,8 @@ test('pedido #1042: cobrado sin stock, reembolso con confirmación (sin JS) y en
   await expect(page.getByRole('heading', { level: 1, name: /Pedido #1042/ })).toBeVisible();
   await expect(page.getByRole('alert').filter({ hasText: 'Cobrado sin stock.' })).toBeVisible();
   await expect(page.getByRole('alert').filter({ hasText: 'Cobrado sin stock.' })).toContainText('solo si tienes otra pieza');
-  await expect(page.getByText('Sin foto')).toBeVisible();
+  // Sin foto real: el hueco (borde discontinuo, sin texto, marcado TODO-MATERIAL).
+  await expect(page.locator('.pn-thumb.is-empty[data-todo="TODO-MATERIAL"]').first()).toBeVisible();
   await expect(page.getByRole('link', { name: /Ver ficha/ })).toHaveAttribute('href', '/panel/clientes/c-iker');
   await expect(page.getByRole('link', { name: 'Escribir al cliente' })).toHaveAttribute('href', /^mailto:iker\.s%40correo\.es\?subject=/);
   await page.getByRole('link', { name: 'Reembolsar 78 €' }).click();
@@ -182,4 +185,53 @@ test('una dirección que no existe bajo /panel se queda en el panel (404 propio,
     await expect(page.locator('.x-top')).toHaveCount(0);
     await expect(page.locator('meta[name="robots"]').first()).toHaveAttribute('content', /noindex/);
   }
+});
+
+test('market: pestañas, colección, vacío con su chiste y ajustar stock en demo avisa', async ({ page }) => {
+  await page.goto('/panel/market');
+  await expect(page.getByRole('heading', { level: 1, name: 'Market y stock' })).toBeVisible();
+  await expect(page.getByText('En el Market', { exact: true })).toBeVisible();
+  await expect(page.getByRole('link', { name: /Hoodie Organic Fusion/ })).toBeVisible();
+  // Agotadas: el pañuelo (stock 0) está en Archivo y no en el Market.
+  await page.getByRole('link', { name: /^Agotadas/ }).click();
+  await expect(page.getByRole('link', { name: /Pañuelo Organic Fusion/ })).toBeVisible();
+  await expect(page.getByRole('link', { name: /Hoodie Organic Fusion/ })).toHaveCount(0);
+  // Borradores de la colección 01: ninguno.
+  await page.goto('/panel/market?estado=draft&coleccion=d-organic-fusion');
+  await expect(page.getByText('Ni un borrador')).toBeVisible();
+  await expect(page.getByText('O eres muy eficiente o no has diseñado nada. Sospechamos lo segundo.')).toBeVisible();
+  await page.goto('/panel/market');
+  await page.getByRole('link', { name: 'Ajustar stock' }).click();
+  const form = page.getByRole('region', { name: 'Ajustar stock' });
+  await form.getByLabel('Talla').selectOption({ label: 'Hoodie Organic Fusion · M · stock 1 · disponible 1' });
+  await form.getByLabel('Cantidad').fill('2');
+  await form.getByLabel('Motivo').fill('Recuento de inventario');
+  await form.getByRole('button', { name: 'Ajustar stock' }).click();
+  await expect(page.getByText('Modo demo: no se guarda nada.')).toBeVisible();
+});
+
+test('pieza: ficha, tallas con reservas, margen y la tarjeta del Market con «Foto pendiente»', async ({ page }) => {
+  await page.goto('/panel/market/hoodie-organic-fusion');
+  await expect(page.getByRole('heading', { level: 1, name: 'Hoodie Organic Fusion' })).toBeVisible();
+  await expect(page.getByText('Última unidad en M')).toBeVisible();
+  await expect(page.getByRole('row', { name: /OF-HOO-L/ })).toBeVisible();
+  await expect(page.getByText(/sobre el precio sin IVA · precios con IVA incluido/)).toBeVisible();
+  const preview = page.getByRole('region', { name: 'Así sale en el Market' });
+  await expect(preview.getByRole('img', { name: 'Foto pendiente: Hoodie Organic Fusion' })).toBeVisible();
+  await expect(page.getByLabel('Descripción · búrlate del trabajo, nunca del cliente')).toBeVisible();
+  // El diseño no dice de qué arte es (TODO-MATERIAL): hay que elegirlo para guardar.
+  await page.getByLabel('Arte').selectOption({ index: 1 });
+  // Está arriba y, para el móvil, también al final de la ficha.
+  await expect(page.getByRole('button', { name: 'Publicar cambios' })).toHaveCount(2);
+  await page.getByRole('button', { name: 'Publicar cambios' }).last().click();
+  await expect(page.getByText('Modo demo: no se guarda nada.')).toBeVisible();
+});
+
+test('nueva pieza: ficha vacía y guardar el borrador en demo avisa', async ({ page }) => {
+  await page.goto('/panel/market/nueva');
+  await expect(page.getByRole('heading', { level: 1, name: 'Nueva pieza' })).toBeVisible();
+  await page.getByLabel('Nombre').fill('Pieza de prueba');
+  for (const campo of ['Colección', 'Tipo de prenda (soporte)', 'Arte', 'Tirada']) await page.getByLabel(campo).selectOption({ index: 1 });
+  await page.getByRole('button', { name: 'Guardar borrador' }).first().click();
+  await expect(page.getByText('Modo demo: no se guarda nada.')).toBeVisible();
 });

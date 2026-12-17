@@ -8,6 +8,11 @@ export const KNOWN = [
   // Pedidos (20261216120000_panel_pedidos.sql)
   'unknown_order', 'invalid_status', 'invalid_transition', 'tracking_required', 'refund_only', 'invalid_tracking',
   'not_refundable', 'invalid_refund', 'invalid_selection', 'invalid_export', 'invalid_query',
+  // Market y Pieza (20261216130000_panel_market.sql)
+  'invalid_product', 'invalid_slug', 'invalid_name', 'text_too_long', 'invalid_reference', 'invalid_edition', 'invalid_cost', 'slug_taken',
+  'unknown_product', 'slug_locked', 'support_locked', 'edition_exceeded', 'publish_incomplete', 'publish_no_stock', 'invalid_variant', 'invalid_options',
+  'invalid_sku', 'invalid_price', 'sku_taken', 'variant_exists', 'unknown_variant', 'invalid_adjust', 'adjust_reason', 'below_reserved',
+  'invalid_image', 'alt_required', 'too_many_images', 'unknown_image', 'invalid_order',
 ] as const;
 
 /** Por igualdad: «invalid_customer» contiene «invalid_custom» y no debe confundirse. */

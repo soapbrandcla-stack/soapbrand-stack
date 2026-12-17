@@ -23,8 +23,10 @@ El canvas agrupa el panel en tres bloques: *Operación* (pedidos, market, colecc
 | — | `/panel/pedidos/exportar` | Hecho: CSV (dueño y tienda), auditado. |
 | — | `/panel/pedidos/etiquetas?ids=…` | Hecho: página de impresión (`@media print`). |
 | 03 · Pedido | `/panel/pedidos/[numero]` | Hecho: estado, «cobrado sin stock», piezas, historial, nota interna, cliente, envío y seguimiento, pago, reembolso con confirmación. |
+| 04 · Market y stock | `/panel/market` | Hecho (Fase 2): KPIs reales, pestañas En el Market / Agotadas (Archivo) / Borradores / Todas, filtro por colección, tabla (tarjetas en móvil) con tirada, stock por talla, precio, margen y estado, «Ajustar stock» (`?ajustar=1`). |
+| 05 · Pieza | `/panel/market/[slug]`, `/panel/market/nueva` | Hecho: fotos reales (subir, Mover antes/después, quitar), ficha, variantes con reservas vivas y vendidas, ajuste y movimientos de stock, coste y margen, vista previa de la tarjeta del Market, visibilidad. |
 | — | `/panel/<cualquier otra>` | 404 propia del panel (`[...resto]`) y `error.tsx` propios. |
-| 04–06, 11–14 | — | Siguientes bloques (ver abajo). |
+| 06, 11–14 | — | Siguientes bloques (ver abajo). |
 
 Además: el formulario público `/customs` **guarda la solicitud en el CRM** (fase «Solicitud» del tablero) y sigue mandando el correo; basta con que una de las dos cosas funcione.
 
@@ -58,10 +60,45 @@ Migración `20261216120000_panel_pedidos.sql`. Decisiones y supuestos:
 6. **Stock al reembolsar**: vuelve al Market **solo** si el reembolso es total, el pedido no ha salido y **consta que ese pedido descontó la pieza**: `orders.stock_taken`, que apunta `checkout_confirm_paid` (redefinida en esta migración solo para eso) y se pone a `false` al devolverla. Nunca se deduce del estado: un «cobrado sin stock» que luego pasa a «preparando» no descontó nada y devolverla vendería dos veces una pieza única. Sin constancia (pedidos antiguos no pagados, `null`) no se toca y queda un evento «revisar». Enviados/entregados y parciales tampoco tocan stock. En la ficha, «Pasar a «Preparando»» deja de ser el botón principal de un «cobrado sin stock» y el aviso dice que solo se haga si hay otra pieza.
 7. **Webhook**: `refund.created`/`refund.updated`/`refund.failed` y `charge.refunded` (si trae la lista de reembolsos) van a `orders_refund_from_stripe` (solo `service_role`) con el estado de cada reembolso, idempotente por evento y por reembolso; un reembolso del panel que llega luego por el webhook no cuenta dos veces. `succeeded` se apunta; `pending`/`requires_action`, «en curso»; `failed`/`canceled`, evento «revisar» sin tocar el pedido (también si ya estaba apuntado: no se deshace, se avisa). Si el pago aún no está en ningún pedido pagado (Stripe no garantiza el orden), el evento **no** se guarda en `stripe_events`, la ruta contesta 500 y deja un aviso en los logs con solo el id y el tipo del evento: Stripe lo reintenta. Un reembolso que no cuadra (pedido ya reembolsado o más de lo cobrado) queda como evento «revisar» y aviso en los logs. Hay que suscribir esos eventos en el endpoint de Stripe. Los correos del webhook solo salen con eventos `checkout.session.*`.
 8. **Pago**: método, comisión y neto no se guardan todavía. Sin dato, la ficha dice «Stripe Checkout» y «Pendiente» (comisión y neto llegan con Finanzas). «Ver en Stripe» enlaza al panel **de prueba** solo con `payment_intent`.
-9. **Fotos de pieza**: la primera de `product_images` (por `position`); si no hay, hueco «Sin foto». Nunca el mockup. La CSP del panel admite imágenes del origen HTTPS de Supabase.
+9. **Fotos de pieza**: la primera de `product_images` (por `position`); si no hay, hueco «Foto pendiente» (desde Market y Pieza). Nunca el mockup. La CSP del panel admite imágenes del origen HTTPS de Supabase.
 10. **CRM**: «preparando» cuenta como compra y lo reembolsado no suma al gastado (`private.customer_facts`). El trigger que crea fichas (`private.customers_from_order`) conoce «preparando», así que preparar y enviar no vuelve a tocar la ficha. Al borrar datos de un cliente, un trigger quita la nota interna, el nº de seguimiento (también del historial), el texto libre del historial del pedido y los valores del registro de ese pedido.
 11. **CSV**: punto y coma, UTF-8 con BOM, importes en euros con coma, celdas que empiezan por `= + - @` (o tabulador/retorno) prefijadas con `'`.
 12. **Modo demo**: pedidos #1038–#1045 del canvas (`src/modules/orders/demo.ts`); lo que el canvas no da va como `TODO-MATERIAL`; donde ponía Bizum, el método queda sin dato.
+
+## Market y Pieza (04–05)
+
+Migración `20261216130000_panel_market.sql`. Reglas en `src/modules/market/domain.ts` (estado, pestañas, KPIs) y `src/modules/finance/margin.ts` (margen); los tests comprueban que SQL y TS dan lo mismo.
+
+### Decisiones
+
+1. **Estado de pieza** (`products.status`): `draft | published | hidden`. Lo que ya estaba a la venta nace `published`; lo nuevo del panel, `draft`. La tienda pública solo ve lo publicado: políticas `products_public_read`, `variants_public_read`, `product_images_public_read`, la vista `catalog_variants` y `checkout_create` (redefinida con un solo cambio: una pieza no publicada da `unavailable_variant`). Despublicar = `hidden`.
+2. **Tirada** (`edition`): `unica | limitada | numerada`, con `edition_size` (única fuerza 1). Regla: stock de todas las tallas + vendidas ≤ unidades de la edición (`edition_exceeded`). **Supuesto:** las unidades se cuentan sumando tallas.
+3. **Agotado → Archivo** sigue siendo la regla de Fase 1 (`src/modules/catalog/market.ts`): no hay estado «agotada» guardado; una pieza publicada sin nada disponible sale del Market y pasa al Archivo. Un test pone el stock a 0 desde `admin_stock_adjust` y comprueba que `archiveItems` la sella como «VENDIDA».
+4. **Pestañas**: «En el Market» = publicada, activa, drop abierto y algo disponible (incluye «Última unidad»); «Agotadas (Archivo)» = publicada sin disponible; «Borradores» incluye las despublicadas; las publicadas de un drop aún sin abrir solo salen en «Todas».
+5. **KPIs** (`private.market_kpis` = `marketKpis()`): piezas y unidades disponibles en el Market; valor a precio de venta (IVA incluido) de lo disponible; coste inmovilizado = disponible × (materiales + horas × tarifa), sin packaging, solo de piezas con coste (si ninguna tiene, «—»); piezas con alguna talla en su última unidad.
+6. **Stock**: `admin_stock_adjust` suma/resta o deja en un valor, con motivo obligatorio (3–200), nunca por debajo de las reservas vivas (`below_reserved`), y queda en `stock_movements` y en `private.audit` (`stock_adjust`, antes/después). Las ventas y reembolsos no se duplican aquí: están en cada pedido.
+7. **Margen** (`margin.ts`, céntimos, sin E/S): base = round(precio / 1,21); comisión ≈ 1,5 % del precio + 0,25 € (`PAYMENT_FEE_BP`, `PAYMENT_FEE_FIXED_CENTS`; es la tarifa de Stripe para tarjetas del EEE: con PayPal o tarjetas de fuera el margen real es algo menor, y Finanzas debe usar la comisión real de cada cobro); horas × `settings.workshop_rate_cents` (1200); beneficio = base − materiales − horas − comisión − packaging; margen % sobre la base. Se usa el precio más bajo de las tallas activas. Sin coste: «Sin coste».
+8. **Ficha**: el slug se puede cambiar solo en borrador (`slug_locked`); el soporte, solo sin tallas (`support_locked`); SKU único en mayúsculas; precio > 0. Publicar exige tirada y al menos una talla activa (`publish_incomplete`) y stock en alguna talla activa (`publish_no_stock`; si no, la tienda la pondría en el Archivo sellada «VENDIDA» sin haber vendido nada), no fotos. Excepción: una pieza que se agotó vendiendo sí se puede volver a publicar (en el Archivo es verdad). Mismas reglas en `admin_product_publish` y `publishBlocker()`, y la ficha avisa de lo que falta. Una pieza publicada no tiene borrador aparte: «Publicar cambios» guarda y sigue publicada; para esconderla, «Despublicar».
+9. **Fotos reales** (decisión del dueño): `product_images` en el bucket público `productos` de Storage. Subida por acción de servidor con la sesión del usuario (las políticas del bucket dejan escribir a dueño y tienda activos con aal2, `private.can_manage_catalog()`), comprobando los bytes (JPEG, PNG, WebP, AVIF), **≤ 4 MB** (el cuerpo de una función de Vercel no pasa de 4,5 MB; `serverActions.bodySizeLimit = '4.5mb'`, que vale para todas las acciones), texto alternativo obligatorio, máximo 12. **El servidor recodifica cada foto con sharp** antes de subirla: la abre de verdad (lo que no es imagen no pasa; lo pegado detrás se pierde), la gira según su EXIF, **quita todos los metadatos** (GPS, cámara, autor: RGPD, minimización), limita a 60 MP de entrada y guarda **WebP con el lado largo ≤ 2400 px**; ancho y alto reales quedan en `product_images.width/height`. Ruta `<uuid de la pieza>/<uuid>.webp` (la base y la política de Storage no aceptan otra). La primera es la portada; se ordenan con «Mover antes»/«Mover después» (sin arrastre) y la ficha vuelve a `#fotos`.
+   - **Bucket**: público para descargar por la URL de cada foto, **sin política de lectura para anon** (con ella cualquiera listaría el bucket con la clave pública y vería fotos de borradores y drops sin anunciar). Listar, subir y borrar: dueño y tienda con aal2. Sin política de cambio (nadie sobrescribe una foto subida). 4 MB, solo `image/webp`.
+   - **En la tienda y el panel** (portada, `/market`, `/archivo`, colecciones, `/p/[slug]`, `/bolsa`, lista y ficha del Market, pedidos) la foto sale con `next/image` (`FotoReal`: ancho y alto reales, `sizes` por sitio, diferida salvo la portada de la ficha) en una caja **4:5 fija** (la misma que el hueco «Foto pendiente», así no hay CLS). `images.remotePatterns` solo admite el bucket del proyecto (sacado de `NEXT_PUBLIC_SUPABASE_URL`); una URL de otro sitio no se pide nunca (sale «Foto pendiente»), para no mandar la IP del cliente a terceros. Sin foto: `FotoPendiente` (4:5, `data-todo="TODO-MATERIAL"`); el mockup pixel ya no se usa fuera de la lavandería (`ProductArt` borrado).
+   - **Más adelante**, si hacen falta fotos de más de 4 MB: subida directa del navegador a Storage con URL firmada (`createSignedUploadUrl`, que emite el servidor tras comprobar el rol) y recodificación después (función o trabajo que lea el original, lo pase por sharp y lo sustituya), o reducir la foto en el navegador antes de enviarla.
+10. **«Mostrar “quedan X”»** (`show_left`) llega a la tienda: sin él, la tarjeta no dice cuántas quedan.
+11. **Inicio**: «Lo urgente» añade «Última unidad: <pieza> · <talla>» con enlace a la pieza (datos reales del Market); el taller no lo ve.
+12. **Modo demo**: piezas del canvas (`src/modules/market/demo.ts`); lo que el canvas no da (descripción, arte, algunos soportes) va como `TODO-MATERIAL`. Ninguna escritura: las acciones avisan «Modo demo: no se guarda nada.» y no se sube nada.
+
+### Desviaciones del canvas
+
+- La ficha añade **soporte** (tipo de prenda) y **arte**: en el modelo de datos una pieza es arte × soporte y las tallas salen del soporte.
+- Los márgenes del canvas no se copian: se calculan con `margin.ts`; en demo solo la hoodie tiene coste (el resto «Sin coste»).
+- El canvas no dibuja borradores versionados de una pieza publicada; aquí no los hay (ver 8).
+- Fotos sin arrastre: «Mover antes»/«Mover después», que funcionan sin JavaScript y con teclado.
+
+### Supuestos que conviene confirmar
+
+- Fotos de hasta 4 MB (lo que cabe en una función de Vercel). Una foto de móvil sin recortar puede pasar: el panel pide exportarla más ligera. Si se queda corto, subida directa con URL firmada (ver 9).
+- Al quitar una foto se borra primero la fila (deja de salir) y luego el archivo; si el archivo no estaba en el bucket, se avisa para revisarlo en Storage.
+- Margen con el precio más bajo cuando las tallas tienen precios distintos.
 
 ## Supuestos que conviene confirmar
 
@@ -72,14 +109,20 @@ Migración `20261216120000_panel_pedidos.sql`. Decisiones y supuestos:
 
 ## Puesta en marcha (cuando toque, en un proyecto de prueba)
 
-1. Ejecutar `web/supabase/migrations/20261216090000_panel_crm.sql` después de la de la tienda, y luego `20261216120000_panel_pedidos.sql`.
+1. Ejecutar `web/supabase/migrations/20261216090000_panel_crm.sql` después de la de la tienda, y luego `20261216120000_panel_pedidos.sql` y `20261216130000_panel_market.sql`. Esta última crea el bucket público `productos` (4 MB, solo WebP) y sus políticas si existe el esquema `storage` (en Supabase, siempre); si no, crear el bucket a mano con esos datos.
    En Stripe (modo prueba), añadir al endpoint del webhook los eventos `refund.created`, `refund.updated`, `refund.failed` y `charge.refunded`.
 2. Supabase → *Auth → Providers → Email*: activar, desactivar «Allow new users to sign up» y poner en la plantilla del correo el código (`{{ .Token }}`).
 3. Supabase → *Auth → Multi-Factor*: activar TOTP. Opcional: time-box de sesión a 12 h.
 4. Crear los usuarios del equipo en *Auth → Users* y darles rol: `insert into public.staff (user_id, name, role) values ('<uuid>', 'Albert', 'dueno');`
+5. **Comprobar Storage de verdad antes de fusionar** (los tests usan un esquema `storage` simulado: prueban las políticas, no la API). Con `supabase start` y las migraciones:
+   - dueño y tienda (aal2) suben una foto desde `/panel/market/<slug>`: sale en la ficha y, publicada, en la tienda con `/_next/image`; el archivo guardado es WebP y sin EXIF (`exiftool` o `sharp(...).metadata()`);
+   - quitar la foto la borra también del bucket;
+   - el taller y un dueño sin aal2 no pueden subir ni borrar;
+   - con la clave anónima, `storage.from('productos').list('<uuid de la pieza>')` devuelve vacío, pero la URL pública de una foto se descarga;
+   - una foto de más de 4 MB da «La foto pasa de 4 MB…» (y en Vercel, igual).
 
 ## Siguientes bloques (propuesta)
 
-1. **Operación**: ~~Pedidos~~ (hecho, ver «Pedidos (02–03)»), Market y stock, Colecciones y drops.
+1. **Operación**: ~~Pedidos~~ (hecho, ver «Pedidos (02–03)»), ~~Market y stock~~ (hecho, ver «Market y Pieza (04–05)»), Colecciones y drops.
 2. **Control**: Taller (órdenes y fichaje de horas, que alimenta `custom_items`), Finanzas (gastos, comisiones, margen por colección), Contenido web, Ajustes y equipo (invitar, roles, tarifas).
 3. CRM, segunda vuelta: enlace de pago de la señal, PDF de presupuesto, correos a segmentos solo con consentimiento, arrastre en el tablero.
