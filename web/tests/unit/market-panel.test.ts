@@ -1,10 +1,11 @@
-import { describe, expect, it, vi } from 'vitest';
+import sharp from 'sharp';
+import { beforeAll, describe, expect, it, vi } from 'vitest';
 import {
   dropLabel, filterPieces, fromPrice, publishBlocker, hoursLabel, lastUnitSizes, marketKpis, MARKET_TABS, pieceMargin, pieceState, runLabel, severalPrices, slugify,
   stockSummary, tabCounts, type MarketVariant, type PieceFacts,
 } from '@/modules/market/domain';
 import { hoursToMinutes, readAdjust, readPiece, readVariant } from '@/modules/market/forms';
-import { moveImage, pathFromUrl, projectOrigin, removeProductImage, sniffImage, uploadProductImage, MAX_IMAGE_BYTES, type StorageBucket } from '@/modules/market/images';
+import { moveImage, pathFromUrl, projectOrigin, reencodeImage, removeProductImage, sniffImage, uploadProductImage, MAX_IMAGE_BYTES, MAX_SIDE, type StorageBucket } from '@/modules/market/images';
 import { demoMarket, demoPiece } from '@/modules/market/demo';
 import { errorCode } from '@/modules/crm/errors';
 
@@ -210,28 +211,79 @@ describe('fotos: tipo real por la cabecera de bytes', () => {
   });
 });
 
+// Fotos de verdad (hechas con sharp): un JPEG de móvil con GPS, cámara, autor y orientación EXIF.
+const photo = (w: number, h: number) => sharp({ create: { width: w, height: h, channels: 3, background: '#ff3a2f' } });
+let PHONE_JPEG: Uint8Array, PNG_IMG: Uint8Array, WEBP_IMG: Uint8Array, AVIF_IMG: Uint8Array, HUGE: Uint8Array;
+beforeAll(async () => {
+  PHONE_JPEG = new Uint8Array(await photo(300, 200).jpeg().withMetadata({ orientation: 6 }).withExif({
+    IFD0: { Make: 'PhoneCo', Model: 'X1', Artist: 'Albert' },
+    IFD3: { GPSLatitudeRef: 'N', GPSLatitude: '41/1 23/1 0/1', GPSLongitudeRef: 'E', GPSLongitude: '2/1 10/1 0/1' },
+  }).toBuffer());
+  PNG_IMG = new Uint8Array(await photo(40, 50).png().toBuffer());
+  WEBP_IMG = new Uint8Array(await photo(40, 50).webp().toBuffer());
+  AVIF_IMG = new Uint8Array(await photo(40, 50).avif().toBuffer());
+  HUGE = new Uint8Array(await photo(3600, 2400).jpeg({ quality: 40 }).toBuffer());
+});
+const text = (b: Uint8Array) => Buffer.from(b).toString('latin1');
+const re = async (b: Uint8Array, maxPixels?: number) => {
+  const r = await reencodeImage(b, maxPixels);
+  if (!r.ok) throw new Error(r.error);
+  return r;
+};
+
+describe('fotos: el servidor recodifica cada una (RGPD: sin GPS ni cámara; y se comprueba que es una imagen de verdad)', () => {
+  it('quita EXIF, XMP e ICC, aplica la orientación y devuelve WebP con su tamaño', async () => {
+    expect(text(PHONE_JPEG)).toContain('PhoneCo');
+    const r = await re(PHONE_JPEG);
+    expect(r).toMatchObject({ width: 200, height: 300 });
+    const meta = await sharp(r.bytes).metadata();
+    expect(meta).toMatchObject({ format: 'webp', width: 200, height: 300 });
+    expect(meta.exif).toBeUndefined();
+    expect(meta.xmp).toBeUndefined();
+    expect(meta.icc).toBeUndefined();
+    expect(meta.orientation).toBeUndefined();
+    expect(text(r.bytes)).not.toMatch(/PhoneCo|Albert|GPS/);
+  });
+  it(`el lado largo, como mucho ${MAX_SIDE} px (sin agrandar las pequeñas)`, async () => {
+    expect(await re(HUGE)).toMatchObject({ width: MAX_SIDE, height: 1600 });
+    expect(await re(PNG_IMG)).toMatchObject({ width: 40, height: 50 });
+    for (const b of [WEBP_IMG, AVIF_IMG]) expect((await sharp((await re(b)).bytes).metadata()).format).toBe('webp');
+  });
+  it('lo que no se puede abrir, no pasa; lo que va pegado detrás de la imagen (políglota), se pierde; y nada de bombas de píxeles', async () => {
+    expect(await reencodeImage(JPEG)).toEqual({ ok: false, error: 'image_unreadable' });
+    const poly = new Uint8Array([...PNG_IMG, ...ascii('<script>alert(1)</script>')]);
+    expect(sniffImage(poly)?.ext).toBe('png');
+    expect(text((await re(poly)).bytes)).not.toContain('<script>');
+    expect(await reencodeImage(HUGE, 1000)).toEqual({ ok: false, error: 'image_too_big' });
+  });
+});
+
 describe('subida a Storage (cliente simulado)', () => {
   const PRODUCT = '40000000-0000-4000-8000-000000000001';
   const NAME = '9b2f0d4e-1c3a-4e5b-8f6a-7d8e9f0a1b2c';
   const setup = (rpcError: string | null = null) => {
-    const storage = { upload: vi.fn(async () => ({ error: null })), remove: vi.fn(async () => ({ error: null })) } satisfies StorageBucket;
+    const storage = { upload: vi.fn<StorageBucket['upload']>(async () => ({ error: null })), remove: vi.fn(async () => ({ error: null })) } satisfies StorageBucket;
     const rpc = vi.fn(async () => (rpcError ? { data: null, error: { message: rpcError } } : { data: 'img-1', error: null }));
-    return { storage, rpc, input: { productId: PRODUCT, bytes: WEBP, alt: '  Hoodie gris,  delante ', supabaseUrl: 'https://abc.supabase.co', storage, rpc, uuid: () => NAME } };
+    return { storage, rpc, input: { productId: PRODUCT, bytes: PHONE_JPEG, alt: '  Hoodie gris,  delante ', supabaseUrl: 'https://abc.supabase.co', storage, rpc, uuid: () => NAME } };
   };
 
-  it('sube con nombre generado y tipo real, y guarda la URL pública con su alt', async () => {
+  it('sube la foto recodificada (WebP, sin metadatos) con nombre generado y guarda URL, alt y tamaño', async () => {
     const { storage, rpc, input } = setup();
     const r = await uploadProductImage(input);
     const url = `https://abc.supabase.co/storage/v1/object/public/productos/${PRODUCT}/${NAME}.webp`;
     expect(r).toEqual({ ok: true, id: 'img-1', url });
-    expect(storage.upload).toHaveBeenCalledWith(`${PRODUCT}/${NAME}.webp`, WEBP, { contentType: 'image/webp', upsert: false, cacheControl: '31536000' });
-    expect(rpc).toHaveBeenCalledWith('admin_product_image_add', { p_product: PRODUCT, p_url: url, p_alt: 'Hoodie gris, delante' });
+    expect(storage.upload).toHaveBeenCalledWith(`${PRODUCT}/${NAME}.webp`, expect.any(Uint8Array), { contentType: 'image/webp', upsert: false, cacheControl: '31536000' });
+    const sent = storage.upload.mock.calls[0]![1];
+    expect((await sharp(sent).metadata()).exif).toBeUndefined();
+    expect(text(sent)).not.toContain('PhoneCo');
+    expect(rpc).toHaveBeenCalledWith('admin_product_image_add', { p_product: PRODUCT, p_url: url, p_alt: 'Hoodie gris, delante', p_width: 200, p_height: 300 });
   });
 
-  it('rechaza antes de subir: sin alt, vacío, más de 8 MB, tipo falso, pieza rara o Supabase sin https', async () => {
+  it('rechaza antes de subir: sin alt, vacío, más de 4 MB, tipo falso, imagen rota, pieza rara o Supabase sin https', async () => {
     const cases: [Partial<ReturnType<typeof setup>['input']>, string][] = [
       [{ alt: '   ' }, 'alt_required'], [{ alt: 'x'.repeat(201) }, 'alt_required'], [{ bytes: new Uint8Array() }, 'image_missing'],
       [{ bytes: new Uint8Array(MAX_IMAGE_BYTES + 1) }, 'image_too_big'], [{ bytes: SVG }, 'image_type'], [{ bytes: HEIC }, 'image_type'],
+      [{ bytes: JPEG }, 'image_unreadable'], [{ bytes: WEBP }, 'image_unreadable'],
       [{ productId: 'x' }, 'unknown_product'], [{ supabaseUrl: 'http://abc.supabase.co' }, 'storage_not_configured'], [{ supabaseUrl: undefined }, 'storage_not_configured'],
     ];
     for (const [o, error] of cases) {
@@ -240,10 +292,13 @@ describe('subida a Storage (cliente simulado)', () => {
       expect(storage.upload).not.toHaveBeenCalled();
       expect(rpc).not.toHaveBeenCalled();
     }
-    // Un JPEG de 8 MB justos sí pasa.
+    expect(MAX_IMAGE_BYTES).toBe(4 * 1024 * 1024);
+    // Una foto de 4 MB justos (relleno detrás de la imagen) sí pasa, y el relleno no se sube.
     const big = new Uint8Array(MAX_IMAGE_BYTES);
-    big.set(JPEG);
-    expect(await uploadProductImage({ ...setup().input, bytes: big })).toMatchObject({ ok: true });
+    big.set(PNG_IMG);
+    const ok = setup();
+    expect(await uploadProductImage({ ...ok.input, bytes: big })).toMatchObject({ ok: true });
+    expect(ok.storage.upload.mock.calls[0]![1].length).toBeLessThan(10_000);
   });
 
   it('si Storage falla no se apunta nada; si la base dice que no, se borra el archivo subido', async () => {

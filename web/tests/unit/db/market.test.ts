@@ -39,7 +39,10 @@ const market = (user: string) => one<MarketList>(user, 'public.admin_market()');
 const detail = (user: string, slug: string) => one<PieceForm | null>(user, 'public.admin_product($1)', [slug]);
 const audit = async (action: string) => (await db.query<{ user_id: string | null; target: string; detail: Record<string, unknown> }>(
   'select user_id, target, detail from private.audit where action = $1 order by id', [action])).rows;
-const URL = (n = 'a') => `https://abc.supabase.co/storage/v1/object/public/productos/${randomUUID()}/${n}.webp`;
+/** URL pública de una foto de la pieza en el bucket (como la sube el servidor: <pieza>/<uuid>.webp). */
+const IMG = (product: string, name: string = randomUUID()) => `https://abc.supabase.co/storage/v1/object/public/productos/${product}/${name}.webp`;
+const ADD_IMG = 'public.admin_product_image_add($1::uuid, $2, $3, $4::int, $5::int)';
+const addImg = (user: string, product: string, url: string, alt: string, w = 1920, h = 2400) => one<string>(user, ADD_IMG, [product, url, alt, w, h]);
 
 /** Una pieza nueva con una talla M (stock 3), lista para publicar. */
 async function draftWithSize(user = shop) {
@@ -66,7 +69,7 @@ describe('roles: solo dueño y tienda', () => {
     ['admin_product_unpublish', 'public.admin_product_unpublish($1::uuid)', [SEED.products[0]!.id]],
     ['admin_variant_save', `public.admin_variant_save($1::uuid, null, '{}'::jsonb)`, [SEED.products[0]!.id]],
     ['admin_stock_adjust', `public.admin_stock_adjust($1::uuid, 'delta', 1, 'Recuento')`, [SEED.variants[0]!.id]],
-    ['admin_product_image_add', 'public.admin_product_image_add($1::uuid, $2, $3)', [SEED.products[0]!.id, URL(), 'Delante']],
+    ['admin_product_image_add', ADD_IMG, [SEED.products[0]!.id, IMG(SEED.products[0]!.id), 'Delante', 1920, 2400]],
     ['admin_product_image_remove', 'public.admin_product_image_remove($1::uuid)', [randomUUID()]],
     ['admin_product_image_reorder', 'public.admin_product_image_reorder($1::uuid, $2::uuid[])', [SEED.products[0]!.id, []]],
   ];
@@ -150,7 +153,7 @@ describe('ficha de pieza', () => {
 describe('publicar: la tienda solo ve lo publicado', () => {
   it('un borrador no sale en la tienda ni se puede comprar; publicado sí; despublicado deja de salir', async () => {
     const { id, v } = await draftWithSize();
-    await one(shop, 'public.admin_product_image_add($1::uuid, $2, $3)', [id, URL(), 'Hoodie gris, delante']);
+    await addImg(shop, id, IMG(id), 'Hoodie gris, delante');
     const visible = async () => ({
       product: (await as(db, 'anon', 'select 1 from public.products where id = $1', [id])).length,
       variant: (await as(db, 'anon', 'select 1 from public.variants where id = $1', [v])).length,
@@ -295,35 +298,52 @@ describe('ajustar stock', () => {
 });
 
 describe('fotos', () => {
-  it('añadir (URL del bucket y alt obligatorio), ordenar y quitar; la primera es la portada', async () => {
+  it('añadir (URL del bucket, de esta pieza, alt y tamaño), ordenar y quitar; la primera es la portada', async () => {
     const { id } = await draftWithSize();
-    await expect(one(shop, 'public.admin_product_image_add($1::uuid, $2, $3)', [id, 'https://otra.web/x.webp', 'Delante'])).rejects.toThrow(/invalid_image/);
-    await expect(one(shop, 'public.admin_product_image_add($1::uuid, $2, $3)', [id, 'http://abc.supabase.co/storage/v1/object/public/productos/a/b.webp', 'Delante'])).rejects.toThrow(/invalid_image/);
-    await expect(one(shop, 'public.admin_product_image_add($1::uuid, $2, $3)', [id, URL().replace('.webp', '.svg'), 'Delante'])).rejects.toThrow(/invalid_image/);
-    await expect(one(shop, 'public.admin_product_image_add($1::uuid, $2, $3)', [id, URL(), '  '])).rejects.toThrow(/alt_required/);
-    const a = await one<string>(shop, 'public.admin_product_image_add($1::uuid, $2, $3)', [id, URL('a'), 'Delante']);
-    const b = await one<string>(shop, 'public.admin_product_image_add($1::uuid, $2, $3)', [id, URL('b'), 'Espalda']);
-    const c = await one<string>(shop, 'public.admin_product_image_add($1::uuid, $2, $3)', [id, URL('c'), 'Detalle']);
-    const order = async () => (await detail(shop, 'hoodie-organic-fusion'))!.piece!.images.map((i) => [i.id, i.position]);
+    const other = SEED.products[0]!.id;
+    const bad: [string, string, number, number, RegExp][] = [
+      ['https://otra.web/x.webp', 'Delante', 10, 10, /invalid_image/],
+      [IMG(id).replace('https://', 'http://'), 'Delante', 10, 10, /invalid_image/],
+      [IMG(id).replace('.webp', '.svg'), 'Delante', 10, 10, /invalid_image/],
+      [IMG(id).replace('.webp', '.jpg'), 'Delante', 10, 10, /invalid_image/],
+      [IMG(id, 'foto'), 'Delante', 10, 10, /invalid_image/],
+      [IMG(other), 'Delante', 10, 10, /invalid_image/], // la carpeta es de otra pieza
+      [IMG(id), '  ', 10, 10, /alt_required/],
+      [IMG(id), 'Delante', 0, 10, /invalid_image/],
+      [IMG(id), 'Delante', 10, 10001, /invalid_image/],
+    ];
+    for (const [url, alt, w, h, err] of bad) await expect(addImg(shop, id, url, alt, w, h), url).rejects.toThrow(err);
+    const a = await addImg(shop, id, IMG(id), 'Delante');
+    const b = await addImg(shop, id, IMG(id), 'Espalda', 2400, 1600);
+    const c = await addImg(shop, id, IMG(id), 'Detalle');
+    const imgs = async () => (await detail(shop, 'hoodie-organic-fusion'))!.piece!.images;
+    const order = async () => (await imgs()).map((i) => [i.id, i.position]);
     expect(await order()).toEqual([[a, 0], [b, 1], [c, 2]]);
+    expect((await imgs())[1]).toMatchObject({ width: 2400, height: 1600 });
     await one(shop, 'public.admin_product_image_reorder($1::uuid, $2::uuid[])', [id, [c, a, b]]);
     expect(await order()).toEqual([[c, 0], [a, 1], [b, 2]]);
-    expect((await market(shop)).pieces.find((p) => p.id === id)!.image!.alt).toBe('Detalle');
+    expect((await market(shop)).pieces.find((p) => p.id === id)!.image).toMatchObject({ alt: 'Detalle', width: 1920, height: 2400 });
     for (const wrong of [[a, b], [a, b, c, c], [a, b, randomUUID()]]) {
       await expect(one(shop, 'public.admin_product_image_reorder($1::uuid, $2::uuid[])', [id, wrong])).rejects.toThrow(/invalid_order/);
     }
+    const aUrl = (await imgs()).find((i) => i.id === a)!.url;
     const url = await one<string>(owner, 'public.admin_product_image_remove($1::uuid)', [a]);
-    expect(url).toContain('/a.webp');
+    expect(url).toBe(aUrl);
     expect(await order()).toEqual([[c, 0], [b, 1]]);
     expect((await audit('product_image_remove'))[0]).toMatchObject({ user_id: owner, target: id });
+    expect((await audit('product_image_add'))[0]!.detail).toMatchObject({ width: 1920, height: 2400 });
     expect((await audit('product_image_reorder'))[0]!.detail.orden).toEqual({ antes: [a, b, c], despues: [c, a, b] });
     await expect(one(owner, 'public.admin_product_image_remove($1::uuid)', [a])).rejects.toThrow(/unknown_image/);
+    // La tienda (anon) lee el tamaño para reservar el hueco.
+    await one(shop, 'public.admin_product_publish($1::uuid)', [id]);
+    expect(await as(db, 'anon', 'select width, height from public.product_images where product_id = $1 order by position', [id])).toEqual([
+      { width: 1920, height: 2400 }, { width: 2400, height: 1600 }]);
   });
 
   it('como mucho 12 fotos por pieza', async () => {
     const { id } = await draftWithSize();
-    for (let i = 0; i < 12; i++) await one(shop, 'public.admin_product_image_add($1::uuid, $2, $3)', [id, URL(`f${i}`), `Foto ${i}`]);
-    await expect(one(shop, 'public.admin_product_image_add($1::uuid, $2, $3)', [id, URL('f13'), 'Una más'])).rejects.toThrow(/too_many_images/);
+    for (let i = 0; i < 12; i++) await addImg(shop, id, IMG(id), `Foto ${i}`);
+    await expect(addImg(shop, id, IMG(id), 'Una más')).rejects.toThrow(/too_many_images/);
   });
 });
 

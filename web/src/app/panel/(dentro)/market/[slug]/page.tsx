@@ -113,7 +113,7 @@ export default async function Pieza({ params, searchParams }: { params: Promise<
                   <input className="pn-in" name="alt" required maxLength={200} placeholder="Hoodie gris, de espaldas" />
                 </label>
                 <button className="pn-btn" type="submit">+ Subir foto</button>
-                <span id="foto-ayuda" className="pn-dim pn-xsmall">JPEG, PNG, WebP o AVIF, hasta 8 MB. Se guarda en el bucket «productos».</span>
+                <span id="foto-ayuda" className="pn-dim pn-xsmall">JPEG, PNG, WebP o AVIF, hasta 4 MB. Se guarda en WebP, sin datos de ubicación ni de cámara.</span>
               </form>
             )}
           </section>

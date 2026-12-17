@@ -30,11 +30,11 @@ export type PieceFacts = {
   /** null solo en los datos de ejemplo (el diseño no dice el arte). */
   artwork: ArtworkRef | null;
   cost: PieceCost | null;
-  image: { url: string; alt: string } | null;
+  image: { url: string; alt: string; width?: number | null; height?: number | null } | null;
   images_count: number;
   variants: MarketVariant[];
 };
-export type PieceImage = { id: string; url: string; alt: string; position: number };
+export type PieceImage = { id: string; url: string; alt: string; position: number; width?: number | null; height?: number | null };
 export type StockMovement = { at: string; sku: string; delta: number; stock_after: number; reason: string; actor: string | null };
 export type PieceDetail = PieceFacts & { images: PieceImage[]; movements: StockMovement[] };
 

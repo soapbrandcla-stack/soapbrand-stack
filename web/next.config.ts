@@ -10,8 +10,10 @@ const securityHeaders = [
 
 const nextConfig: NextConfig = {
   poweredByHeader: false,
-  // Fotos de las piezas: se suben desde una acción del panel (≤ 8 MB, comprobado en src/modules/market/images.ts) y el formulario lleva algo más.
-  experimental: { serverActions: { bodySizeLimit: '9mb' } },
+  // Fotos de las piezas: se suben desde una acción del panel (≤ 4 MB, comprobado en src/modules/market/images.ts)
+  // y el formulario lleva algo más. 4,5 MB es también lo más que acepta una función de Vercel. Vale para TODAS
+  // las acciones (Next no deja ponerlo por acción): no lo subas sin pasar antes a subida directa a Storage.
+  experimental: { serverActions: { bodySizeLimit: '4.5mb' } },
   // next/image sirve AVIF si el navegador lo acepta y si no WebP.
   // Pocos anchos (menos variantes que optimizar en Vercel) y caché larga: las fotos no cambian de URL.
   images: {

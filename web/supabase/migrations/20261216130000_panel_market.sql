@@ -51,6 +51,12 @@ create table public.stock_movements (
 );
 create index stock_movements_variant_idx on public.stock_movements (variant_id, at desc);
 
+-- Tamaño real de cada foto (la recodifica el servidor: WebP, lado largo ≤ 2400 px).
+-- La tienda lo usa para reservar su hueco. Las filas antiguas (si las hubiera) quedan sin tamaño.
+alter table public.product_images
+  add column width integer check (width between 1 and 10000),
+  add column height integer check (height between 1 and 10000);
+
 -- -----------------------------------------------------------------------------
 -- La tienda pública solo ve lo publicado
 -- -----------------------------------------------------------------------------
@@ -277,7 +283,7 @@ returns jsonb language sql stable security definer set search_path = '' as $$
     'artwork', (select jsonb_build_object('id', a.id, 'slug', a.slug, 'name', a.name) from public.artworks a where a.id = p_product.artwork_id),
     'cost', (select jsonb_build_object('materials_cents', c.materials_cents, 'minutes', c.minutes, 'packaging_cents', c.packaging_cents)
              from public.product_costs c where c.product_id = p_product.id),
-    'image', (select jsonb_build_object('url', i.url, 'alt', i.alt) from public.product_images i
+    'image', (select jsonb_build_object('url', i.url, 'alt', i.alt, 'width', i.width, 'height', i.height) from public.product_images i
               where i.product_id = p_product.id order by i.position, i.id limit 1),
     'images_count', (select count(*) from public.product_images i where i.product_id = p_product.id),
     'variants', coalesce((
@@ -383,7 +389,7 @@ begin
     return null;
   end if;
   return private.market_options() || jsonb_build_object('piece', private.piece_facts(v_p) || jsonb_build_object(
-    'images', coalesce((select jsonb_agg(jsonb_build_object('id', i.id, 'url', i.url, 'alt', i.alt, 'position', i.position) order by i.position, i.id)
+    'images', coalesce((select jsonb_agg(jsonb_build_object('id', i.id, 'url', i.url, 'alt', i.alt, 'position', i.position, 'width', i.width, 'height', i.height) order by i.position, i.id)
                         from public.product_images i where i.product_id = v_p.id), '[]'::jsonb),
     'movements', coalesce((select jsonb_agg(x.j order by x.at desc, x.id desc) from (
                              select m.at, m.id, jsonb_build_object('at', m.at, 'sku', v.sku, 'delta', m.delta, 'stock_after', m.stock_after, 'reason', m.reason,
@@ -683,9 +689,10 @@ begin
 end;
 $$;
 
--- Fotos: URL pública del bucket «productos» del proyecto (la sube el servidor
--- con la sesión del usuario) y texto alternativo obligatorio. Como mucho 12.
-create or replace function public.admin_product_image_add(p_product uuid, p_url text, p_alt text)
+-- Fotos: URL pública del bucket «productos» (la sube el servidor con la sesión del
+-- usuario, ya recodificada en WebP), en la carpeta de ESTA pieza y con nombre uuid;
+-- tamaño en px y texto alternativo obligatorios. Como mucho 12.
+create or replace function public.admin_product_image_add(p_product uuid, p_url text, p_alt text, p_width integer, p_height integer)
 returns uuid language plpgsql security definer set search_path = '' as $$
 declare
   v_alt text := btrim(coalesce(p_alt, ''));
@@ -696,8 +703,10 @@ begin
   if not found then
     raise exception 'unknown_product' using errcode = '22023';
   end if;
-  if coalesce(p_url, '') !~ '^https://[a-z0-9.-]+(:[0-9]{2,5})?/storage/v1/object/public/productos/[A-Za-z0-9_-]+(/[A-Za-z0-9_-]+)*\.(jpg|png|webp|avif)$'
-     or char_length(p_url) > 500 then
+  if coalesce(p_url, '') !~ ('^https://[a-z0-9.-]+(:[0-9]{2,5})?/storage/v1/object/public/productos/' || p_product::text
+                             || '/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.webp$')
+     or char_length(p_url) > 500 or p_width is null or p_height is null
+     or p_width not between 1 and 10000 or p_height not between 1 and 10000 then
     raise exception 'invalid_image' using errcode = '22023';
   end if;
   if char_length(v_alt) not between 1 and 200 then
@@ -706,11 +715,11 @@ begin
   if (select count(*) from public.product_images where product_id = p_product) >= 12 then
     raise exception 'too_many_images' using errcode = '22023';
   end if;
-  insert into public.product_images (product_id, url, alt, position)
-  values (p_product, p_url, v_alt, (select coalesce(max(position), -1) + 1 from public.product_images where product_id = p_product))
+  insert into public.product_images (product_id, url, alt, position, width, height)
+  values (p_product, p_url, v_alt, (select coalesce(max(position), -1) + 1 from public.product_images where product_id = p_product), p_width, p_height)
   returning id into v_id;
   update public.products set updated_at = now() where id = p_product;
-  perform private.log('product_image_add', p_product, jsonb_build_object('imagen', v_id, 'url', p_url, 'alt', left(v_alt, 80)));
+  perform private.log('product_image_add', p_product, jsonb_build_object('imagen', v_id, 'url', p_url, 'alt', left(v_alt, 80), 'width', p_width, 'height', p_height));
   return v_id;
 end;
 $$;
@@ -804,12 +813,12 @@ revoke all on public.product_costs, public.stock_movements from anon, authentica
 
 revoke all on function public.admin_market(), public.admin_product(text), public.admin_product_save(uuid, jsonb),
   public.admin_product_publish(uuid), public.admin_product_unpublish(uuid), public.admin_variant_save(uuid, uuid, jsonb),
-  public.admin_stock_adjust(uuid, text, integer, text), public.admin_product_image_add(uuid, text, text),
+  public.admin_stock_adjust(uuid, text, integer, text), public.admin_product_image_add(uuid, text, text, integer, integer),
   public.admin_product_image_remove(uuid), public.admin_product_image_reorder(uuid, uuid[])
   from public, anon;
 grant execute on function public.admin_market(), public.admin_product(text), public.admin_product_save(uuid, jsonb),
   public.admin_product_publish(uuid), public.admin_product_unpublish(uuid), public.admin_variant_save(uuid, uuid, jsonb),
-  public.admin_stock_adjust(uuid, text, integer, text), public.admin_product_image_add(uuid, text, text),
+  public.admin_stock_adjust(uuid, text, integer, text), public.admin_product_image_add(uuid, text, text, integer, integer),
   public.admin_product_image_remove(uuid), public.admin_product_image_reorder(uuid, uuid[])
   to authenticated;
 

@@ -54,7 +54,11 @@ export type Support = {
 };
 
 /** Foto real de un producto (Supabase Storage). Sin fotos, «Foto pendiente» (nunca el mockup, que es solo de la lavandería). */
-export type ProductImage = { url: string; alt: string; position: number };
+export type ProductImage = {
+  url: string; alt: string; position: number;
+  /** Tamaño real en px (lo guarda el panel al recodificar la foto); null en filas antiguas. */
+  width?: number | null; height?: number | null;
+};
 
 export type Product = {
   id: string;

@@ -12,7 +12,7 @@ import { currentStaff } from '@/modules/panel/auth';
 import { supabaseUser } from '@/lib/supabase-server';
 import { canWriteMarket } from './domain';
 import { readAdjust, readPiece, readVariant } from './forms';
-import { BUCKET, moveImage, removeProductImage, uploadProductImage } from './images';
+import { BUCKET, MAX_IMAGE_BYTES, moveImage, removeProductImage, uploadProductImage } from './images';
 import { SLUG_RE } from './source';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -116,13 +116,15 @@ const rpcOf = async () => {
   };
 };
 
-/** Sube una foto con la sesión del usuario (las políticas del bucket solo dejan al equipo con rol dueño o tienda). */
+/** Sube una foto (recodificada en el servidor, sin metadatos) con la sesión del usuario (las políticas del bucket solo dejan al equipo con rol dueño o tienda). */
 export async function uploadImage(f: FormData): Promise<void> {
   const back = backOf(f);
   await writer(back);
   const product = productId(f, back);
   const file = f.get('foto');
   if (!(file instanceof File) || file.size === 0) redirect(join(back, 'error=image_missing'));
+  // Antes de leerla entera: si pesa de más, fuera (el mismo límite lo vuelve a mirar uploadProductImage).
+  if ((file as File).size > MAX_IMAGE_BYTES) redirect(join(back, 'error=image_too_big'));
   const { storage, rpc } = await rpcOf();
   const r = await uploadProductImage({
     productId: product, bytes: new Uint8Array(await (file as File).arrayBuffer()), alt: String(f.get('alt') ?? ''),

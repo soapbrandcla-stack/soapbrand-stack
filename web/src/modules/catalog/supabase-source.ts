@@ -5,6 +5,7 @@ import type { CatalogData } from './view';
 
 type Row = Record<string, unknown>;
 const s = (v: unknown) => (v === null || v === undefined ? null : String(v));
+const dim = (v: unknown) => (Number.isInteger(v) && (v as number) > 0 ? (v as number) : null);
 
 export type CatalogRows = { drops: Row[]; artworks: Row[]; supports: Row[]; products: Row[]; variants: Row[]; catalog: Row[]; images: Row[] };
 
@@ -28,7 +29,9 @@ export function catalogFromRows(r: CatalogRows): CatalogData {
       id: String(x.id), slug: String(x.slug), dropId: String(x.drop_id), artworkId: String(x.artwork_id), supportId: String(x.support_id),
       name: String(x.name), description: String(x.description ?? ''), care: String(x.care ?? ''), color: String(x.color ?? '#1a1a1e'),
       showLeft: x.show_left !== false,
-      images: r.images.filter((i) => String(i.product_id) === String(x.id)).map((i) => ({ url: String(i.url), alt: String(i.alt ?? ''), position: Number(i.position ?? 0) })),
+      images: r.images.filter((i) => String(i.product_id) === String(x.id)).map((i) => ({
+        url: String(i.url), alt: String(i.alt ?? ''), position: Number(i.position ?? 0), width: dim(i.width), height: dim(i.height),
+      })),
     })),
     variants: r.variants.filter((x) => available.has(String(x.id))).map((x) => ({
       id: String(x.id), productId: String(x.product_id), sku: String(x.sku), options: (x.options as Record<string, string>) ?? {},
@@ -46,7 +49,7 @@ export async function supabaseData(url: string, anonKey: string): Promise<Catalo
   };
   const [drops, artworks, supports, products, variants, catalog, images] = await Promise.all([
     read('drops'), read('artworks'), read('supports'), read('products'), read('variants'),
-    read('catalog_variants', 'variant_id, available'), read('product_images', 'product_id, url, alt, position'),
+    read('catalog_variants', 'variant_id, available'), read('product_images', 'product_id, url, alt, position, width, height'),
   ]);
   return catalogFromRows({ drops, artworks, supports, products, variants, catalog, images });
 }

@@ -2,14 +2,25 @@
  * Fotos reales de las piezas en Supabase Storage (bucket público «productos»).
  * Lo sube el servidor con la sesión del usuario (nunca la clave de servicio):
  * las políticas del bucket dejan escribir solo al equipo con rol dueño o tienda.
- * Se comprueba el tipo real por la cabecera de bytes (no por la extensión ni por
- * lo que diga el navegador), tamaño ≤ 8 MB, nombre generado (uuid) y alt obligatorio.
+ * Antes de subir: tamaño ≤ 4 MB (el cuerpo de una función de Vercel no pasa de
+ * 4,5 MB), tipo real por la cabecera de bytes (no por la extensión ni por lo que
+ * diga el navegador) y, sobre todo, se RECODIFICA con sharp: se abre de verdad
+ * (lo que no es una imagen no pasa y lo que vaya pegado detrás se pierde), se
+ * gira según su EXIF, se quitan TODOS los metadatos (GPS, cámara, autor: RGPD,
+ * minimización) y se guarda en WebP con el lado largo de 2400 px como mucho.
+ * Nombre generado (uuid) y alt obligatorio.
  * El cliente de Storage y la llamada a la base se pasan desde fuera (tests con dobles).
  */
+import sharp from 'sharp';
 import { errorCode } from '@/modules/crm/errors';
 
 export const BUCKET = 'productos';
-export const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
+/** Lo que pesa como mucho la foto que se sube (el formulario lleva algo más: bodySizeLimit de next.config.ts). */
+export const MAX_IMAGE_BYTES = 4 * 1024 * 1024;
+/** Lado largo de la foto guardada. next/image saca de ahí los anchos que pide cada pantalla. */
+export const MAX_SIDE = 2400;
+/** Píxeles que se aceptan al abrir una foto (un móvil de 50 MP cabe; una «bomba» de píxeles, no). */
+export const MAX_INPUT_PIXELS = 60_000_000;
 export const MAX_IMAGES = 12;
 
 export type ImageKind = { mime: 'image/jpeg' | 'image/png' | 'image/webp' | 'image/avif'; ext: 'jpg' | 'png' | 'webp' | 'avif' };
@@ -57,6 +68,27 @@ type Rpc = (fn: string, args: Record<string, unknown>) => Promise<{ data: unknow
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
+export type Reencoded = { ok: true; bytes: Uint8Array; width: number; height: number } | { ok: false; error: 'image_unreadable' | 'image_too_big' };
+
+/**
+ * Abre la foto y la vuelve a escribir: orientación EXIF aplicada, sin ningún
+ * metadato (sharp no copia EXIF, XMP, IPTC ni ICC si no se le pide), WebP y
+ * como mucho MAX_SIDE px de lado largo (nunca agranda). Solo la primera imagen
+ * de un archivo animado.
+ */
+export async function reencodeImage(bytes: Uint8Array, maxPixels = MAX_INPUT_PIXELS): Promise<Reencoded> {
+  try {
+    const { data, info } = await sharp(bytes, { limitInputPixels: maxPixels, failOn: 'error' })
+      .rotate()
+      .resize({ width: MAX_SIDE, height: MAX_SIDE, fit: 'inside', withoutEnlargement: true })
+      .webp({ quality: 82 })
+      .toBuffer({ resolveWithObject: true });
+    return { ok: true, bytes: new Uint8Array(data), width: info.width, height: info.height };
+  } catch (e) {
+    return { ok: false, error: /pixel limit/i.test(String((e as Error)?.message)) ? 'image_too_big' : 'image_unreadable' };
+  }
+}
+
 export type UploadInput = {
   productId: string; bytes: Uint8Array; alt: string;
   supabaseUrl: string | undefined; storage: StorageBucket; rpc: Rpc; uuid: () => string;
@@ -69,17 +101,18 @@ export async function uploadProductImage(i: UploadInput): Promise<UploadResult> 
   if (!alt || alt.length > 200) return { ok: false, error: 'alt_required' };
   if (!i.bytes.length) return { ok: false, error: 'image_missing' };
   if (i.bytes.length > MAX_IMAGE_BYTES) return { ok: false, error: 'image_too_big' };
-  const kind = sniffImage(i.bytes);
-  if (!kind) return { ok: false, error: 'image_type' };
+  if (!sniffImage(i.bytes)) return { ok: false, error: 'image_type' };
   const origin = projectOrigin(i.supabaseUrl);
   if (!origin) return { ok: false, error: 'storage_not_configured' };
+  const img = await reencodeImage(i.bytes);
+  if (!img.ok) return { ok: false, error: img.error };
   const name = i.uuid();
   if (!UUID.test(name)) return { ok: false, error: 'error' };
-  const path = `${i.productId}/${name}.${kind.ext}`;
-  const up = await i.storage.upload(path, i.bytes, { contentType: kind.mime, upsert: false, cacheControl: '31536000' });
+  const path = `${i.productId}/${name}.webp`;
+  const up = await i.storage.upload(path, img.bytes, { contentType: 'image/webp', upsert: false, cacheControl: '31536000' });
   if (up.error) return { ok: false, error: 'upload_error' };
   const url = publicUrl(origin, path);
-  const { data, error } = await i.rpc('admin_product_image_add', { p_product: i.productId, p_url: url, p_alt: alt });
+  const { data, error } = await i.rpc('admin_product_image_add', { p_product: i.productId, p_url: url, p_alt: alt, p_width: img.width, p_height: img.height });
   if (error) {
     // Sin fila en la base, el archivo sobra: se borra (si falla, queda huérfano pero invisible).
     await i.storage.remove([path]).catch(() => null);
