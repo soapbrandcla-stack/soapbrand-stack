@@ -7,7 +7,7 @@ export async function sendMail(mail: Mail & { to: string }, deps: SendDeps): Pro
   const res = await (deps.fetchFn ?? fetch)('https://api.resend.com/emails', {
     method: 'POST',
     headers: { authorization: `Bearer ${deps.apiKey}`, 'content-type': 'application/json' },
-    body: JSON.stringify({ from: deps.from, to: [mail.to], subject: mail.subject, html: mail.html, text: mail.text }),
+    body: JSON.stringify({ from: deps.from, to: [mail.to], subject: mail.subject, html: mail.html, text: mail.text, ...(mail.headers ? { headers: mail.headers } : {}) }),
   });
   if (!res.ok) throw new Error(`resend_${res.status}`);
 }

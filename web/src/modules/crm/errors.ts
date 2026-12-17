@@ -16,7 +16,7 @@ export const KNOWN = [
   // Colecciones y drops (20261216140000_panel_drops.sql)
   'dates_order', 'key_needs_open', 'key_needs_announce', 'archive_needs_open', 'publish_needs_date', 'invalid_drop', 'invalid_number',
   'number_taken', 'unknown_drop', 'archive_not_open', 'invalid_batch', 'batch_taken', 'no_key_phase', 'drop_archived', 'unknown_batch',
-  'invalid_notice', 'invalid_date',
+  'invalid_notice', 'invalid_date', 'key_collision', 'not_in_waitlist', 'no_key_secret',
 ] as const;
 
 /** Por igualdad: «invalid_customer» contiene «invalid_custom» y no debe confundirse. */

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   BATCH_NAME_RE, dropDatesError, dropKpis, isoToMadridLocal, KEY_ALPHABET, keysCsv, madridLocalToIso, nextDrop, dropReminder, normalizeKey, formatKey,
-  phaseSteps, PHASE_LABEL, waitlistCsv, type DropFacts,
+  phaseSteps, PHASE_LABEL, waitlistCsv, crossSiteRequest, type DropFacts,
 } from '@/modules/drops/domain';
 import { readBatch, readDrop, readNotice } from '@/modules/drops/forms';
 import { demoDrop, demoDrops } from '@/modules/drops/demo';
@@ -126,6 +126,16 @@ describe('CSV a prueba de fórmulas', () => {
   });
 });
 
+describe('exportar: solo desde el propio panel', () => {
+  it('un enlace desde otra web no dispara la exportación', () => {
+    expect(crossSiteRequest('cross-site')).toBe(true);
+    expect(crossSiteRequest('same-site')).toBe(true);
+    expect(crossSiteRequest('same-origin')).toBe(false);
+    expect(crossSiteRequest('none')).toBe(false);
+    expect(crossSiteRequest(null)).toBe(false);
+  });
+});
+
 describe('hora de Madrid en los formularios', () => {
   it('ida y vuelta en invierno y en verano', () => {
     expect(madridLocalToIso('2026-12-20T20:00')).toBe('2026-12-20T19:00:00.000Z');
@@ -186,13 +196,14 @@ describe('demo (canvas)', () => {
 describe('errores de la base', () => {
   it('conoce los códigos nuevos', () => {
     for (const c of ['dates_order', 'key_needs_open', 'key_needs_announce', 'archive_needs_open', 'publish_needs_date', 'invalid_drop', 'invalid_number',
-      'number_taken', 'unknown_drop', 'archive_not_open', 'invalid_batch', 'batch_taken', 'no_key_phase', 'drop_archived', 'unknown_batch', 'invalid_notice', 'invalid_date'])
+      'number_taken', 'unknown_drop', 'archive_not_open', 'invalid_batch', 'batch_taken', 'no_key_phase', 'drop_archived', 'unknown_batch', 'invalid_notice', 'invalid_date',
+      'key_collision', 'not_in_waitlist', 'no_key_secret'])
       expect(errorCode(c)).toBe(c);
   });
 });
 
 describe('tienda: cookie de permisos, sesión y mensajes', async () => {
-  const { addGrant, parseGrants, sessionHash, keyCode, waitlistCode, KEY_MESSAGES, WAITLIST_MESSAGES, MAX_GRANTS } = await import('@/modules/drops/store');
+  const { addGrant, parseGrants, sessionIdOf, keyCode, waitlistCode, KEY_MESSAGES, WAITLIST_MESSAGES, MAX_GRANTS } = await import('@/modules/drops/store');
   const tok = (c: string) => c.repeat(64);
   it('la cookie solo admite tokens con forma de token, como mucho 5, el nuevo primero', () => {
     expect(parseGrants(`${tok('a')}.basura.${tok('b')}`)).toEqual([tok('a'), tok('b')]);
@@ -204,20 +215,23 @@ describe('tienda: cookie de permisos, sesión y mensajes', async () => {
     expect(addGrant([tok('a'), tok('b')], tok('b'))).toEqual([tok('b'), tok('a')]);
     expect(addGrant([tok('a')], 'no')).toEqual([tok('a')]);
   });
-  it('sesión: hash de la primera IP, nunca la IP', () => {
-    const h = sessionHash('203.0.113.7, 10.0.0.1', null);
-    expect(h).toMatch(/^[0-9a-f]{64}$/);
-    expect(h).toBe(sessionHash('203.0.113.7', null));
-    expect(h).not.toBe(sessionHash('203.0.113.8', null));
-    expect(sessionHash(null, '198.51.100.1')).toBe(sessionHash('198.51.100.1', null));
-    expect(sessionHash(null, null)).toMatch(/^[0-9a-f]{64}$/);
+  it('sesión del freno: id aleatorio en cookie; si no hay o no tiene forma de id, uno nuevo', () => {
+    expect(sessionIdOf(tok('a'))).toEqual({ id: tok('a'), fresh: false });
+    const n = sessionIdOf(undefined);
+    expect(n.fresh).toBe(true);
+    expect(n.id).toMatch(/^[0-9a-f]{64}$/);
+    expect(sessionIdOf('203.0.113.7').fresh).toBe(true);
+    expect(sessionIdOf(null).id).not.toBe(n.id);
   });
   it('mensajes claros para cada caso, y lo desconocido como error genérico', () => {
     for (const k of ['key_invalid', 'key_expired', 'key_used_up', 'not_key_phase', 'rate_limited']) expect(KEY_MESSAGES[keyCode(k)]).toBeTruthy();
+    expect(KEY_MESSAGES.no_disponible).toBeTruthy();
     expect(keyCode('otra cosa')).toBe('error');
     expect(waitlistCode('consent_required')).toBe('consent_required');
     expect(waitlistCode('lo que sea')).toBe('error');
-    expect(Object.keys(WAITLIST_MESSAGES)).toEqual(expect.arrayContaining(['ok', 'invalid_email', 'consent_required', 'waitlist_closed', 'rate_limited', 'error']));
+    expect(Object.keys(WAITLIST_MESSAGES)).toEqual(expect.arrayContaining(['pendiente', 'invalid_email', 'consent_required', 'waitlist_closed', 'rate_limited',
+      'no_disponible', 'correo_error', 'error']));
+    expect(WAITLIST_MESSAGES.pendiente).toMatch(/confirm/);
   });
 });
 

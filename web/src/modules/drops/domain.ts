@@ -184,3 +184,10 @@ export function isoToMadridLocal(iso: string | null): string {
 export const waitlistConsentText = (dropName: string) => `Quiero que me aviséis por correo cuando abra ${dropName}.`;
 /** Versión del aviso de «Avísame» (cambiar si cambia el texto de la casilla o del aviso de protección de datos). */
 export const WAITLIST_NOTICE_VERSION = '2026-12-17';
+
+/**
+ * ¿Petición que viene de otra web (Sec-Fetch-Site)? La exportación es un GET con
+ * datos personales y deja rastro en el registro: un enlace desde otro sitio no
+ * debe dispararla. Sin cabecera (navegadores viejos) o tecleada a mano, se permite.
+ */
+export const crossSiteRequest = (secFetchSite: string | null) => secFetchSite !== null && secFetchSite !== 'same-origin' && secFetchSite !== 'none';

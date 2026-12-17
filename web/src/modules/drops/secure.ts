@@ -56,6 +56,8 @@ export function clientNetwork(forwardedFor: string | null, realIp: string | null
 export const netHash = (secret: string, network: string) => hmac(secret, 'red', network);
 /** Huella de la sesión del navegador (RATE_LIMIT_SECRET). */
 export const sessionDigest = (secret: string, sessionId: string) => hmac(secret, 'sesion', sessionId);
+/** Huella del email para el freno de «Avísame» (RATE_LIMIT_SECRET), en minúsculas. */
+export const emailDigest = (secret: string, email: string) => hmac(secret, 'email', email.trim().toLowerCase());
 /** Huella de un código de llave (DROP_KEY_SECRET), sobre el código normalizado. */
 export const keyCodeHash = (secret: string, code: string) => hmac(secret, 'llave', normalizeKey(code));
 

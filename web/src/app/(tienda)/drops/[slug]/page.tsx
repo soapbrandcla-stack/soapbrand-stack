@@ -5,6 +5,7 @@ import { ProductCard } from '@/components/ProductCard';
 import { Washer } from '@/components/Washer';
 import { CONTACTO } from '@/data/expediente';
 import { getCatalog, isDemo } from '@/modules/catalog/source';
+import { waitlistConsentText } from '@/modules/drops/domain';
 import { KEY_MESSAGES, WAITLIST_MESSAGES } from '@/modules/drops/store';
 import { joinWaitlist, redeemKey } from '@/modules/drops/store-actions';
 import { unlockedDrops } from '@/modules/drops/unlocked';
@@ -75,10 +76,10 @@ export default async function DropPage({ params, searchParams }: { params: Promi
 
           <section aria-labelledby="avisame" className="x-form x-drop-form">
             <h2 id="avisame" className="wide">Avísame</h2>
-            <p className="wide x-privacy">Te escribimos cuando abra este drop. Solo eso.</p>
+            <p className="wide x-privacy">Te escribimos cuando abra este drop. Solo eso. Antes te mandamos un correo para que lo confirmes.</p>
             {demo && <p className="wide x-note">Modo demo: no se guarda nada.</p>}
             {avisame && avisame !== 'demo' && (
-              <p className={'wide x-note' + (avisame === 'ok' ? '' : ' is-bad')} role={avisame === 'ok' ? 'status' : 'alert'}>{WAITLIST_MESSAGES[avisame]}</p>
+              <p className={'wide x-note' + (avisame === 'pendiente' ? '' : ' is-bad')} role={avisame === 'pendiente' ? 'status' : 'alert'}>{WAITLIST_MESSAGES[avisame]}</p>
             )}
             {avisame === 'demo' && <p className="wide x-note" role="status">Modo demo: no se ha guardado nada.</p>}
             <form action={joinWaitlist} className="wide x-drop-stack">
@@ -86,16 +87,18 @@ export default async function DropPage({ params, searchParams }: { params: Promi
               <label>Email<input name="email" type="email" required autoComplete="email" maxLength={254} /></label>
               <label className="x-check">
                 <input type="checkbox" name="consentimiento" value="1" required aria-describedby="privacidad-drop" />
-                <span>Quiero que me aviséis por correo cuando abra {drop.name}.</span>
+                <span>{waitlistConsentText(drop.name)}</span>
               </label>
-              {/* Campo trampa para bots: oculto a la vista y a los lectores de pantalla, fuera del orden del tabulador. */}
-              <label className="tk-sr" aria-hidden="true">No rellenes esto<input name="web" tabIndex={-1} autoComplete="off" /></label>
+              {/* Campo trampa para bots: oculto a la vista y a los lectores de pantalla, fuera del orden del tabulador.
+                  Nombre raro y autocompletado desactivado para que el navegador no lo rellene solo. */}
+              <label className="tk-sr" aria-hidden="true">No rellenes esto<input name="hp_x7" tabIndex={-1} autoComplete="new-password" /></label>
               <div><button type="submit" className="x-cta">Avísame</button></div>
               <p className="x-privacy" id="privacidad-drop">
                 <strong>Protección de datos.</strong> Responsable: SOAPBRXND ([PENDIENTE] titular y NIF). Usamos tu email solo para avisarte
-                de este drop, porque nos das tu consentimiento al marcar la casilla; puedes retirarlo cuando quieras. Se guarda en nuestra
-                herramienta de clientes y no lo cedemos a nadie salvo a los proveedores que nos alojan y envían el correo. Puedes pedir verlo,
-                corregirlo o borrarlo en {CONTACTO.email}. Más información en la <Link href="/legal/privacidad">política de privacidad</Link>.
+                de este drop, porque nos das tu consentimiento al marcar la casilla y confirmarlo en el correo; puedes retirarlo cuando quieras
+                con el enlace de baja de cada correo. Se guarda en nuestra herramienta de clientes y no lo cedemos a nadie salvo a los
+                proveedores que nos alojan y envían el correo. Puedes pedir verlo, corregirlo o borrarlo en {CONTACTO.email}. Más información
+                en la <Link href="/legal/privacidad">política de privacidad</Link>.
               </p>
             </form>
           </section>
