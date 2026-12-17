@@ -149,7 +149,7 @@ function SalesCard({ sales, range }: { sales: HomeSales; range: RangeKey }) {
       </div>
       <div className="pn-inline is-spread pn-m" aria-hidden="true"><span>{s.from}</span><span>{range === '12m' ? 'este mes' : 'hoy'}</span></div>
       {s.shop != null && s.customs != null && (
-        <dl className="pn-pairs pn-sales-split">
+        <dl className="pn-sales-split">
           <div><dt className="pn-m">Tienda</dt><dd>{euros(s.shop)}</dd></div>
           <div><dt className="pn-m">Customs cobrados</dt><dd>{euros(s.customs)}</dd></div>
         </dl>

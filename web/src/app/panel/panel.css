@@ -302,9 +302,12 @@ a.pn-piece:hover .pn-piece-name { color: var(--pn-neon); }
 /* ---------- colecciones y drops (06) ---------- */
 .pn-note.is-warn { border-left-color: var(--pn-warn); }
 .pn-t.is-keys { min-width: 520px; }
+.pn-t.is-nowrap th, .pn-t.is-nowrap td, .pn-card-head .pn-btn { white-space: nowrap; }
+.pn-t.is-nowrap th, .pn-t.is-nowrap td { padding-left: 8px; padding-right: 8px; }
 .pn-drop-hero { display: flex; flex-direction: column; gap: 18px; }
-.pn-drop-title { margin: 4px 0 0; font-size: 44px; font-weight: 400; line-height: 1.05; }
-.pn-drop-title.is-small { font-size: 32px; }
+.pn .pn-drop-title { margin: 4px 0 0; font-family: var(--script); font-size: 44px; font-weight: 400; line-height: 1.05; }
+.pn .pn-drop-title.is-small { font-size: 32px; }
+.pn .pn-drop-title a { text-decoration-thickness: 1px; text-underline-offset: 6px; }
 .pn-drop-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 16px; }
 .pn-drop-kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 12px; margin: 0; }
 .pn-drop-kpis > div { display: flex; flex-direction: column; gap: 6px; padding: 12px; border: 1px solid var(--pn-line2); }
@@ -322,7 +325,7 @@ a.pn-piece:hover .pn-piece-name { color: var(--pn-neon); }
 .pn-mail-subject { font-weight: 600; }
 .pn-mail-name { font-size: 34px; line-height: 1.1; }
 .pn-mail-cta { display: inline-block; padding: 8px 14px; background: var(--pn-neon); color: var(--pn-bg); font: 600 12px var(--mono); letter-spacing: .08em; text-transform: uppercase; }
-@media (min-width: 900px) { .pn-drop-title { font-size: 64px; } .pn-drop-title.is-small { font-size: 36px; } }
+@media (min-width: 900px) { .pn .pn-drop-title { font-size: 64px; } .pn .pn-drop-title.is-small { font-size: 40px; } }
 
 /* ---------- inicio: ventas ---------- */
 .pn-ok { color: var(--pn-ok); }
@@ -333,7 +336,8 @@ a.pn-piece:hover .pn-piece-name { color: var(--pn-neon); }
 .pn-sales-total strong { font-size: 28px; font-weight: 500; }
 .pn-bars { display: flex; align-items: flex-end; gap: 3px; height: 160px; border-bottom: 1px solid var(--pn-line); }
 .pn-bars span { flex: 1; min-width: 2px; background: var(--pn-neon); opacity: .85; }
-.pn-sales-split { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; padding-top: 8px; border-top: 1px solid var(--pn-line2); }
+.pn-sales-split { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin: 0; padding-top: 10px; border-top: 1px solid var(--pn-line2); }
+.pn-sales-split > div { display: flex; flex-direction: column; gap: 4px; }
 .pn-sales-split dd { margin: 0; font-size: 18px; }
 
 /* Va al final para ganar a las reglas de base (mismo peso, orden posterior). */

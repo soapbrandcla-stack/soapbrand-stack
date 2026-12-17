@@ -67,7 +67,7 @@ export function DropForm({ drop, canWrite, slugLocked }: { drop: DropFormValues 
       {d.id && <input type="hidden" name="id" value={d.id} />}
       <input type="hidden" name="volver" value={d.slug ?? 'nueva'} />
       <label className="pn-field"><span className="pn-m">Nombre</span>
-        <input className="pn-in" name="nombre" required maxLength={80} defaultValue={d.name ?? ''} placeholder="Sweet Temptation" /></label>
+        <input className="pn-in" name="nombre" required maxLength={80} defaultValue={d.name ?? ''} placeholder="Nombre de la colección" /></label>
       <label className="pn-field"><span className="pn-m">Número</span>
         <input className="pn-in pn-mono" name="numero" required inputMode="numeric" pattern="[0-9]{2,3}" maxLength={3} defaultValue={d.number ?? ''} placeholder="02" /></label>
       <label className="pn-field"><span className="pn-m">URL (/drops/…)</span>
