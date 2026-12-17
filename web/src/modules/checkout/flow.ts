@@ -20,6 +20,8 @@ export type FlowDeps = {
 export type FlowInput = {
   previous: { orderId: string; requestId: string } | null;
   requestId: string;
+  /** Tokens de permisos de llave (cookie httpOnly): checkout_create los comprueba para los drops en fase «llave». */
+  grants?: string[];
   items: { variant_id: string; quantity: number }[];
   contact: Record<string, string>;
 };
@@ -40,7 +42,7 @@ export async function prepareOrder(input: FlowInput, deps: FlowDeps): Promise<Fl
     }
   }
   const create = (requestId: string) =>
-    deps.rpc('checkout_create', { p_request_id: requestId, p_items: input.items, p_contact: input.contact, p_hold_minutes: HOLD_MINUTES }) as Promise<OrderSummary>;
+    deps.rpc('checkout_create', { p_request_id: requestId, p_items: input.items, p_contact: input.contact, p_hold_minutes: HOLD_MINUTES, p_grants: input.grants ?? [] }) as Promise<OrderSummary>;
 
   let order = await create(input.requestId);
   if (order.status !== 'pending') return { kind: 'done', orderId: order.order_id };

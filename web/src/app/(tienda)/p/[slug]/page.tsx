@@ -11,6 +11,7 @@ import { formatEuros } from '@/lib/money';
 import { siteUrl } from '@/lib/env';
 import { stockLabel, variantLabel } from '@/modules/catalog/domain';
 import { getCatalog } from '@/modules/catalog/source';
+import { unlockedDrops } from '@/modules/drops/unlocked';
 import { addToBag } from '@/modules/checkout/actions';
 import { SHIPPING_RATES } from '@/modules/checkout/quote';
 
@@ -34,6 +35,8 @@ export default async function ProductPage({ params, searchParams }: { params: Pr
   const { error } = await searchParams;
   const drop = view.drop(product.dropId), art = view.artwork(product.artworkId), support = view.support(product.supportId);
   const phase = view.phaseOf(drop);
+  // Fase «llave»: se compra con un permiso vigente de ese drop (llave canjeada en /drops/<slug>).
+  const canBuy = view.canBuyDrop(drop, await unlockedDrops());
   const variants = view.variantsOf(product.id);
   const options = variants.map((v) => ({
     id: v.id, label: variantLabel(v, support), price: formatEuros(v.priceCents), stock: stockLabel(v.available), available: v.available,
@@ -74,8 +77,11 @@ export default async function ProductPage({ params, searchParams }: { params: Pr
           <p className="tk-crumb"><Link href="/drops">Drops</Link> / <Link href={`/drops/${drop.slug}`}>{drop.number} {drop.name}</Link></p>
           <h1>{product.name}</h1>
           {error && ERRORS[error] && <p className="tk-alert" role="alert">{ERRORS[error]}</p>}
-          <VariantPicker options={options} canBuy={phase === 'abierto'} legend={LEGEND[support.options.join('+')] ?? 'Opción'} action={addToBag} back={`/p/${product.slug}`} />
-          {phase !== 'abierto' && phase !== 'agotado' && drop.opensAt && (
+          <VariantPicker options={options} canBuy={canBuy} legend={LEGEND[support.options.join('+')] ?? 'Opción'} action={addToBag} back={`/p/${product.slug}`} />
+          {phase === 'llave' && (canBuy
+            ? <p className="tk-note">Tu llave está activa: puedes comprar las piezas de este drop antes que nadie.</p>
+            : <p className="tk-note">De momento solo se compra con llave. <Link href={`/drops/${drop.slug}#llave`}>¿Tienes una?</Link></p>)}
+          {phase !== 'abierto' && phase !== 'agotado' && !canBuy && drop.opensAt && (
             <p className="tk-note">Se abre el {new Date(drop.opensAt).toLocaleDateString('es-ES', { day: 'numeric', month: 'long', timeZone: 'Europe/Madrid' })}. Hasta entonces no se puede comprar.</p>
           )}
           <p style={{ marginTop: 20 }}>{product.description}</p>

@@ -4,6 +4,7 @@ import { cookies } from 'next/headers';
 import { redirect } from 'next/navigation';
 import Stripe from 'stripe';
 import { getCatalog } from '@/modules/catalog/source';
+import { grantTokens, unlockedDrops } from '@/modules/drops/unlocked';
 import { paymentsEnabled, siteUrl } from '@/lib/env';
 import { serviceRpc } from '@/lib/supabase-service';
 import { checkoutSessionParams } from '@/modules/payments/stripe';
@@ -18,7 +19,7 @@ export async function addToBag(formData: FormData): Promise<void> {
   const view = await getCatalog();
   const v = view.variant(variantId);
   const p = v && view.products().find((x) => x.id === v.productId);
-  if (!v || !p || !view.purchasable(p) || v.available < 1) redirect(`${back}?error=agotado`);
+  if (!v || !p || !view.purchasable(p, await unlockedDrops()) || v.available < 1) redirect(`${back}?error=agotado`);
   const r = addToCart(await readCart(), variantId);
   if (!r.ok) redirect(`/bolsa?error=${r.reason}`);
   await writeCart(r.lines);
@@ -62,6 +63,7 @@ export async function startCheckout(_prev: CheckoutState, formData: FormData): P
     const r = await prepareOrder({
       previous: prevOrder && prevRequest && isVariantId(prevOrder) ? { orderId: prevOrder, requestId: prevRequest } : null,
       requestId,
+      grants: await grantTokens(),
       items: lines.map((l) => ({ variant_id: l.variantId, quantity: l.quantity })),
       contact: {
         full_name: field('full_name'), email: field('email'), phone: field('phone'),

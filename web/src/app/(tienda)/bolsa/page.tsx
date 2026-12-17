@@ -6,13 +6,14 @@ import { getCatalog } from '@/modules/catalog/source';
 import { setBagQuantity } from '@/modules/checkout/actions';
 import { SHIPPING_RATES } from '@/modules/checkout/quote';
 import { bagView, readCart } from '@/modules/checkout/server';
+import { unlockedDrops } from '@/modules/drops/unlocked';
 
 export const dynamic = 'force-dynamic';
 export const metadata = { title: 'Bolsa', robots: { index: false } };
 
 export default async function Bolsa({ searchParams }: { searchParams: Promise<{ cancelado?: string; error?: string }> }) {
   const view = await getCatalog();
-  const bag = bagView(await readCart(), view);
+  const bag = bagView(await readCart(), view, await unlockedDrops());
   const { cancelado, error } = await searchParams;
   return (
     <>

@@ -179,3 +179,51 @@ describe('errores de la base', () => {
       expect(errorCode(c)).toBe(c);
   });
 });
+
+describe('tienda: cookie de permisos, sesión y mensajes', async () => {
+  const { addGrant, parseGrants, sessionHash, keyCode, waitlistCode, KEY_MESSAGES, WAITLIST_MESSAGES, MAX_GRANTS } = await import('@/modules/drops/store');
+  const tok = (c: string) => c.repeat(64);
+  it('la cookie solo admite tokens con forma de token, como mucho 5, el nuevo primero', () => {
+    expect(parseGrants(`${tok('a')}.basura.${tok('b')}`)).toEqual([tok('a'), tok('b')]);
+    expect(parseGrants(undefined)).toEqual([]);
+    let list: string[] = [];
+    for (const c of 'abcdef0') list = addGrant(list, tok(c));
+    expect(list).toHaveLength(MAX_GRANTS);
+    expect(list[0]).toBe(tok('0'));
+    expect(addGrant([tok('a'), tok('b')], tok('b'))).toEqual([tok('b'), tok('a')]);
+    expect(addGrant([tok('a')], 'no')).toEqual([tok('a')]);
+  });
+  it('sesión: hash de la primera IP, nunca la IP', () => {
+    const h = sessionHash('203.0.113.7, 10.0.0.1', null);
+    expect(h).toMatch(/^[0-9a-f]{64}$/);
+    expect(h).toBe(sessionHash('203.0.113.7', null));
+    expect(h).not.toBe(sessionHash('203.0.113.8', null));
+    expect(sessionHash(null, '198.51.100.1')).toBe(sessionHash('198.51.100.1', null));
+    expect(sessionHash(null, null)).toMatch(/^[0-9a-f]{64}$/);
+  });
+  it('mensajes claros para cada caso, y lo desconocido como error genérico', () => {
+    for (const k of ['key_invalid', 'key_expired', 'key_used_up', 'not_key_phase', 'rate_limited']) expect(KEY_MESSAGES[keyCode(k)]).toBeTruthy();
+    expect(keyCode('otra cosa')).toBe('error');
+    expect(waitlistCode('consent_required')).toBe('consent_required');
+    expect(waitlistCode('lo que sea')).toBe('error');
+    expect(Object.keys(WAITLIST_MESSAGES)).toEqual(expect.arrayContaining(['ok', 'invalid_email', 'consent_required', 'waitlist_closed', 'rate_limited', 'error']));
+  });
+});
+
+describe('CatalogView: fase «llave» con permiso', async () => {
+  const { CatalogView } = await import('@/modules/catalog/view');
+  const { seedData } = await import('@/modules/catalog/seed-source');
+  const view = new CatalogView(seedData(), new Date('2026-12-17T12:00:00Z'));
+  const locked = view.dropBySlug('locked-drop')!;
+  const hoodie = view.productBySlug('hoodie-pompa-repeat')!;
+  it('sin permiso no se compra; con permiso de ese drop sí; uno de otro drop no sirve', () => {
+    expect(view.phaseOf(locked)).toBe('llave');
+    expect(view.purchasable(hoodie)).toBe(false);
+    expect(view.purchasable(hoodie, new Set([locked.id]))).toBe(true);
+    expect(view.purchasable(hoodie, new Set(['otro']))).toBe(false);
+  });
+  it('un drop anunciado no se abre con ningún permiso', () => {
+    const visual = view.dropBySlug('visual-pack-001')!;
+    expect(view.canBuyDrop(visual, new Set([visual.id]))).toBe(false);
+  });
+});

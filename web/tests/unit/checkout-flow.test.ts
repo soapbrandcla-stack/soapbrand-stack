@@ -56,4 +56,13 @@ describe('prepareOrder', () => {
     expect(log).toEqual([`checkout_create:r1:${HOLD_MINUTES}`, 'checkout_release:stale', `checkout_create:fresh-request:${HOLD_MINUTES}`]);
     expect(r).toMatchObject({ kind: 'pay', order: { order_id: 'again' } });
   });
+  it('pasa los permisos de llave a checkout_create (y una lista vacía si no hay)', async () => {
+    const seen: unknown[] = [];
+    const { deps } = fake({});
+    const rpc = deps.rpc;
+    deps.rpc = async (fn, args) => { if (fn === 'checkout_create') seen.push(args.p_grants); return rpc(fn, args); };
+    await prepareOrder({ previous: null, requestId: 'r1', items, contact, grants: ['a'.repeat(64)] }, deps);
+    await prepareOrder({ previous: null, requestId: 'r2', items, contact }, { ...fake({}).deps, rpc: async (fn, args) => { if (fn === 'checkout_create') seen.push(args.p_grants); return fake({}).deps.rpc(fn, args); } });
+    expect(seen).toEqual([['a'.repeat(64)], []]);
+  });
 });

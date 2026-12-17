@@ -4,13 +4,14 @@ import { formatEuros } from '@/lib/money';
 import { paymentsEnabled } from '@/lib/env';
 import { getCatalog } from '@/modules/catalog/source';
 import { bagView, readCart } from '@/modules/checkout/server';
+import { unlockedDrops } from '@/modules/drops/unlocked';
 import { CheckoutForm } from './CheckoutForm';
 
 export const dynamic = 'force-dynamic';
 export const metadata = { title: 'Finalizar compra', robots: { index: false } };
 
 export default async function Checkout() {
-  const bag = bagView(await readCart(), await getCatalog());
+  const bag = bagView(await readCart(), await getCatalog(), await unlockedDrops());
   const enabled = paymentsEnabled();
   if (!bag.lines.length) return (<><h1>Finalizar compra</h1><p className="tk-lede">Tu bolsa está vacía.</p><p><Link className="tk-btn" href="/drops">Ver los drops</Link></p></>);
   return (

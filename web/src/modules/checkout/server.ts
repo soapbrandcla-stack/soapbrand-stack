@@ -20,7 +20,7 @@ export async function readCartCount(): Promise<number> {
 }
 
 /** La bolsa con nombres y precios de ahora; descarta lo que ya no existe. */
-export function bagView(lines: CartLine[], view: CatalogView) {
+export function bagView(lines: CartLine[], view: CatalogView, unlocked?: ReadonlySet<string>) {
   const known = lines.filter((l) => view.variant(l.variantId) && view.productBySlug(productOf(view, l.variantId)?.slug ?? ''));
   const variants = new Map(known.map((l) => [l.variantId, view.variant(l.variantId)!]));
   const q = quote(known, variants, null);
@@ -29,7 +29,7 @@ export function bagView(lines: CartLine[], view: CatalogView) {
     lines: q.lines.map((l) => {
       const v = variants.get(l.variantId)!;
       const p = productOf(view, l.variantId)!;
-      return { ...l, product: p, label: variantLabel(v, view.support(p.supportId)), available: v.available, purchasable: view.purchasable(p) };
+      return { ...l, product: p, label: variantLabel(v, view.support(p.supportId)), available: v.available, purchasable: view.purchasable(p, unlocked) };
     }),
   };
 }
