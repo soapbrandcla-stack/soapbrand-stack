@@ -106,7 +106,7 @@ export function NoticePreview({ drop, subject }: { drop: Pick<DropFacts, 'name' 
         {drop.key_opens_at && ` Con llave, desde el ${dayHour(drop.key_opens_at)}.`}</p>
       <p>Lo que haya, estará en la web. Cuando se acabe, se acabó: no repetimos.</p>
       <p><span className="pn-mail-cta">Ver el drop</span> <span className="pn-dim pn-xsmall">/drops/{drop.slug}</span></p>
-      <p className="pn-dim pn-xsmall">Te escribimos porque pediste que te avisáramos de este drop. Si no quieres más correos, responde «baja» y te quitamos de la lista.</p>
+      <p className="pn-dim pn-xsmall">Te escribimos porque pediste (y confirmaste) que te avisáramos de este drop. <span className="pn-mail-link">Darme de baja de este aviso</span> <span className="pn-dim">(enlace personal de un clic en cada correo)</span></p>
     </figure>
   );
 }

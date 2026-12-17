@@ -11,7 +11,9 @@ import { errorCode } from '@/modules/crm/errors';
 import { currentStaff } from '@/modules/panel/auth';
 import { supabaseUser } from '@/lib/supabase-server';
 import { canWriteDrops } from './domain';
+import { generateBatch } from './flows';
 import { readBatch, readDrop, readNotice } from './forms';
+import { readSecret } from './secure';
 import { DROP_SLUG_RE } from './source';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -80,6 +82,8 @@ export async function revokeBatch(f: FormData): Promise<void> {
   await writer(back, '#llaves');
   const batch = String(f.get('lote') ?? '');
   if (!UUID.test(batch)) redirect(join(back, 'error=unknown_batch', '#llaves'));
+  // Revocar no tiene vuelta atrás: casilla de confirmación obligatoria (sin JS).
+  if (f.get('confirmar') !== '1') redirect(join(back, 'error=confirmar_revocar', '#llaves'));
   await call('admin_drop_key_batch_revoke', { p_batch: batch }, back, '#llaves');
   done(back, 'lote_revocado', '#llaves');
 }
@@ -96,11 +100,24 @@ export async function saveNotice(f: FormData): Promise<void> {
   done(back, r.data.scheduled_for ? 'aviso_programado' : 'aviso_guardado', '#aviso');
 }
 
+/** Quitar a alguien de la lista de espera de un drop (lo pide por correo, por teléfono…). Queda en el registro y en el CRM. */
+export async function removeFromWaitlist(f: FormData): Promise<void> {
+  const back = backOf(f);
+  await writer(back, '#quitar');
+  const id = dropId(f, back, '#quitar');
+  const email = String(f.get('email') ?? '').trim().toLowerCase().slice(0, 254);
+  if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) redirect(join(back, 'error=invalid_email', '#quitar'));
+  if (f.get('confirmar') !== '1') redirect(join(back, 'error=confirmar_quitar', '#quitar'));
+  await call('admin_waitlist_remove', { p_drop: id, p_email: email }, back, '#quitar');
+  done(back, 'quitado_lista', '#quitar');
+}
+
 export type KeysState = { codes?: string[]; batch?: string; error?: string; demo?: boolean } | null;
 
 /**
- * Genera un lote y devuelve los códigos EN ESTA RESPUESTA, una sola vez: no se
- * guardan en ningún sitio (la base solo tiene su hash) ni van en la URL.
+ * Genera un lote y devuelve los códigos EN ESTA RESPUESTA, una sola vez: los
+ * genera el servidor (crypto de Node), a la base solo le llega su HMAC con
+ * DROP_KEY_SECRET y no se guardan en ningún sitio ni van en la URL.
  */
 export async function generateKeys(_prev: KeysState, f: FormData): Promise<KeysState> {
   const me = await currentStaff();
@@ -112,14 +129,18 @@ export async function generateKeys(_prev: KeysState, f: FormData): Promise<KeysS
   const r = readBatch(f);
   if (!r.ok) return { error: r.error };
   const db = await supabaseUser();
-  const { data, error } = await db.rpc('admin_drop_keys_generate', {
-    p_drop: id, p_data: { name: r.data.name, channel: r.data.channel, uses_per_key: r.data.uses_per_key, count: r.data.count, expires_at: r.data.expires_at },
+  const out = await generateBatch(id, r.data, {
+    rpc: async (fn, args) => {
+      const { data, error } = await db.rpc(fn, args);
+      if (error) {
+        console.error(`panel: ${fn}`, error.message);
+        throw new Error(error.message);
+      }
+      return data;
+    },
+    keySecret: readSecret(process.env.DROP_KEY_SECRET),
   });
-  if (error) {
-    console.error('panel: admin_drop_keys_generate', error.message);
-    return { error: errorCode(error.message) };
-  }
+  if (!out.ok) return { error: out.error };
   revalidatePath(backOf(f));
-  const out = data as { name: string; codes: string[] };
-  return { codes: out.codes, batch: out.name };
+  return { codes: out.codes, batch: out.batch };
 }

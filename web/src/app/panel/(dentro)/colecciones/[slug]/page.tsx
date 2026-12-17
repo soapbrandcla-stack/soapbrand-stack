@@ -4,7 +4,7 @@ import { DropForm, DropKpis, DropTimeline, NoticePreview } from '@/components/pa
 import { Flash } from '@/components/panel/Flash';
 import { KeyBatchForm } from '@/components/panel/KeyBatchForm';
 import { shortDate } from '@/modules/crm/domain';
-import { archiveDrop, revokeBatch, saveNotice } from '@/modules/drops/actions';
+import { archiveDrop, removeFromWaitlist, revokeBatch, saveNotice } from '@/modules/drops/actions';
 import { canWriteDrops, dayHour, isoToMadridLocal, PHASE_CHIP, PHASE_LABEL } from '@/modules/drops/domain';
 import { getDrop } from '@/modules/drops/source';
 import { requireStaff } from '@/modules/panel/auth';
@@ -79,9 +79,11 @@ export default async function Coleccion({ params, searchParams }: { params: Prom
                         {write && (
                           <td className="pn-num">
                             {b.revoked_at ? <span className="pn-chip">Revocado {shortDate(b.revoked_at)}</span> : (
-                              <form action={revokeBatch}>
+                              <form action={revokeBatch} className="pn-revoke">
                                 <input type="hidden" name="lote" value={b.id} />
                                 <input type="hidden" name="volver" value={d.slug} />
+                                <label className="pn-check is-start pn-xsmall"><input type="checkbox" name="confirmar" value="1" required />
+                                  <span>Sí, revocar<span className="pn-sr"> el lote {b.name}</span></span></label>
                                 <button className="pn-btn is-small" type="submit" aria-label={`Revocar el lote ${b.name}`}>Revocar</button>
                               </form>
                             )}
@@ -126,8 +128,25 @@ export default async function Coleccion({ params, searchParams }: { params: Prom
           <section className="pn-card pn-stack pn-gap" aria-labelledby="exportar">
             <h2 id="exportar">Exportar lista de espera</h2>
             <p className="pn-dim pn-small">Solo quien dio su consentimiento para este drop. CSV para Excel; queda apuntado quién lo descarga.</p>
-            {write && <a className="pn-btn" href={`/panel/colecciones/${d.slug}/lista-de-espera`} download>Exportar CSV ({d.waitlist_consent})</a>}
+            {write && (me.demo
+              ? <p className="pn-dim pn-small">Modo demo: no hay lista de espera de verdad que exportar.</p>
+              : <a className="pn-btn" href={`/panel/colecciones/${d.slug}/lista-de-espera`} download>Exportar CSV ({d.waitlist_consent})</a>)}
           </section>
+
+          {write && (
+            <section className="pn-card pn-stack pn-gap" aria-labelledby="quitar">
+              <h2 id="quitar" tabIndex={-1}>Quitar de la lista de espera</h2>
+              <p className="pn-dim pn-small">Si alguien pide salir de la lista de este drop (por correo, por teléfono…). Queda en el registro y en el historial de su ficha. Los correos ya llevan su propio enlace de baja.</p>
+              <form action={removeFromWaitlist} className="pn-stack pn-gap">
+                <input type="hidden" name="id" value={d.id} />
+                <input type="hidden" name="volver" value={d.slug} />
+                <label className="pn-field"><span className="pn-m">Email</span>
+                  <input className="pn-in" name="email" type="email" required maxLength={254} autoComplete="off" /></label>
+                <label className="pn-check is-start"><input type="checkbox" name="confirmar" value="1" required /><span>Sí, quitarlo de esta lista</span></label>
+                <div><button className="pn-btn" type="submit">Quitar de la lista</button></div>
+              </form>
+            </section>
+          )}
 
           <section className="pn-card" aria-labelledby="piezas">
             <div className="pn-card-head"><h2 id="piezas">Piezas</h2><Link className="pn-m" href={`/panel/market?estado=all&coleccion=${d.id}`}>Ver en el Market</Link></div>

@@ -17,6 +17,7 @@ const ERR: Record<string, string> = {
   batch_taken: 'Ese drop ya tiene un lote con ese nombre.',
   no_key_phase: 'Este drop no tiene fase de llave por delante: pon la fecha de llave antes de la apertura.',
   drop_archived: 'El drop ya está en el Archivo: no se generan llaves.',
+  no_key_secret: 'Las llaves no están activas: falta configurar DROP_KEY_SECRET en el servidor. No se ha creado ninguna llave.',
   error: 'No se ha podido generar el lote. No se ha creado ninguna llave.',
 };
 
@@ -30,7 +31,7 @@ export function KeyBatchForm({ dropId, slug, defaultExpires }: { dropId: string;
         <div className="pn-alert pn-keys-once" role="status">
           <div className="pn-stack">
             <strong>Solo se ven ahora.</strong>
-            <span>Lote {state.batch}: {state.codes.length} {state.codes.length === 1 ? 'llave' : 'llaves'}. Cópialas o descarga el CSV antes de salir: la base solo guarda su huella y no se pueden recuperar.</span>
+            <span>Lote {state.batch}: {state.codes.length} {state.codes.length === 1 ? 'llave' : 'llaves'}. Cópialas o descarga el CSV antes de salir: la base solo guarda su huella y no se pueden recuperar. Si las pierdes, revoca este lote y genera otro con otro nombre.</span>
             <ol className="pn-keys" aria-label={`Llaves del lote ${state.batch}`}>
               {state.codes.map((c) => <li key={c} className="pn-mono">{formatKey(c)}</li>)}
             </ol>

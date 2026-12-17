@@ -4,7 +4,7 @@
  * (admin_waitlist_export). CSV a prueba de fórmulas, UTF-8 con BOM y punto y coma.
  */
 import { madrid } from '@/modules/crm/domain';
-import { canWriteDrops, waitlistCsv } from '@/modules/drops/domain';
+import { canWriteDrops, crossSiteRequest, waitlistCsv } from '@/modules/drops/domain';
 import { exportWaitlist, getDrop } from '@/modules/drops/source';
 import { currentStaff } from '@/modules/panel/auth';
 
@@ -12,7 +12,8 @@ export const dynamic = 'force-dynamic';
 
 const text = (body: string, status: number) => new Response(body, { status, headers: { 'Cache-Control': 'no-store', 'Content-Type': 'text/plain; charset=utf-8' } });
 
-export async function GET(_req: Request, { params }: { params: Promise<{ slug: string }> }) {
+export async function GET(req: Request, { params }: { params: Promise<{ slug: string }> }) {
+  if (crossSiteRequest(req.headers.get('sec-fetch-site'))) return text('Exporta desde el panel.', 403);
   const me = await currentStaff();
   if (!me) return text('Sin sesión', 401);
   if (!canWriteDrops(me.role)) return text('Tu rol no puede exportar la lista de espera.', 403);

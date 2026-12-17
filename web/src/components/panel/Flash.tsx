@@ -32,12 +32,16 @@ const AVISOS: Record<string, string> = {
   aviso_guardado: 'Borrador del aviso guardado. No se ha enviado nada.',
   aviso_programado: 'Aviso guardado con su fecha prevista. El envío real no está activo: no saldrá ningún correo.',
   prueba_no_enviada: 'El envío real no está activo todavía: no se ha mandado ninguna prueba. Revisa la vista previa de abajo.',
+  quitado_lista: 'Quitado de la lista de espera de este drop. Queda apuntado en el registro y en el historial de su ficha.',
 };
 
 const ERRORES: Record<string, string> = {
   ...MOVE_ERROR_TEXT,
   quote_locked: 'El presupuesto ya no se puede cambiar: el encargo está entregado.',
   invalid_email: 'Ese email no parece un email.',
+  not_in_waitlist: 'Ese email no está en la lista de espera de este drop.',
+  confirmar_quitar: 'Para quitarlo de la lista, marca la casilla de confirmación.',
+  confirmar_revocar: 'Para revocar el lote, marca la casilla de confirmación: no tiene vuelta atrás.',
   invalid_note: 'La nota está vacía.',
   invalid_custom: 'Falta el título del encargo.',
   invalid_customer: 'Revisa los datos del cliente.',

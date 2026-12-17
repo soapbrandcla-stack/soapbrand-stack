@@ -267,6 +267,8 @@ textarea.pn-in { padding: 10px 12px; resize: vertical; min-height: 72px; }
 .pn-upload input[type='file'] { min-height: 44px; padding: 10px 0; color: var(--pn-soft); font: 13px var(--sans); }
 .pn-check { display: flex; justify-content: space-between; align-items: center; gap: 12px; min-height: 44px; font-size: 14px; }
 .pn-check input { width: 22px; height: 22px; margin: 0; accent-color: var(--pn-neon); flex: none; }
+.pn-check.is-start { justify-content: flex-start; }
+.pn-revoke { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 4px 12px; }
 .pn-money { display: flex; justify-content: space-between; align-items: center; gap: 12px; font-size: 14px; }
 .pn-money .pn-in { width: 120px; flex: none; text-align: right; font-family: var(--mono); }
 .pn-meter { height: 8px; background: var(--pn-line2); border-radius: 2px; overflow: hidden; }
@@ -325,6 +327,7 @@ a.pn-piece:hover .pn-piece-name { color: var(--pn-neon); }
 .pn-mail-subject { font-weight: 600; }
 .pn-mail-name { font-size: 34px; line-height: 1.1; }
 .pn-mail-cta { display: inline-block; padding: 8px 14px; background: var(--pn-neon); color: var(--pn-bg); font: 600 12px var(--mono); letter-spacing: .08em; text-transform: uppercase; }
+.pn-mail-link { text-decoration: underline; }
 @media (min-width: 900px) { .pn .pn-drop-title { font-size: 64px; } .pn .pn-drop-title.is-small { font-size: 40px; } }
 
 /* ---------- inicio: ventas ---------- */
