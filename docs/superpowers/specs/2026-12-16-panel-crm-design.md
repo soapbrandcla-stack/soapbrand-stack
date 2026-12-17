@@ -24,7 +24,7 @@ El canvas agrupa el panel en tres bloques: *Operación* (pedidos, market, colecc
 | — | `/panel/pedidos/etiquetas?ids=…` | Hecho: página de impresión (`@media print`). |
 | 03 · Pedido | `/panel/pedidos/[numero]` | Hecho: estado, «cobrado sin stock», piezas, historial, nota interna, cliente, envío y seguimiento, pago, reembolso con confirmación. |
 | 04 · Market y stock | `/panel/market` | Hecho (Fase 2): KPIs reales, pestañas En el Market / Agotadas (Archivo) / Borradores / Todas, filtro por colección, tabla (tarjetas en móvil) con tirada, stock por talla, precio, margen y estado, «Ajustar stock» (`?ajustar=1`). |
-| 05 · Pieza | `/panel/market/[slug]`, `/panel/market/nueva` | Hecho: fotos reales (subir, Subir/Bajar, quitar), ficha, variantes con reservas vivas y vendidas, ajuste y movimientos de stock, coste y margen, vista previa de la tarjeta del Market, visibilidad. |
+| 05 · Pieza | `/panel/market/[slug]`, `/panel/market/nueva` | Hecho: fotos reales (subir, Mover antes/después, quitar), ficha, variantes con reservas vivas y vendidas, ajuste y movimientos de stock, coste y margen, vista previa de la tarjeta del Market, visibilidad. |
 | — | `/panel/<cualquier otra>` | 404 propia del panel (`[...resto]`) y `error.tsx` propios. |
 | 06, 11–14 | — | Siguientes bloques (ver abajo). |
 
@@ -77,9 +77,12 @@ Migración `20261216130000_panel_market.sql`. Reglas en `src/modules/market/doma
 4. **Pestañas**: «En el Market» = publicada, activa, drop abierto y algo disponible (incluye «Última unidad»); «Agotadas (Archivo)» = publicada sin disponible; «Borradores» incluye las despublicadas; las publicadas de un drop aún sin abrir solo salen en «Todas».
 5. **KPIs** (`private.market_kpis` = `marketKpis()`): piezas y unidades disponibles en el Market; valor a precio de venta (IVA incluido) de lo disponible; coste inmovilizado = disponible × (materiales + horas × tarifa), sin packaging, solo de piezas con coste (si ninguna tiene, «—»); piezas con alguna talla en su última unidad.
 6. **Stock**: `admin_stock_adjust` suma/resta o deja en un valor, con motivo obligatorio (3–200), nunca por debajo de las reservas vivas (`below_reserved`), y queda en `stock_movements` y en `private.audit` (`stock_adjust`, antes/después). Las ventas y reembolsos no se duplican aquí: están en cada pedido.
-7. **Margen** (`margin.ts`, céntimos, sin E/S): base = round(precio / 1,21); comisión ≈ 1,5 % del precio + 0,25 € (`PAYMENT_FEE_BP`, `PAYMENT_FEE_FIXED_CENTS`); horas × `settings.workshop_rate_cents` (1200); beneficio = base − materiales − horas − comisión − packaging; margen % sobre la base. Se usa el precio más bajo de las tallas activas. Sin coste: «Sin coste».
-8. **Ficha**: el slug se puede cambiar solo en borrador (`slug_locked`); el soporte, solo sin tallas (`support_locked`); SKU único en mayúsculas; precio > 0. Publicar exige tirada y al menos una talla activa (`publish_incomplete`), no fotos. Una pieza publicada no tiene borrador aparte: «Publicar cambios» guarda y sigue publicada; para esconderla, «Despublicar».
-9. **Fotos reales** (decisión del dueño): `product_images` en el bucket público `productos` de Storage. Subida por acción de servidor con la sesión del usuario (las políticas del bucket dejan escribir a dueño y tienda activos con aal2, `private.can_manage_catalog()`), comprobando los bytes (JPEG, PNG, WebP, AVIF), ≤ 8 MB, nombre `uuid`, texto alternativo obligatorio, máximo 12. La primera es la portada; se ordenan con «Subir»/«Bajar» (sin arrastre). En la tienda (portada, `/market`, `/archivo`, colecciones, `/p/[slug]`, `/bolsa`) sale la foto real o el hueco neutro «Foto pendiente» (`FotoPendiente`, mismo tamaño 4:5, `data-todo="TODO-MATERIAL"`); el mockup pixel ya no se usa fuera de la lavandería (`ProductArt` borrado).
+7. **Margen** (`margin.ts`, céntimos, sin E/S): base = round(precio / 1,21); comisión ≈ 1,5 % del precio + 0,25 € (`PAYMENT_FEE_BP`, `PAYMENT_FEE_FIXED_CENTS`; es la tarifa de Stripe para tarjetas del EEE: con PayPal o tarjetas de fuera el margen real es algo menor, y Finanzas debe usar la comisión real de cada cobro); horas × `settings.workshop_rate_cents` (1200); beneficio = base − materiales − horas − comisión − packaging; margen % sobre la base. Se usa el precio más bajo de las tallas activas. Sin coste: «Sin coste».
+8. **Ficha**: el slug se puede cambiar solo en borrador (`slug_locked`); el soporte, solo sin tallas (`support_locked`); SKU único en mayúsculas; precio > 0. Publicar exige tirada y al menos una talla activa (`publish_incomplete`) y stock en alguna talla activa (`publish_no_stock`; si no, la tienda la pondría en el Archivo sellada «VENDIDA» sin haber vendido nada), no fotos. Excepción: una pieza que se agotó vendiendo sí se puede volver a publicar (en el Archivo es verdad). Mismas reglas en `admin_product_publish` y `publishBlocker()`, y la ficha avisa de lo que falta. Una pieza publicada no tiene borrador aparte: «Publicar cambios» guarda y sigue publicada; para esconderla, «Despublicar».
+9. **Fotos reales** (decisión del dueño): `product_images` en el bucket público `productos` de Storage. Subida por acción de servidor con la sesión del usuario (las políticas del bucket dejan escribir a dueño y tienda activos con aal2, `private.can_manage_catalog()`), comprobando los bytes (JPEG, PNG, WebP, AVIF), **≤ 4 MB** (el cuerpo de una función de Vercel no pasa de 4,5 MB; `serverActions.bodySizeLimit = '4.5mb'`, que vale para todas las acciones), texto alternativo obligatorio, máximo 12. **El servidor recodifica cada foto con sharp** antes de subirla: la abre de verdad (lo que no es imagen no pasa; lo pegado detrás se pierde), la gira según su EXIF, **quita todos los metadatos** (GPS, cámara, autor: RGPD, minimización), limita a 60 MP de entrada y guarda **WebP con el lado largo ≤ 2400 px**; ancho y alto reales quedan en `product_images.width/height`. Ruta `<uuid de la pieza>/<uuid>.webp` (la base y la política de Storage no aceptan otra). La primera es la portada; se ordenan con «Mover antes»/«Mover después» (sin arrastre) y la ficha vuelve a `#fotos`.
+   - **Bucket**: público para descargar por la URL de cada foto, **sin política de lectura para anon** (con ella cualquiera listaría el bucket con la clave pública y vería fotos de borradores y drops sin anunciar). Listar, subir y borrar: dueño y tienda con aal2. Sin política de cambio (nadie sobrescribe una foto subida). 4 MB, solo `image/webp`.
+   - **En la tienda y el panel** (portada, `/market`, `/archivo`, colecciones, `/p/[slug]`, `/bolsa`, lista y ficha del Market, pedidos) la foto sale con `next/image` (`FotoReal`: ancho y alto reales, `sizes` por sitio, diferida salvo la portada de la ficha) en una caja **4:5 fija** (la misma que el hueco «Foto pendiente», así no hay CLS). `images.remotePatterns` solo admite el bucket del proyecto (sacado de `NEXT_PUBLIC_SUPABASE_URL`); una URL de otro sitio no se pide nunca (sale «Foto pendiente»), para no mandar la IP del cliente a terceros. Sin foto: `FotoPendiente` (4:5, `data-todo="TODO-MATERIAL"`); el mockup pixel ya no se usa fuera de la lavandería (`ProductArt` borrado).
+   - **Más adelante**, si hacen falta fotos de más de 4 MB: subida directa del navegador a Storage con URL firmada (`createSignedUploadUrl`, que emite el servidor tras comprobar el rol) y recodificación después (función o trabajo que lea el original, lo pase por sharp y lo sustituya), o reducir la foto en el navegador antes de enviarla.
 10. **«Mostrar “quedan X”»** (`show_left`) llega a la tienda: sin él, la tarjeta no dice cuántas quedan.
 11. **Inicio**: «Lo urgente» añade «Última unidad: <pieza> · <talla>» con enlace a la pieza (datos reales del Market); el taller no lo ve.
 12. **Modo demo**: piezas del canvas (`src/modules/market/demo.ts`); lo que el canvas no da (descripción, arte, algunos soportes) va como `TODO-MATERIAL`. Ninguna escritura: las acciones avisan «Modo demo: no se guarda nada.» y no se sube nada.
@@ -89,11 +92,11 @@ Migración `20261216130000_panel_market.sql`. Reglas en `src/modules/market/doma
 - La ficha añade **soporte** (tipo de prenda) y **arte**: en el modelo de datos una pieza es arte × soporte y las tallas salen del soporte.
 - Los márgenes del canvas no se copian: se calculan con `margin.ts`; en demo solo la hoodie tiene coste (el resto «Sin coste»).
 - El canvas no dibuja borradores versionados de una pieza publicada; aquí no los hay (ver 8).
-- Fotos sin arrastre: «Subir»/«Bajar», que funcionan sin JavaScript y con teclado.
+- Fotos sin arrastre: «Mover antes»/«Mover después», que funcionan sin JavaScript y con teclado.
 
 ### Supuestos que conviene confirmar
 
-- Límite de 4,5 MB del cuerpo de las funciones en Vercel: la acción admite 8 MB (`serverActions.bodySizeLimit = '9mb'`), pero en Vercel una foto de más de ~4,5 MB fallaría. Si pasa, subir directamente a Storage con URL firmada (`createSignedUploadUrl`).
+- Fotos de hasta 4 MB (lo que cabe en una función de Vercel). Una foto de móvil sin recortar puede pasar: el panel pide exportarla más ligera. Si se queda corto, subida directa con URL firmada (ver 9).
 - Al quitar una foto se borra primero la fila (deja de salir) y luego el archivo; si el archivo no estaba en el bucket, se avisa para revisarlo en Storage.
 - Margen con el precio más bajo cuando las tallas tienen precios distintos.
 
@@ -106,11 +109,17 @@ Migración `20261216130000_panel_market.sql`. Reglas en `src/modules/market/doma
 
 ## Puesta en marcha (cuando toque, en un proyecto de prueba)
 
-1. Ejecutar `web/supabase/migrations/20261216090000_panel_crm.sql` después de la de la tienda, y luego `20261216120000_panel_pedidos.sql` y `20261216130000_panel_market.sql`. Esta última crea el bucket público `productos` (8 MB, JPEG/PNG/WebP/AVIF) y sus políticas si existe el esquema `storage` (en Supabase, siempre); si no, crear el bucket a mano con esos datos.
+1. Ejecutar `web/supabase/migrations/20261216090000_panel_crm.sql` después de la de la tienda, y luego `20261216120000_panel_pedidos.sql` y `20261216130000_panel_market.sql`. Esta última crea el bucket público `productos` (4 MB, solo WebP) y sus políticas si existe el esquema `storage` (en Supabase, siempre); si no, crear el bucket a mano con esos datos.
    En Stripe (modo prueba), añadir al endpoint del webhook los eventos `refund.created`, `refund.updated`, `refund.failed` y `charge.refunded`.
 2. Supabase → *Auth → Providers → Email*: activar, desactivar «Allow new users to sign up» y poner en la plantilla del correo el código (`{{ .Token }}`).
 3. Supabase → *Auth → Multi-Factor*: activar TOTP. Opcional: time-box de sesión a 12 h.
 4. Crear los usuarios del equipo en *Auth → Users* y darles rol: `insert into public.staff (user_id, name, role) values ('<uuid>', 'Albert', 'dueno');`
+5. **Comprobar Storage de verdad antes de fusionar** (los tests usan un esquema `storage` simulado: prueban las políticas, no la API). Con `supabase start` y las migraciones:
+   - dueño y tienda (aal2) suben una foto desde `/panel/market/<slug>`: sale en la ficha y, publicada, en la tienda con `/_next/image`; el archivo guardado es WebP y sin EXIF (`exiftool` o `sharp(...).metadata()`);
+   - quitar la foto la borra también del bucket;
+   - el taller y un dueño sin aal2 no pueden subir ni borrar;
+   - con la clave anónima, `storage.from('productos').list('<uuid de la pieza>')` devuelve vacío, pero la URL pública de una foto se descarga;
+   - una foto de más de 4 MB da «La foto pasa de 4 MB…» (y en Vercel, igual).
 
 ## Siguientes bloques (propuesta)
 
