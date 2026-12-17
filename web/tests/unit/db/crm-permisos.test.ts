@@ -39,7 +39,10 @@ describe('permisos de las funciones admin_*', () => {
       'admin_order_refund_record', 'admin_orders_export',
       // Market y Pieza (20261216130000_panel_market.sql)
       'admin_market', 'admin_product', 'admin_product_save', 'admin_product_publish', 'admin_product_unpublish', 'admin_variant_save',
-      'admin_stock_adjust', 'admin_product_image_add', 'admin_product_image_remove', 'admin_product_image_reorder']) expect(names).toContain(n);
+      'admin_stock_adjust', 'admin_product_image_add', 'admin_product_image_remove', 'admin_product_image_reorder',
+      // Colecciones y drops + ventas del Inicio (20261216140000_panel_drops.sql)
+      'admin_drops', 'admin_drop', 'admin_drop_save', 'admin_drop_archive', 'admin_drop_keys_generate', 'admin_drop_key_batch_revoke',
+      'admin_drop_notice_save', 'admin_waitlist_export', 'admin_home_sales']) expect(names).toContain(n);
   });
 
   // Lo único que el taller puede usar: ver pedidos (spec general, «Roles»). Si llega otra, añádela aquí a propósito.
@@ -84,6 +87,15 @@ describe('permisos de las funciones admin_*', () => {
   it('anónimo: ni siquiera puede ejecutarlas', async () => {
     for (const f of fns) await expect(as(db, 'anon', `select ${f.call}`), f.name).rejects.toThrow(/permission denied/);
     await expect(as(db, 'anon', 'select public.admin_whoami()')).rejects.toThrow(/permission denied/);
+  });
+
+  it('tienda pública (llaves, lista de espera, checkout): solo service_role', async () => {
+    for (const fn of ['drop_key_redeem', 'drop_key_grant_drops', 'waitlist_join', 'checkout_create']) {
+      const r = (await db.query<{ anon: boolean; auth: boolean; svc: boolean }>(`select bool_or(has_function_privilege('anon', p.oid, 'execute')) as anon,
+        bool_or(has_function_privilege('authenticated', p.oid, 'execute')) as auth, bool_and(has_function_privilege('service_role', p.oid, 'execute')) as svc
+        from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname = $1`, [fn])).rows[0]!;
+      expect(r, fn).toEqual({ anon: false, auth: false, svc: true });
+    }
   });
 
   it('borrar datos personales es solo del dueño', async () => {
