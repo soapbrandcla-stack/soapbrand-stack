@@ -16,7 +16,7 @@
  */
 import { ESLOGAN } from '@/data/expediente';
 import { COLECCIONES } from '@/data/colecciones';
-import { ago } from '@/modules/crm/domain';
+import { ago, madrid, shortDate } from '@/modules/crm/domain';
 
 export type SectionId = 'portada' | 'colecciones' | 'bio' | 'grafico' | 'archivo' | 'customs' | 'micro' | 'legal';
 
@@ -222,3 +222,9 @@ export type HistoryEntry = {
 export const ACTION_LABEL: Record<HistoryEntry['action'], string> = {
   content_draft: 'Borrador', content_publish: 'Publicado', content_revert: 'Vuelta a una versión',
 };
+
+/** «18 dic, 09:05» en hora de Madrid (historial). */
+export function dateTimeShort(iso: string): string {
+  const m = madrid(new Date(iso));
+  return `${shortDate(iso)}, ${String(m.hour).padStart(2, '0')}:${String(m.minute).padStart(2, '0')}`;
+}

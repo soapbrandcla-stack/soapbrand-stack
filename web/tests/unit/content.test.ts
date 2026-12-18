@@ -6,7 +6,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import {
-  CONTENT_FIELDS, CONTENT_SECTIONS, EDITABLE_KEYS, cleanText, fieldOf, mergeTexts, paragraphs, parseSection, sectionOf, sectionView, sectionWhen,
+  CONTENT_FIELDS, CONTENT_SECTIONS, EDITABLE_KEYS, cleanText, dateTimeShort, fieldOf, mergeTexts, paragraphs, parseSection, sectionOf, sectionView, sectionWhen,
   textLength, validateText, type ContentRow,
 } from '@/modules/content/domain';
 import { readSection } from '@/modules/content/forms';
@@ -177,6 +177,13 @@ describe('estado de una sección', () => {
     expect(sectionWhen(sectionOf('micro'), [row('micro.404', { published_at: '2026-12-10T09:00:00Z', draft_at: '2026-12-16T09:00:00Z' })], now)).toBe('Hace 2 días');
     expect(sectionWhen(sectionOf('micro'), [row('portada.boton', { published_at: '2026-12-18T09:00:00Z' })], now)).toBe('Sin cambios');
     expect(sectionWhen(sectionOf('legal'), [], now)).toBe('Fuera del panel');
+  });
+});
+
+describe('historial', () => {
+  it('fecha y hora de Madrid', () => {
+    expect(dateTimeShort('2026-12-18T08:05:00Z')).toBe('18 dic, 09:05');
+    expect(dateTimeShort('2026-07-01T22:30:00Z')).toBe('2 jul, 00:30');
   });
 });
 
