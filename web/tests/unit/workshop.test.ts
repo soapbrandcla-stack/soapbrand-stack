@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  BOARD, canMoveWork, canWriteWorkshop, DAY_ALERT_MINUTES, daysUntil, duration, hrs, loadBars, materialChip, materialStatus, MOVE_PHASES, nextPhase,
+  BOARD, canMoveWork, canWriteWorkshop, DAY_ALERT_MINUTES, daysUntil, duration, hoursText, hrs, loadBars, materialChip, materialStatus, MOVE_PHASES, nextPhase,
   orderListText, originLabel, PHASE_LABEL, PHASES, qty, urgency, URGENCY_CHIP, weekTitle, WEEK_CAPACITY_MINUTES, workCode, workshopSummary,
   type Material, type Phase, type WorkOrder,
 } from '@/modules/workshop/domain';
@@ -103,6 +103,15 @@ describe('carga de la semana', () => {
     expect(s.plannedMinutes).toBe(31 * 60);
     expect(s.queued).toBe(5);
     expect(s.materialsToOrder).toBe(2);
+  });
+});
+
+describe('horas de una tarjeta', () => {
+  it('previstas; con fichajes, fichadas / previstas; sin nada, una raya como el canvas', () => {
+    expect(hoursText({ planned_minutes: 240, logged_minutes: 0 })).toBe('4 h');
+    expect(hoursText({ planned_minutes: 240, logged_minutes: 90 })).toBe('1,5 / 4 h');
+    expect(hoursText({ planned_minutes: 0, logged_minutes: 0 })).toBe('—');
+    expect(hoursText({ planned_minutes: 0, logged_minutes: 30 })).toBe('0,5 / — h');
   });
 });
 

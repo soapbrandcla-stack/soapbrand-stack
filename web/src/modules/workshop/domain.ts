@@ -142,6 +142,12 @@ export function duration(minutes: number): string {
   return m ? `${h} h ${m} min` : `${h} h`;
 }
 
+/** Horas de una tarjeta: «4 h» previstas; con fichajes, «1,5 / 4 h»; sin nada, «—» (como el canvas). */
+export function hoursText(o: Pick<WorkOrder, 'planned_minutes' | 'logged_minutes'>): string {
+  if (!o.logged_minutes) return o.planned_minutes ? hrs(o.planned_minutes) : '—';
+  return `${dec(o.logged_minutes / 60)} / ${o.planned_minutes ? hrs(o.planned_minutes) : '— h'}`;
+}
+
 export type Bar = { date: string; label: string; aria: string; pct: number; over: boolean; capacity: number; planned: number; logged: number };
 
 export function loadBars(days: WorkDay[], capacity: number): Bar[] {
