@@ -47,7 +47,7 @@ export type OrderDetail = Omit<OrderRow, 'lines'> & {
   lines: OrderLine[];
   customer: { id: string; name: string; email: string; nth: number; waitlist_count: number; anonymized: boolean } | null;
   refunds: OrderRefund[]; events: OrderEvent[];
-  /** Comisión de la pasarela, si se conoce (llega con Finanzas; hoy solo en los datos de ejemplo). */
+  /** Comisión de la pasarela, si se conoce (la real aún no se guarda; hoy solo en los datos de ejemplo). */
   fee_cents?: number | null;
   /** Aviso del caso concreto (solo datos de ejemplo del diseño). */
   attention_text?: string | null;

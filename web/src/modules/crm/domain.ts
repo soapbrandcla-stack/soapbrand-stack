@@ -220,7 +220,7 @@ export type Profitability = {
 };
 
 /**
- * Rentabilidad real: precio − materiales − horas de taller (comisión y envío llegarán con Finanzas).
+ * Rentabilidad real: precio − materiales − horas de taller (sin comisión ni envío; Finanzas usa base sin IVA y comisión estimada).
  * Horas reales = las de cada pieza (fichadas en el Taller si la pieza tiene órdenes) + las fichadas
  * en órdenes del encargo sin pieza.
  */
