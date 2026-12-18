@@ -206,7 +206,7 @@ export default async function Custom({ params, searchParams }: { params: Promise
               <div><dt className="pn-dim">Margen real hasta hoy</dt><dd className="pn-mono">{pct(prof.realMarginBp)}</dd></div>
             </dl>
             <p className="pn-dim pn-small pn-gap-top">
-              {prof.overrun.length ? `Se pasaron: ${prof.overrun.join(', ')}. Si vuelve a pasar, sube la tarifa de confección.` : `Taller a ${euros(c.workshop_rate_cents)}/h. Comisión de pago y envío no se restan aquí: los cuenta Finanzas.`}
+              {prof.overrun.length ? `Se pasaron: ${prof.overrun.join(', ')}. Si vuelve a pasar, sube la tarifa de confección.` : `Taller a ${euros(c.workshop_rate_cents)}/h. Margen sobre el precio sin IVA y con la comisión de pago estimada restada, igual que en Finanzas; el envío no resta (sin dato).`}
             </p>
           </section>
 

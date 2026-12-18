@@ -6,6 +6,7 @@ import {
 } from '@/modules/crm/domain';
 import { euroInput, parseTags, readCustomData, readCustomer, readItems, readQuoteLines } from '@/modules/crm/forms';
 import { errorCode } from '@/modules/crm/errors';
+import { marginOfCustom } from '@/modules/finance/domain';
 
 const NOW = new Date('2026-12-15T12:00:00Z');
 const form = (o: Record<string, string>) => { const f = new FormData(); for (const [k, v] of Object.entries(o)) f.set(k, v); return f; };
@@ -111,10 +112,11 @@ describe('fases de un custom', () => {
     expect(depositPlan({ ...base, quote_cents: null, deposit_cents: null, deposit_paid_at: null, paid_at: null })).toEqual({ depositCents: null, pendingCents: null });
   });
 
-  it('margen real: precio menos lo gastado hasta hoy', () => {
+  it('margen real con la regla de Finanzas: precio sin IVA − material − horas reales × tarifa − comisión estimada', () => {
     const r = profitability(demoCustom('cu-gira', NOW)!);
-    // (1450 − 496) / 1450
-    expect(r.realMarginBp).toBe(6579);
+    // Base de 1.450 € = 1.198,35 €; comisión 1,5 % de 1.450 € + 0,25 € = 22,00 €; gastado 220 € + 23 h × 12 € = 496 €.
+    // (119835 − 49600 − 2200) / 119835 = 56,77 %.
+    expect(r.realMarginBp).toBe(5677);
   });
 
   it('rentabilidad del encargo de la gira (diseño 08): 23 de 27 h, coste 496 €', () => {
@@ -122,9 +124,24 @@ describe('fases de un custom', () => {
     expect(r.hoursReal).toBe(23);
     expect(r.hoursPlanned).toBe(27);
     expect(r.costCents).toBe(22000 + 23 * 1200);
+    expect(r.plannedCostCents).toBe(22000 + 27 * 1200);
     expect(r.overrun).toEqual(['Chaqueta de escenario (+2 h)']);
-    // Margen sobre el coste previsto (27 h, o las reales si se pasan del total): (1450 − 544) / 1450.
-    expect(r.marginBp).toBe(6248);
+    // Margen previsto (27 h, o las reales si se pasan del total): (119835 − 54400 − 2200) / 119835.
+    expect(r.marginBp).toBe(5277);
+  });
+
+  it('el mismo custom da el mismo margen en la ficha del CRM y en Finanzas', () => {
+    const c = { ...demoCustom('cu-gira', NOW)!, workshop_hours_unassigned: 0.5 };
+    const r = profitability(c);
+    const fin = marginOfCustom({ id: c.id, number: 19, paid_on: '2026-12-10', quote_cents: c.quote_cents!,
+      material_cents: c.items.reduce((a, i) => a + i.material_cents, 0), minutes: Math.round(r.hoursReal * 60) }, c.workshop_rate_cents);
+    expect(r.realMarginBp).toBe(fin.marginBp);
+    expect(r.costCents).toBe(fin.materialsCents + fin.labourCents);
+  });
+
+  it('sin presupuesto: sin margen', () => {
+    const c = demoCustom('cu-gira', NOW)!;
+    expect(profitability({ ...c, quote_cents: null })).toMatchObject({ marginBp: null, realMarginBp: null, costCents: 22000 + 23 * 1200 });
   });
 
   it('las horas fichadas en el Taller en órdenes sin pieza también cuentan en la rentabilidad real', () => {

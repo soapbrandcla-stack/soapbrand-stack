@@ -208,6 +208,7 @@ Migración `20261218090000_panel_finanzas.sql`. Reglas puras en `src/modules/fin
 13. **Exportar para la gestoría** (`gestoria-2026-12.csv`, `-2026-T4`, `-2026`): ingresos (pedidos y customs cobrados: fecha, referencia, base, IVA, total, reembolsado) y gastos (con categoría, proveedor y fijo), ordenados por fecha y con totales. Sin datos personales de clientes. `;`, BOM y CRLF, celdas a prueba de fórmulas (`csvCell`). Cada descarga queda en el registro (`finance_export`, con el periodo y cuántas filas).
 14. **Inicio · «Margen medio»**: el de los pedidos y customs cobrados del mes en curso, con el mismo cálculo (`marginSummary`), solo para el dueño, con enlace a Finanzas. Cuenta solo las ventas con coste; si no hay ninguna, «Sin ventas»; si falla la lectura, «Sin cifra» (Inicio no se cae).
 15. **Market**: ya usaba `margin()` de `margin.ts` con la misma comisión y tarifa; no cambia.
+16. **Ficha del custom (CRM)**: «Rentabilidad real» (`profitability()`) se calcula con `customMargin()`, la misma regla que Finanzas: precio sin IVA − materiales − horas × tarifa − comisión estimada. «Margen real hasta hoy» usa las horas reales y es el mismo que sale en Finanzas al cobrarlo; «Margen previsto», las previstas (o las reales si ya se pasaron). En el encargo de la gira de la demo: 57 % real y 53 % previsto (antes 66 % y 62 %, con IVA y sin comisión).
 
 ### Desviaciones del canvas
 
@@ -221,7 +222,6 @@ Migración `20261218090000_panel_finanzas.sql`. Reglas puras en `src/modules/fin
 
 - La comisión real de Stripe (`balance_transaction.fee`) no se guarda todavía: el margen usa la estimada. Guardarla pide leer la transacción de saldo de cada cobro (otra llamada a Stripe) y una columna; queda para la siguiente vuelta.
 - El coste real de cada envío tampoco se guarda (la etiqueta no se compra desde la web); por ahora entra como gasto «envíos» del periodo. **Supuesto**: mientras sea así, el envío que paga el cliente es un paso y queda fuera del ingreso de los márgenes (pedido, colección, canal e Inicio). Cuando se guarde el coste real por pedido, el envío cobrado vuelve al ingreso y su coste resta.
-- La rentabilidad de la ficha del custom (`profitability()` del CRM) sigue con el precio con IVA y sin comisión; Finanzas usa base sin IVA y comisión. Conviene unificarla (cambia lo que ve la ficha).
 - Los costes de las piezas son los de hoy: si cambian, cambia el margen de ventas pasadas.
 - Los customs se cobran fuera de Stripe: entran en «Sin dato» en los métodos y con comisión estimada en el margen.
 
