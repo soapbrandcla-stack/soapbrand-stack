@@ -23,6 +23,8 @@ export const KNOWN = [
   'time_beyond_elapsed', 'work_custom_closed',
   // Finanzas (20261218090000_panel_finanzas.sql)
   'invalid_expense', 'unknown_expense', 'invalid_period',
+  // Contenido web (20261218100000_panel_contenido.sql)
+  'unknown_content', 'content_html', 'content_too_long', 'content_required', 'nothing_to_publish', 'unknown_version',
 ] as const;
 
 /** Por igualdad: «invalid_customer» contiene «invalid_custom» y no debe confundirse. */

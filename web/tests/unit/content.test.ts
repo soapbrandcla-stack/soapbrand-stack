@@ -195,3 +195,14 @@ describe('readSection: formulario de una sección', () => {
     expect(readSection(fd({ 'legal.condiciones': 'x' }), sectionOf('legal'))).toEqual({ ok: true, data: [] });
   });
 });
+
+describe('errores de la base de Contenido → código corto para la URL', () => {
+  it('todos los que lanza la migración', async () => {
+    const { readFileSync } = await import('node:fs');
+    const { errorCode } = await import('@/modules/crm/errors');
+    const sql = readFileSync(new URL('../../supabase/migrations/20261218100000_panel_contenido.sql', import.meta.url), 'utf8');
+    const codes = [...new Set([...sql.matchAll(/raise exception '([a-z_]+)'/g)].map((m) => m[1]!))].filter((c) => c !== 'forbidden');
+    expect(codes.sort()).toEqual(['content_html', 'content_required', 'content_too_long', 'nothing_to_publish', 'unknown_content', 'unknown_version']);
+    for (const c of codes) expect(errorCode(c)).toBe(c);
+  });
+});
