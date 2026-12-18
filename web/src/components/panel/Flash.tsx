@@ -143,6 +143,8 @@ const ERRORES: Record<string, string> = {
   invalid_time: 'Los minutos no cuadran: de 1 a 960 (16 h), y el día no puede ser futuro.',
   time_too_long: 'Más de 16 h seguidas no cuela. Termina el fichaje con los minutos de verdad.',
   time_open_in_order: 'Alguien está fichando en esta orden. Que termine antes de darla por hecha.',
+  time_beyond_elapsed: 'No se pueden apuntar más minutos de los que han pasado desde que empezaste. Si hay más, apúntalos a mano.',
+  work_custom_closed: 'El custom de esta orden está cobrado o perdido: ya no se ficha en él.',
   unknown_material: 'Ese material no existe.',
   invalid_material: 'Revisa el material: nombre (hasta 120), unidad de la lista y cantidades como 2 o 2,5.',
   unknown_staff: 'Esa persona no está en el taller.',

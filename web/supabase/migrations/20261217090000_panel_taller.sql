@@ -5,8 +5,9 @@
 --     un custom (y, si se sabe, la pieza del encargo) o una reposición de una
 --     pieza del Market. Fases: cola → corte → confeccion → estampado → listo → hecho.
 --   - work_time_entries: el fichaje (empezar/terminar o minutos a mano). Las
---     horas fichadas en órdenes de un custom son las horas reales de su pieza
---     (custom_items.hours_real) y cuentan en la rentabilidad real del CRM.
+--     horas fichadas en órdenes de un custom se suman a las horas reales de su
+--     pieza (custom_items.hours_real = lo que ya tenía apuntado el CRM al entrar
+--     en el Taller + lo fichado) y cuentan en la rentabilidad real del CRM.
 --   - materials + material_movements: stock con mínimo, «Pedir» cuando queda
 --     menos del mínimo y cada ajuste con su motivo.
 -- Roles (spec general): el Taller es del dueño y del taller. La tienda no lo ve.
@@ -104,14 +105,21 @@ create table public.material_movements (
 );
 create index material_movements_idx on public.material_movements (material_id, at desc);
 
+-- Horas reales que la pieza ya tenía apuntadas en el CRM cuando el Taller abrió
+-- su primera orden. Se fijan una sola vez (nulo = la pieza aún no está en el
+-- Taller) y desde entonces hours_real = base + lo fichado: nada se pierde.
+alter table public.custom_items add column hours_real_base numeric(6, 2) check (hours_real_base >= 0);
+
 -- -----------------------------------------------------------------------------
 -- Reglas (las mismas que src/modules/workshop/domain.ts)
 -- -----------------------------------------------------------------------------
 -- Capacidad semanal: settings.workshop_week_minutes si Ajustes la pone; si no,
--- 40 h (WEEK_CAPACITY_MINUTES en TS).
+-- 40 h (WEEK_CAPACITY_MINUTES en TS). Un valor que no sea un número entero de
+-- minutos («40h», 2400.5…) no tumba el Taller: cuenta como 40 h.
 create or replace function private.workshop_capacity()
 returns integer language sql stable security definer set search_path = '' as $$
-  select coalesce((select (value #>> '{}')::integer from public.settings where key = 'workshop_week_minutes'), 2400)
+  select coalesce((select case when value #>> '{}' ~ '^\d{1,6}$' then (value #>> '{}')::integer end
+                   from public.settings where key = 'workshop_week_minutes'), 2400)
 $$;
 
 create or replace function private.work_phases()
@@ -150,24 +158,65 @@ returns boolean language sql stable security definer set search_path = '' as $$
   select exists (select 1 from public.work_orders w where w.custom_item_id = p_item)
 $$;
 
--- Horas reales de la pieza = minutos fichados en sus órdenes; estado = la fase
--- de su orden menos avanzada («listo» o «hecho» → terminada).
+-- Horas reales de la pieza = las que ya tenía apuntadas el CRM al entrar en el
+-- Taller (hours_real_base, se fija la primera vez) + los minutos fichados en sus
+-- órdenes; estado = la fase de su orden menos avanzada («listo» o «hecho» →
+-- terminada). Devuelve el antes y el después de las horas y del estado de la
+-- pieza para el registro ({} si la pieza no la lleva el Taller).
 create or replace function private.work_item_sync(p_item uuid)
-returns void language plpgsql security definer set search_path = '' as $$
+returns jsonb language plpgsql security definer set search_path = '' as $$
 declare
+  v_before public.custom_items;
+  v_after public.custom_items;
   v_least text;
 begin
   if p_item is null or not private.item_in_workshop(p_item) then
-    return;
+    return '{}'::jsonb;
+  end if;
+  -- La pieza bloqueada: dos fichajes a la vez en dos órdenes suyas no se pisan la suma.
+  select * into v_before from public.custom_items where id = p_item for update;
+  if not found then
+    return '{}'::jsonb;
   end if;
   select w.phase into v_least from public.work_orders w where w.custom_item_id = p_item
   order by array_position(private.work_phases(), w.phase) limit 1;
   update public.custom_items set
-    hours_real = round(coalesce((select sum(e.minutes) from public.work_time_entries e
-                                 join public.work_orders w on w.id = e.work_order_id
-                                 where w.custom_item_id = p_item), 0) / 60.0, 2),
+    hours_real_base = coalesce(hours_real_base, hours_real),
+    hours_real = coalesce(hours_real_base, hours_real)
+                 + round(coalesce((select sum(e.minutes) from public.work_time_entries e
+                                   join public.work_orders w on w.id = e.work_order_id
+                                   where w.custom_item_id = p_item), 0) / 60.0, 2),
     status = case when v_least in ('listo', 'hecho') then 'terminada' else v_least end
-  where id = p_item;
+  where id = p_item
+  returning * into v_after;
+  return jsonb_build_object(
+    'horas_pieza', jsonb_build_object('antes', v_before.hours_real, 'despues', v_after.hours_real),
+    'estado_pieza', jsonb_build_object('antes', v_before.status, 'despues', v_after.status));
+end;
+$$;
+
+-- Título por defecto de una orden de un pedido: los nombres de producto de sus
+-- líneas (sin datos del cliente) o, sin líneas, «Pedido #N».
+create or replace function private.work_order_default_title(p_order uuid)
+returns text language sql stable security definer set search_path = '' as $$
+  select coalesce(
+    (select left(string_agg(l.product_name || case when l.variant_label <> '' then ' · ' || l.variant_label else '' end, ', ' order by l.product_name), 160)
+     from public.order_lines l where l.order_id = p_order),
+    (select 'Pedido #' || o.number from public.orders o where o.id = p_order))
+$$;
+
+-- Ninguna escritura con texto libre en una orden de un cliente borrado (como
+-- assert_customer_live en el CRM): ni la del custom de una ficha borrada ni la
+-- de un pedido que ya lleva el email fantasma de la supresión.
+create or replace function private.work_order_assert_live(p_custom uuid, p_order uuid)
+returns void language plpgsql stable security definer set search_path = '' as $$
+begin
+  if p_custom is not null then
+    perform private.assert_customer_live((select c.customer_id from public.customs c where c.id = p_custom));
+  end if;
+  if p_order is not null and exists (select 1 from public.orders o where o.id = p_order and o.email like '%@anonimo.invalid') then
+    raise exception 'unknown_customer' using errcode = '22023';
+  end if;
 end;
 $$;
 
@@ -223,7 +272,7 @@ $$;
 -- Lecturas del panel (dueño y taller)
 -- -----------------------------------------------------------------------------
 -- La semana (lunes a sábado, días de Madrid) que contiene p_week (por defecto,
--- hoy): por día, horas previstas de lo que vence ese día y minutos fichados;
+-- hoy): por día, horas previstas de lo que vence ese día sin estar hecho y minutos fichados;
 -- órdenes sin terminar (el tablero las agrupa por fase en TS); material por
 -- pedir y el fichaje abierto de quien mira.
 create or replace function public.admin_workshop(p_week date default null)
@@ -239,7 +288,8 @@ begin
     'today', v_today, 'week_start', v_start, 'capacity_minutes', private.workshop_capacity(),
     'days', (select jsonb_agg(jsonb_build_object(
                'date', v_start + g,
-               'planned_minutes', (select coalesce(sum(w.planned_minutes), 0) from public.work_orders w where w.due_date = v_start + g),
+               'planned_minutes', (select coalesce(sum(w.planned_minutes), 0) from public.work_orders w
+                                   where w.due_date = v_start + g and w.phase <> 'hecho'),
                'logged_minutes', (select coalesce(sum(e.minutes), 0) from public.work_time_entries e
                                   where e.minutes is not null and (e.started_at at time zone 'Europe/Madrid')::date = v_start + g))
              order by g) from generate_series(0, 5) g),
@@ -286,7 +336,8 @@ begin
                           'label', (select coalesce(string_agg(l.product_name || case when l.variant_label <> '' then ' · ' || l.variant_label else '' end
                                                                || case when l.quantity > 1 then ' × ' || l.quantity else '' end, ', ' order by l.product_name), '')
                                     from public.order_lines l where l.order_id = o.id)) order by o.number desc)
-                        from public.orders o where o.status in ('paid', 'preparing', 'needs_attention')), '[]'::jsonb),
+                        from public.orders o where o.status in ('paid', 'preparing', 'needs_attention')
+                          and o.email not like '%@anonimo.invalid'), '[]'::jsonb),
     'customs', coalesce((select jsonb_agg(jsonb_build_object('id', c.id, 'number', c.number, 'due_date', coalesce(c.due_date, c.event_date),
                            'items', coalesce((select jsonb_agg(jsonb_build_object('id', i.id, 'name', i.name) order by i.position)
                                               from public.custom_items i where i.custom_id = c.id), '[]'::jsonb)) order by c.number)
@@ -340,6 +391,7 @@ declare
   v_default text;
   v_before jsonb;
   v_diff jsonb;
+  v_sync jsonb;
 begin
   perform private.require_role(array['dueno', 'taller']);
   if jsonb_typeof(p_data) is distinct from 'object' then
@@ -370,8 +422,7 @@ begin
         if v_order.id is null then
           raise exception 'invalid_origin' using errcode = '22023';
         end if;
-        select left(string_agg(l.product_name || case when l.variant_label <> '' then ' · ' || l.variant_label else '' end, ', ' order by l.product_name), 160)
-        into v_default from public.order_lines l where l.order_id = v_order.id;
+        v_default := private.work_order_default_title(v_order.id);
       elsif v_origin = 'custom' then
         select * into v_custom from public.customs where id = (p_data ->> 'custom_id')::uuid and stage not in ('cobrado', 'perdido');
         if v_custom.id is null then
@@ -407,10 +458,8 @@ begin
     exception when invalid_text_representation then
       raise exception 'invalid_origin' using errcode = '22023';
     end;
-    -- Un encargo de una ficha borrada ya no abre trabajo nuevo.
-    if v_custom.id is not null then
-      perform private.assert_customer_live(v_custom.customer_id);
-    end if;
+    -- Un encargo de una ficha borrada (o un pedido de un cliente borrado) ya no abre trabajo nuevo.
+    perform private.work_order_assert_live(v_custom.id, v_order.id);
     insert into public.work_orders (origin, order_id, custom_id, custom_item_id, product_id, variant_id, title, quantity, due_date,
                                     planned_minutes, assigned_to, notes, created_by)
     values (v_origin, v_order.id, v_custom.id, v_item, v_product.id, v_variant, coalesce(nullif(v_title, ''), left(v_default, 160)),
@@ -418,9 +467,11 @@ begin
             v_minutes, v_assigned, v_notes, auth.uid())
     returning * into v_w;
     perform private.work_event(v_w.id, 'alta', 'Orden abierta.');
-    perform private.work_item_sync(v_item);
+    -- La primera orden de una pieza conserva sus horas del CRM y le pone el estado del Taller: antes y después al registro.
+    v_sync := private.work_item_sync(v_item);
     perform private.log('work_order_create', v_w.id, jsonb_build_object('origin', v_origin,
-      'origen', coalesce(v_order.id, v_custom.id, v_product.id), 'pieza', coalesce(v_item, v_variant)));
+      'origen', coalesce(v_order.id, v_custom.id, v_product.id), 'pieza', coalesce(v_item, v_variant))
+      || v_sync || private.diff(null, private.work_order_audit_view(v_w.id)));
     return private.work_order_row(v_w);
   end if;
 
@@ -431,6 +482,7 @@ begin
   if v_w.phase = 'hecho' then
     raise exception 'work_done' using errcode = '22023';
   end if;
+  perform private.work_order_assert_live(v_w.custom_id, v_w.order_id);
   if v_title = '' then
     raise exception 'invalid_work_order' using errcode = '22023';
   end if;
@@ -458,6 +510,7 @@ declare
   v_w public.work_orders;
   v_from text;
   v_err text;
+  v_sync jsonb;
 begin
   perform private.require_role(array['dueno', 'taller']);
   select * into v_w from public.work_orders where id = p_id for update;
@@ -479,8 +532,9 @@ begin
     done_at = case when p_phase = 'hecho' then now() end
   where id = p_id returning * into v_w;
   perform private.work_event(p_id, 'fase', 'Pasa a «' || private.work_phase_label(p_phase) || '».');
-  perform private.work_item_sync(v_w.custom_item_id);
-  perform private.log('work_order_move', p_id, jsonb_build_object('phase', jsonb_build_object('antes', v_from, 'despues', p_phase)));
+  v_sync := private.work_item_sync(v_w.custom_item_id);
+  perform private.log('work_order_move', p_id, jsonb_build_object('phase', jsonb_build_object('antes', v_from, 'despues', p_phase))
+    || case when v_sync = '{}'::jsonb then '{}'::jsonb else jsonb_build_object('pieza', v_w.custom_item_id) || v_sync end);
   return private.work_order_row(v_w);
 end;
 $$;
@@ -488,7 +542,9 @@ $$;
 -- Fichar con la sesión de quien llama: 'start' (empezar), 'stop' (terminar
 -- el suyo en esa orden; p_minutes corrige si se olvidó parar) o 'add'
 -- (minutos a mano, por defecto terminando ahora). Un fichaje abierto por
--- persona; no se ficha en una orden hecha; lo de a mano no pisa el abierto.
+-- persona; no se ficha en una orden hecha ni en una de un custom cobrado o
+-- perdido; lo de a mano no pisa el abierto; al terminar, no más minutos de los
+-- que han pasado; con nota, nunca en una orden de un cliente borrado.
 create or replace function public.admin_time_log(p_order uuid, p_action text, p_minutes integer default null,
                                                  p_note text default null, p_started timestamptz default null)
 returns jsonb language plpgsql security definer set search_path = '' as $$
@@ -498,7 +554,7 @@ declare
   v_min integer;
   v_start timestamptz;
   v_note text := nullif(btrim(coalesce(p_note, '')), '');
-  v_before numeric;
+  v_sync jsonb;
 begin
   perform private.require_role(array['dueno', 'taller']);
   if p_action is null or p_action not in ('start', 'stop', 'add') or char_length(v_note) > 500 then
@@ -508,7 +564,9 @@ begin
   if not found then
     raise exception 'unknown_work_order' using errcode = '22023';
   end if;
-  v_before := (select i.hours_real from public.custom_items i where i.id = v_w.custom_item_id);
+  if v_note is not null then
+    perform private.work_order_assert_live(v_w.custom_id, v_w.order_id);
+  end if;
 
   if p_action = 'stop' then
     select * into v_e from public.work_time_entries e
@@ -521,12 +579,18 @@ begin
       raise exception 'invalid_time' using errcode = '22023';
     elsif v_min > 960 then
       raise exception 'time_too_long' using errcode = '22023';
+    elsif v_min > greatest(1, ceil(extract(epoch from now() - v_e.started_at) / 60)) then
+      raise exception 'time_beyond_elapsed' using errcode = '22023';
     end if;
     update public.work_time_entries set ended_at = greatest(now(), started_at), minutes = v_min, note = coalesce(v_note, note)
     where id = v_e.id returning * into v_e;
   else
     if v_w.phase = 'hecho' then
       raise exception 'work_done' using errcode = '22023';
+    end if;
+    -- Un custom cobrado (o perdido) tiene la contabilidad cerrada: no suma horas nuevas.
+    if exists (select 1 from public.customs c where c.id = v_w.custom_id and c.stage in ('cobrado', 'perdido')) then
+      raise exception 'work_custom_closed' using errcode = '22023';
     end if;
     if p_action = 'start' then
       if exists (select 1 from public.work_time_entries e where e.staff_id = auth.uid() and e.ended_at is null) then
@@ -556,10 +620,9 @@ begin
   end if;
 
   update public.work_orders set updated_at = now() where id = p_order;
-  perform private.work_item_sync(v_w.custom_item_id);
+  v_sync := private.work_item_sync(v_w.custom_item_id);
   perform private.log('time_' || p_action, p_order, jsonb_build_object('entrada', v_e.id, 'minutos', v_e.minutes,
-    'nota', v_e.note is not null) || case when v_w.custom_item_id is null then '{}'::jsonb else jsonb_build_object('horas_pieza',
-      jsonb_build_object('antes', v_before, 'despues', (select i.hours_real from public.custom_items i where i.id = v_w.custom_item_id))) end);
+    'nota', v_e.note is not null) || v_sync);
   return jsonb_build_object('entry_id', v_e.id, 'minutes', v_e.minutes, 'started_at', v_e.started_at, 'ended_at', v_e.ended_at);
 end;
 $$;
@@ -792,9 +855,11 @@ $$;
 
 -- -----------------------------------------------------------------------------
 -- Derecho de supresión: al borrar los datos de un cliente (admin_crm_customer_forget
--- marca anonymized_at al final), sus órdenes de trabajo pierden las notas, los
--- títulos de las de sus customs (copiaban nombres de piezas) y las notas de los
--- fichajes, y el registro de esas órdenes se queda sin valores.
+-- marca anonymized_at al final), todas sus órdenes de trabajo (las de sus
+-- customs y las de sus pedidos) pierden las notas y el título libre (vuelve a
+-- «OT-NNN» o, en las de pedido, a los nombres de producto), los fichajes pierden
+-- las notas y el registro de esas órdenes se queda sin valores. Desde entonces
+-- no se escribe texto libre en ellas (work_order_assert_live).
 -- -----------------------------------------------------------------------------
 create or replace function private.work_orders_forget()
 returns trigger language plpgsql security definer set search_path = '' as $$
@@ -806,7 +871,9 @@ begin
                    where w.custom_id in (select c.id from public.customs c where c.customer_id = new.id)
                       or w.order_id in (select o.id from public.orders o where lower(btrim(o.email)) in (old.email, new.email)));
     update public.work_orders set notes = '',
-      title = case when origin = 'custom' then 'OT-' || lpad(number::text, 3, '0') else title end, updated_at = now()
+      title = case when origin = 'pedido' then coalesce(private.work_order_default_title(order_id), 'OT-' || lpad(number::text, 3, '0'))
+                   else 'OT-' || lpad(number::text, 3, '0') end,
+      updated_at = now()
     where id = any (v_ids);
     update public.work_time_entries set note = null where work_order_id = any (v_ids);
     update private.audit set detail = private.redact(detail) where target = any (v_ids);
@@ -842,6 +909,7 @@ grant execute on function public.admin_workshop(date), public.admin_work_order(u
 
 revoke all on function private.workshop_capacity(), private.work_phases(), private.work_phase_label(text), private.work_move_error(text, text),
   private.material_status(numeric, numeric), private.item_in_workshop(uuid), private.work_item_sync(uuid), private.work_event(uuid, text, text),
+  private.work_order_default_title(uuid), private.work_order_assert_live(uuid, uuid),
   private.work_order_row(public.work_orders), private.work_order_audit_view(uuid), private.my_timer(), private.material_row(public.materials),
   private.work_orders_forget()
   from public, anon, authenticated;

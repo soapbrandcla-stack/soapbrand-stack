@@ -198,7 +198,8 @@ describe('formularios del taller', () => {
   });
   it('los errores de la base llegan con su código', () => {
     for (const c of ['unknown_work_order', 'invalid_work_order', 'invalid_origin', 'invalid_phase', 'work_done', 'ready_first', 'time_open', 'no_open_time',
-      'time_overlap', 'invalid_time', 'time_too_long', 'time_open_in_order', 'unknown_material', 'invalid_material', 'unknown_staff']) expect(errorCode(c)).toBe(c);
+      'time_overlap', 'invalid_time', 'time_too_long', 'time_open_in_order', 'unknown_material', 'invalid_material', 'unknown_staff',
+      'time_beyond_elapsed', 'work_custom_closed', 'unknown_customer']) expect(errorCode(c)).toBe(c);
   });
 });
 

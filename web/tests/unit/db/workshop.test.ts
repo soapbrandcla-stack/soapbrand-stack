@@ -87,6 +87,12 @@ describe('órdenes de trabajo', () => {
     expect((await audit('work_order_create')).map((x) => x.user_id)).toEqual([workshop, owner, owner, workshop]);
   });
 
+  it('un pedido sin líneas y sin título: «Pedido #N», no un error genérico', async () => {
+    const o = await paidOrder();
+    await db.query('delete from public.order_lines where order_id = $1', [o.order_id]);
+    expect((await save(owner, null, { origin: 'pedido', order_id: o.order_id, quantity: 1 })).title).toBe(`Pedido #${o.number}`);
+  });
+
   it('origen que no vale: error claro', async () => {
     const o = await createOrder(db, [{ variant_id: variantId('gorro-espuma', 'ÚNICA'), quantity: 1 }]);
     await expect(save(owner, null, { origin: 'pedido', order_id: o.order_id, quantity: 1 })).rejects.toThrow(/invalid_origin/); // sin pagar
@@ -124,7 +130,7 @@ describe('órdenes de trabajo', () => {
     await move(workshop, w.id, 'listo');
     await log(workshop, w.id, 'start');
     await expect(move(workshop, w.id, 'hecho')).rejects.toThrow(/time_open_in_order/);
-    await log(workshop, w.id, 'stop', 30);
+    await log(workshop, w.id, 'stop');
     expect((await move(workshop, w.id, 'hecho')).phase).toBe('hecho');
     await expect(move(workshop, w.id, 'listo')).rejects.toThrow(/work_done/);
     expect((await audit('work_order_move')).map((x) => x.detail)).toEqual([
@@ -172,11 +178,27 @@ describe('fichaje', () => {
     expect((await audit('time_start')).length).toBe(2);
   });
 
-  it('terminar con los minutos de verdad (si se olvidó parar); más de 16 h no', async () => {
+  it('terminar con los minutos de verdad (si se olvidó parar); más de 16 h no; más de lo que ha pasado, tampoco', async () => {
     const a = await save(owner, null, { origin: 'reposicion', product_id: product.id, quantity: 1 });
     await log(workshop, a.id, 'start');
     await expect(log(workshop, a.id, 'stop', 961)).rejects.toThrow(/time_too_long|invalid_time/);
-    expect((await log(workshop, a.id, 'stop', 90)).minutes).toBe(90);
+    // Empezado hace un momento: no se cierra con 90 min (para sumar, «a mano»).
+    await expect(log(workshop, a.id, 'stop', 90)).rejects.toThrow(/time_beyond_elapsed/);
+    // Empezado hace 3 h y olvidado: se cierra con los 90 de verdad.
+    await db.query(`update public.work_time_entries set started_at = now() - interval '3 hours' where ended_at is null`);
+    const e = await log(workshop, a.id, 'stop', 90);
+    expect(e.minutes).toBe(90);
+    await expect(log(workshop, a.id, 'stop', 1)).rejects.toThrow(/no_open_time/);
+  });
+
+  it('no se ficha en órdenes de un custom cobrado o perdido', async () => {
+    const c = await customWithItems();
+    const w = await save(owner, null, { origin: 'custom', custom_id: c.id, custom_item_id: c.items[0], quantity: 1 });
+    for (const stage of ['cobrado', 'perdido']) {
+      await db.query('update public.customs set stage = $2 where id = $1', [c.id, stage]);
+      await expect(log(workshop, w.id, 'start'), stage).rejects.toThrow(/work_custom_closed/);
+      await expect(log(workshop, w.id, 'add', 30), stage).rejects.toThrow(/work_custom_closed/);
+    }
   });
 
   it('dos «empezar» a la vez de la misma persona: solo uno queda abierto (índice único)', async () => {
@@ -200,20 +222,52 @@ describe('horas reales de los customs', () => {
       workshop_hours_unassigned: number; work_orders: { id: string; phase: string; item_id: string | null }[] }>(shop, 'public.admin_crm_custom($1::uuid)', [c.id]);
     let d = await crm();
     expect(d.items.map((i) => [i.name, i.status, Number(i.hours_real), i.workshop])).toEqual([
-      ['Pañuelo bordado', 'cola', 0, false], ['Camiseta estampada × 2', 'estampado', 2.5, true]]);
+      ['Pañuelo bordado', 'cola', 0, false], ['Camiseta estampada × 2', 'estampado', 3.5, true]]);
     expect(Number(d.workshop_hours_unassigned)).toBe(0.5);
     expect(d.work_orders.map((x) => [x.phase, x.item_id])).toEqual([['estampado', c.items[1]], ['cola', null]]);
-    expect((await audit('time_add'))[1]!.detail).toMatchObject({ horas_pieza: { antes: 1.5, despues: 2.5 } });
-    // Rentabilidad real: 2,5 h fichadas en la pieza + 0,5 h sin pieza, a 12 €/h, más 55 € de material.
+    // La hora que ya tenía apuntada el CRM se conserva: 1 h + 1,5 h + 1 h fichadas.
+    expect((await audit('time_add'))[1]!.detail).toMatchObject({ horas_pieza: { antes: 2.5, despues: 3.5 } });
+    // Rentabilidad real: 3,5 h de la pieza (1 del CRM + 2,5 fichadas) + 0,5 h sin pieza, a 12 €/h, más 55 € de material.
     const p = profitability({ ...d, items: d.items.map((i) => ({ ...i, hours_real: Number(i.hours_real) })), workshop_hours_unassigned: Number(d.workshop_hours_unassigned) });
-    expect(p.hoursReal).toBe(3);
-    expect(p.costCents).toBe(5500 + 3 * 1200);
+    expect(p.hoursReal).toBe(4);
+    expect(p.costCents).toBe(5500 + 4 * 1200);
     // Guardar las piezas desde el CRM no pisa estado ni horas reales de lo que lleva el taller.
     await one(shop, 'public.admin_crm_custom_save($1::uuid, $2::jsonb)', [c.id, JSON.stringify({ items: d.items.map((i) => ({ ...i, status: 'terminada', hours_real: 99 })) })]);
     d = await crm();
-    expect(d.items.map((i) => [i.status, Number(i.hours_real)])).toEqual([['terminada', 99], ['estampado', 2.5]]);
+    expect(d.items.map((i) => [i.status, Number(i.hours_real)])).toEqual([['terminada', 99], ['estampado', 3.5]]);
     await move(workshop, w.id, 'listo');
     expect((await crm()).items[1]!.status).toBe('terminada');
+  });
+});
+
+describe('primera orden de una pieza con horas y estado del CRM', () => {
+  it('no pierde las horas reales que ya tenía; el estado pasa a seguir al Taller y todo queda en el registro con su antes y su después', async () => {
+    const c = await customWithItems();
+    const crmItems = async () => (await one<{ items: { id: string; status: string; hours_real: number }[] }>(owner, 'public.admin_crm_custom($1::uuid)', [c.id])).items;
+    // El CRM ya tenía la pieza en confección con 1 h real.
+    await one(shop, 'public.admin_crm_custom_save($1::uuid, $2::jsonb)', [c.id, JSON.stringify({ items: (await crmItems()).map((i, n) => ({
+      ...i, name: n ? 'Camiseta estampada × 2' : 'Pañuelo bordado', hours_planned: 1, material_cents: 0, status: n ? 'confeccion' : 'cola' })) })]);
+    const w = await save(workshop, null, { origin: 'custom', custom_id: c.id, custom_item_id: c.items[1], quantity: 2, title: 'Camisetas' });
+    let item = (await crmItems())[1]!;
+    expect(Number(item.hours_real)).toBe(1);
+    expect(item.status).toBe('cola');
+    const created = (await audit('work_order_create'))[0]!.detail;
+    expect(created).toMatchObject({ pieza: c.items[1], horas_pieza: { antes: 1, despues: 1 }, estado_pieza: { antes: 'confeccion', despues: 'cola' },
+      title: { antes: null, despues: 'Camisetas' }, quantity: { antes: null, despues: 2 } });
+    await log(workshop, w.id, 'add', 90);
+    expect(Number((await crmItems())[1]!.hours_real)).toBe(2.5);
+    // Una segunda orden de la misma pieza no vuelve a sumar la base.
+    const w2 = await save(owner, null, { origin: 'custom', custom_id: c.id, custom_item_id: c.items[1], quantity: 1 });
+    await log(owner, w2.id, 'add', 30);
+    expect(Number((await crmItems())[1]!.hours_real)).toBe(3);
+    expect((await audit('work_order_create'))[1]!.detail).toMatchObject({ horas_pieza: { antes: 2.5, despues: 2.5 }, estado_pieza: { antes: 'cola', despues: 'cola' } });
+    await move(workshop, w.id, 'listo');
+    await move(workshop, w2.id, 'estampado');
+    item = (await crmItems())[1]!;
+    expect(item.status).toBe('estampado');
+    expect((await audit('work_order_move')).map((x) => x.detail)).toEqual([
+      { phase: { antes: 'cola', despues: 'listo' }, pieza: c.items[1], horas_pieza: { antes: 3, despues: 3 }, estado_pieza: { antes: 'cola', despues: 'cola' } },
+      { phase: { antes: 'cola', despues: 'estampado' }, pieza: c.items[1], horas_pieza: { antes: 3, despues: 3 }, estado_pieza: { antes: 'cola', despues: 'estampado' } }]);
   });
 });
 
@@ -233,6 +287,15 @@ describe('carga de la semana', () => {
     expect(w.capacity_minutes).toBe(1800);
     expect(w.days.map((d) => d.planned_minutes)).toEqual([0, 0, 510, 0, 0, 0]);
     expect(w.days.map((d) => d.logged_minutes)).toEqual([0, 45, 0, 0, 0, 0]);
+    // Lo ya hecho no es carga del día.
+    await move(owner, a.id, 'listo');
+    await move(owner, a.id, 'hecho');
+    expect((await one<{ days: { planned_minutes: number }[] }>(owner, 'public.admin_workshop($1::date)', ['2026-12-16'])).days.map((d) => d.planned_minutes)).toEqual([0, 0, 30, 0, 0, 0]);
+    // Un valor que no es un número entero de minutos en Ajustes no tumba el Taller: vuelve a 40 h.
+    for (const bad of ['"40h"', '2400.5', '"abc"', 'null']) {
+      await db.query(`update public.settings set value = $1::jsonb where key = 'workshop_week_minutes'`, [bad]);
+      expect((await one<{ capacity_minutes: number }>(owner, 'public.admin_workshop()')).capacity_minutes, bad).toBe(2400);
+    }
   });
 });
 
@@ -268,13 +331,46 @@ describe('derecho de supresión', () => {
     const w = await save(owner, null, { origin: 'custom', custom_id: c.id, custom_item_id: c.items[0], quantity: 1, notes: 'Bordar «Lola»' });
     const p = await save(owner, null, { origin: 'pedido', order_id: o.order_id, quantity: 1, notes: 'Llamar a Ana' });
     await save(owner, w.id, { title: 'Pañuelo de Lola', quantity: 1, notes: 'Bordar «Lola» en rojo' });
+    const defaultTitle = p.title;
+    expect(defaultTitle).toContain('Gorro');
+    await save(owner, p.id, { title: 'Gorro para Ana Pompa', quantity: 1, notes: 'Llamar a Ana' });
     await log(owner, w.id, 'add', 30, 'Lola lo quiere en rojo');
+    const other = await save(owner, null, { origin: 'reposicion', product_id: product.id, quantity: 1, title: 'Gorros de Ana para el drop' });
     const customer = (await db.query<{ id: string }>(`select id from public.customers where email = 'borrar@ejemplo.es'`)).rows[0]!.id;
     await one(owner, 'public.admin_crm_customer_forget($1::uuid)', [customer]);
     const rows = (await db.query<{ id: string; title: string; notes: string }>('select id, title, notes from public.work_orders order by number')).rows;
-    expect(rows).toEqual([{ id: w.id, title: 'OT-001', notes: '' }, { id: p.id, title: expect.stringContaining('Gorro'), notes: '' }]);
+    // Todas las órdenes que salen de sus customs o de sus pedidos pierden el título libre (la del pedido vuelve a los nombres
+    // de producto); las que no son suyas no se tocan.
+    expect(rows).toEqual([{ id: w.id, title: 'OT-001', notes: '' }, { id: p.id, title: defaultTitle, notes: '' },
+      { id: other.id, title: 'Gorros de Ana para el drop', notes: '' }]);
     expect((await db.query('select note from public.work_time_entries where note is not null')).rows).toEqual([]);
-    expect(JSON.stringify((await audit('work_order_save'))[0]!.detail)).not.toContain('Lola');
+    for (const a of [...await audit('work_order_save'), ...await audit('work_order_create')].filter((x) => x.target !== other.id)) {
+      expect(JSON.stringify(a.detail)).not.toMatch(/Lola|Ana/);
+    }
+  });
+
+  it('después de borrar, ni se editan sus órdenes ni se ficha con nota en ellas; sin nota, sí; ni se abren órdenes de sus pedidos', async () => {
+    const c = await customWithItems('borrar@ejemplo.es');
+    const o = await paidOrder('borrar@ejemplo.es');
+    const w = await save(owner, null, { origin: 'custom', custom_id: c.id, custom_item_id: c.items[0], quantity: 1 });
+    const p = await save(owner, null, { origin: 'pedido', order_id: o.order_id, quantity: 1 });
+    await log(workshop, p.id, 'start');
+    const customer = (await db.query<{ id: string }>(`select id from public.customers where email = 'borrar@ejemplo.es'`)).rows[0]!.id;
+    await one(owner, 'public.admin_crm_customer_forget($1::uuid)', [customer]);
+    for (const id of [w.id, p.id]) {
+      await expect(save(owner, id, { title: 'Para Lola', quantity: 1 })).rejects.toThrow(/unknown_customer/);
+      await expect(save(workshop, id, { title: 'OT', quantity: 2, notes: 'Lola' })).rejects.toThrow(/unknown_customer/);
+      await expect(log(owner, id, 'add', 30, 'Lola lo quiere en rojo')).rejects.toThrow(/unknown_customer/);
+      expect((await log(owner, id, 'add', 30)).minutes).toBe(30);
+    }
+    await expect(log(workshop, p.id, 'stop', null, 'Hablado con Ana')).rejects.toThrow(/unknown_customer/);
+    expect((await log(workshop, p.id, 'stop')).minutes).toBe(1);
+    // El trabajo sigue: pasar de fase no lleva texto.
+    expect((await move(owner, p.id, 'corte')).phase).toBe('corte');
+    await expect(save(owner, null, { origin: 'pedido', order_id: o.order_id, quantity: 1 })).rejects.toThrow(/unknown_customer/);
+    const opts = await one<{ orders: { id: string }[] }>(owner, 'public.admin_workshop_options()');
+    expect(opts.orders.map((x) => x.id)).not.toContain(o.order_id);
+    expect((await db.query('select count(*)::int as n from public.work_time_entries where note is not null')).rows[0]).toEqual({ n: 0 });
   });
 });
 

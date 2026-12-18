@@ -20,6 +20,7 @@ export const KNOWN = [
   // Taller (20261217090000_panel_taller.sql)
   'unknown_work_order', 'invalid_work_order', 'invalid_origin', 'invalid_phase', 'work_done', 'ready_first', 'time_open', 'no_open_time',
   'time_overlap', 'invalid_time', 'time_too_long', 'time_open_in_order', 'unknown_material', 'invalid_material', 'unknown_staff',
+  'time_beyond_elapsed', 'work_custom_closed',
 ] as const;
 
 /** Por igualdad: «invalid_customer» contiene «invalid_custom» y no debe confundirse. */
