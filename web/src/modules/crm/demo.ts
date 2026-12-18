@@ -104,7 +104,7 @@ export function demoCustomer(id: string, now: Date = new Date()): CustomerDetail
   return {
     ...c,
     phone: lucia ? '600 000 000' : null, city: lucia ? 'Valencia' : null,
-    preferences: lucia ? { Talla: 'M · hoodies holgados', Colección: 'Organic Fusion', 'Pago habitual': 'Bizum', 'Llegó por': 'Llave de TikTok' } : {},
+    preferences: lucia ? { Talla: 'M · hoodies holgados', Colección: 'Organic Fusion', 'Llegó por': 'Llave de TikTok' } : {},
     orders: lucia
       ? [
           { id: 'o1', number: 1045, status: 'paid', total_cents: 12400, created_at: at(now, 0), lines: 'Hoodie Organic Fusion · M' },
