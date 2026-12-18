@@ -60,7 +60,7 @@ export default async function Fichar({ searchParams }: { searchParams: Promise<{
                 {write && !t && (
                   <form action={logTime} className="pn-end">
                     <input type="hidden" name="id" value={o.id} /><input type="hidden" name="volver" value="fichar" /><input type="hidden" name="accion" value="empezar" />
-                    <button className="pn-btn is-main" type="submit">Empezar<span className="pn-sr">: {o.title}</span></button>
+                    <button className="pn-btn" type="submit">Empezar<span className="pn-sr"> ({o.title})</span></button>
                   </form>
                 )}
               </li>

@@ -12,7 +12,7 @@ import {
 export type OriginAccess = { pedidos: boolean; customs: boolean; market: boolean };
 
 export function Origin({ o, can }: { o: WorkOrder; can: OriginAccess }) {
-  const label = originLabel(o) + (o.custom?.item_name && o.custom.item_name !== o.title ? ` · ${o.custom.item_name}` : '');
+  const label = originLabel(o);
   const href = originHref(o, can);
   return href ? <Link href={href} className="pn-dim pn-xsmall">{label}</Link> : <span className="pn-dim pn-xsmall">{label}</span>;
 }
@@ -25,7 +25,7 @@ export function MoveButton({ o, back, main = false }: { o: Pick<WorkOrder, 'id' 
     <form action={moveWorkOrder}>
       <input type="hidden" name="id" value={o.id} /><input type="hidden" name="volver" value={back} /><input type="hidden" name="fase" value={to} />
       <button type="submit" className={'pn-btn is-small pn-wk-move' + (main ? ' is-main' : '')}>
-        {to === 'hecho' ? 'Dar por hecha' : `Pasar a «${PHASE_LABEL[to]}»`}<span className="pn-sr">: {o.title}</span>
+        {to === 'hecho' ? 'Dar por hecha' : `Pasar a «${PHASE_LABEL[to]}»`}<span className="pn-sr"> ({o.title})</span>
       </button>
     </form>
   );

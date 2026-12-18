@@ -111,6 +111,15 @@ export default async function Orden({ params, searchParams }: { params: Promise<
             ) : <p className="pn-dim pn-small">Nadie ha fichado todavía. Ya llegará.</p>}
           </section>
 
+          <section className="pn-card" aria-labelledby="fase">
+            <h2 id="fase">Fase</h2>
+            <ol className="pn-steps pn-gap-bottom">
+              {BOARD.map((p, i) => (
+                <li key={p} className={i < step ? 'is-done' : i === step ? 'is-now' : ''} aria-current={i === step ? 'step' : undefined}>{PHASE_LABEL[p]}</li>
+              ))}
+            </ol>
+            {write ? <MoveAll o={o} back={back} /> : <p className="pn-dim pn-small">Solo el dueño y el taller la mueven.</p>}
+          </section>
           {write && !done && (
             <section className="pn-card" id="editar" aria-labelledby="editar-titulo">
               <h2 id="editar-titulo">Datos y notas</h2>
@@ -127,15 +136,6 @@ export default async function Orden({ params, searchParams }: { params: Promise<
         </div>
 
         <aside>
-          <section className="pn-card" aria-labelledby="fase">
-            <h2 id="fase">Fase</h2>
-            <ol className="pn-steps pn-gap-bottom">
-              {BOARD.map((p, i) => (
-                <li key={p} className={i < step ? 'is-done' : i === step ? 'is-now' : ''} aria-current={i === step ? 'step' : undefined}>{PHASE_LABEL[p]}</li>
-              ))}
-            </ol>
-            {write ? <MoveAll o={o} back={back} /> : <p className="pn-dim pn-small">Solo el dueño y el taller la mueven.</p>}
-          </section>
           <section className="pn-card" aria-labelledby="historial">
             <h2 id="historial">Historial</h2>
             {o.events.length ? (
