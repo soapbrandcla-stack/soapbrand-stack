@@ -40,6 +40,9 @@ const AVISOS: Record<string, string> = {
   fichaje_apuntado: 'Horas apuntadas.',
   material_creado: 'Material añadido.',
   stock_material: 'Stock del material ajustado. Queda apuntado con su motivo.',
+  gasto_creado: 'Gasto apuntado. Ya cuenta en las cuentas del periodo.',
+  gasto_guardado: 'Gasto guardado.',
+  gasto_borrado: 'Gasto borrado. Queda en el registro quién lo borró y qué tenía.',
 };
 
 const ERRORES: Record<string, string> = {
@@ -148,6 +151,14 @@ const ERRORES: Record<string, string> = {
   unknown_material: 'Ese material no existe.',
   invalid_material: 'Revisa el material: nombre (hasta 120), unidad de la lista y cantidades como 2 o 2,5.',
   unknown_staff: 'Esa persona no está en el taller.',
+  // Finanzas
+  invalid_expense: 'Revisa el gasto: concepto (hasta 160), categoría de la lista, importe mayor que 0, IVA no mayor que el importe y una fecha razonable.',
+  unknown_expense: 'Ese gasto no existe (o ya se borró).',
+  invalid_period: 'Ese periodo no se entiende. Elige mes, trimestre o año.',
+  expense_date: 'La fecha no se entiende. Usa el selector de fecha.',
+  expense_amount: 'El importe no se entiende: con IVA, mayor que 0, por ejemplo 60,50.',
+  expense_vat: 'El IVA no cuadra: un importe como 10,50, nunca mayor que el total (vacío = 21 % incluido).',
+  confirmar_borrar_gasto: 'Para borrar el gasto, marca la casilla de confirmación.',
   error: 'No se ha podido guardar. Inténtalo otra vez; si sigue, avisa.',
 };
 

@@ -389,6 +389,34 @@ a.pn-piece:hover .pn-piece-name { color: var(--pn-neon); }
   .pn-wk-list { border: 0; background: #fff; color: #000; padding: 0; }
 }
 
+/* ---------- finanzas (12) ---------- */
+.pn-fin-period { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 16px; }
+.pn-fin-steps { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 12px; flex: 1 1 320px; max-width: 520px; }
+.pn-fin-steps > :last-child { text-align: right; }
+.pn-fin-steps a { display: inline-flex; align-items: center; min-height: 44px; white-space: nowrap; }
+.pn-fin-steps > span:nth-child(2) { color: var(--pn-ink); text-align: center; }
+.pn-t.pn-fin-account { min-width: 0; }
+.pn-fin-account tbody th { font-weight: 400; }
+.pn-fin-account tbody th.pn-dim { color: var(--pn-dim); }
+.pn-fin-notes { display: flex; flex-direction: column; gap: 8px; padding: 6px 20px 18px; }
+.pn-fin-notes p { margin: 0; }
+.pn-fin-methods { display: flex; flex-direction: column; gap: 12px; }
+.pn-fin-methods h2, .pn-fin-methods p { margin: 0; }
+.pn-fin-methods li { display: flex; flex-direction: column; gap: 6px; padding: 6px 0; }
+.pn-fin-tax { display: flex; flex-direction: column; gap: 10px; border-color: var(--pn-warn-line); }
+.pn-fin-tax .pn-card-head, .pn-fin-tax p { margin: 0; }
+.pn-fin-big { font-size: 26px; }
+.pn-fin-pin { font-size: 24px; line-height: 1.1; }
+.pn-fin-channels tr:first-child > * { border-top: 1px solid var(--pn-line); }
+.pn-fin-total { padding-bottom: 18px; border-top: 1px solid var(--pn-line2); }
+.pn-fin-expenses .pn-chip { margin-left: 4px; }
+@media (max-width: 899px) {
+  .pn-t.pn-fin-sources tbody th, .pn-t.pn-fin-expenses tbody th { justify-content: flex-start; flex-wrap: wrap; }
+  .pn-t.pn-fin-expenses tbody th a { display: inline-flex; align-items: center; min-height: 44px; }
+  .pn-fin-channels tr:first-child > * { border-top: 0; }
+  .pn-fin-channels tr:first-child { border-top: 1px solid var(--pn-line); }
+}
+
 /* Va al final para ganar a las reglas de base (mismo peso, orden posterior). */
 /* ---------- menú lateral desde 900 px ---------- */
 @media (min-width: 900px) {

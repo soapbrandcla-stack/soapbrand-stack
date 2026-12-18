@@ -262,3 +262,17 @@ describe('errores de la base de Finanzas → código corto para la URL', () => {
     for (const c of ['invalid_expense', 'unknown_expense', 'invalid_period']) expect(errorCode(c)).toBe(c);
   });
 });
+
+describe('demo de Finanzas (canvas)', () => {
+  it('diciembre con las cifras del diseño y sin Bizum; un mes sin datos, vacío sin romperse', async () => {
+    const { demoFinance } = await import('@/modules/finance/demo');
+    const d = demoFinance(parsePeriod('mes', '2026-12', '2026-12-16'));
+    expect(d.kpis).toMatchObject({ revenueCents: 487000, costsCents: 204600, profitCents: 282400, marginBp: 5800, deltaBp: 1800 });
+    expect(d.account.filter((r) => r.cost).reduce((a, r) => a + r.cents, 0)).toBe(204600);
+    expect(d.methods.map((m) => m.label)).toEqual(['Tarjeta', 'PayPal', 'Link']);
+    for (const p of [parsePeriod('mes', '2026-11', '2026-12-16'), parsePeriod('anio', '2025-05', '2026-12-16')]) {
+      expect(demoFinance(p)).toMatchObject({ hasData: false, kpis: { revenueCents: 0, marginBp: null } });
+    }
+    expect(demoFinance(parsePeriod('trimestre', '2026-12', '2026-12-16')).kpis.deltaBp).toBeNull();
+  });
+});
