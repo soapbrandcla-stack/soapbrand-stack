@@ -142,7 +142,7 @@ describe('cuenta del periodo', () => {
     expect(v.collections.map((c) => c.name)).toEqual(['Organic Fusion', 'Sweet Temptation']);
     expect(v.collections.reduce((a, c) => a + c.revenueCents, 0)).toBe(shop.revenueCents);
     expect(v.collections.reduce((a, c) => a + c.costCents, 0)).toBe(shop.costCents);
-    expect(shop.revenueCents).toBe(v.account.find((r) => r.key === 'shop')!.cents);
+    expect(shop.revenueCents).toBe(v.account.find((r) => r.key === 'shop')!.cents - v.notes.shippingChargedCents);
     const cm = customMargin({ quoteCents: 160000, materialsCents: 30000, minutes: 1380 });
     expect(customs).toMatchObject({ revenueCents: cm.revenueCents, costCents: cm.revenueCents - cm.profitCents, profitCents: cm.profitCents, marginBp: cm.marginBp });
     // Pedido 1 entero en Organic Fusion.
@@ -151,6 +151,29 @@ describe('cuenta del periodo', () => {
       expect(c.profitCents).toBe(c.revenueCents - c.costCents);
       expect(c.marginBp).toBe(c.revenueCents > 0 ? ratioBp(c.profitCents, c.revenueCents) : null);
     }
+  });
+});
+
+describe('envío que paga el cliente (es un paso mientras no se guarde su coste real)', () => {
+  const p = parsePeriod('mes', '2026-12', '2026-12-18');
+  // Pedido de 45 € + 4,90 € de envío (península por debajo de 100 €), una pieza de Organic Fusion.
+  const conEnvio: FinanceFacts = { rate_cents: 1200, customs: [], expenses: [], orders: [
+    order({ number: 30, paid_on: '2026-12-03', paid_cents: 4990, shipping_cents: 490, lines: [{ quantity: 1, line_cents: 4500, drop: OF, cost: COST }] }),
+  ] };
+  const v = buildFinance(conEnvio, p);
+
+  it('fuera del ingreso del pedido, de la colección, del canal y del «Margen medio» del Inicio', () => {
+    // Base de 45,00 € = 37,19 €; comisión sobre 49,90 € = 1,00 €; materiales 21 €, 150 min × 12 € = 30 €, packaging 2,50 €.
+    const profit = 3719 - 2100 - 3000 - 100 - 250;
+    expect(v.collections).toEqual([expect.objectContaining({ key: 'organic-fusion', revenueCents: 3719, profitCents: profit, marginBp: ratioBp(profit, 3719) })]);
+    expect(v.channels.find((c) => c.key === 'tienda')).toMatchObject({ revenueCents: 3719, profitCents: profit });
+    expect(marginSummary(conEnvio, p)).toEqual({ marginBp: ratioBp(profit, 3719), sales: 1, uncosted: 0 });
+  });
+
+  it('la cuenta del periodo sí lo lleva en «Ventas de la tienda» (allí restan los gastos «Envíos» reales) y lo dice aparte', () => {
+    expect(v.account.find((r) => r.key === 'shop')!.cents).toBe(4124);
+    expect(v.notes.shippingChargedCents).toBe(405);
+    expect(v.kpis.revenueCents).toBe(4124);
   });
 });
 

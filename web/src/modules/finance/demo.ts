@@ -34,7 +34,7 @@ function empty(p: Period): FinanceView {
     account: ACCOUNT.map(([key]) => ({ key, cents: 0, bp: null, cost: key !== 'shop' && key !== 'customs' })),
     result: { cents: 0, bp: null }, labour: { minutes: 0, rateCents: 1200 }, methods: [], tax: null,
     collections: [], channels: [src('tienda', 'Tienda', false, 0, 0), src('customs', 'Customs', false, 0, 0)],
-    notes: { uncostedOrders: 0, materialPurchasesCents: 0, estimatedFees: true }, hasData: false,
+    notes: { uncostedOrders: 0, materialPurchasesCents: 0, shippingChargedCents: 0, estimatedFees: true }, hasData: false,
   };
 }
 
@@ -55,7 +55,7 @@ export function demoFinance(p: Period): FinanceView {
     tax: null,
     collections,
     channels: [src('tienda', 'Tienda', false, 1980 + 1290, 760 + 560), src('customs', 'Customs', false, 1600, 726)],
-    notes: { uncostedOrders: 0, materialPurchasesCents: 0, estimatedFees: true },
+    notes: { uncostedOrders: 0, materialPurchasesCents: 0, shippingChargedCents: 0, estimatedFees: true },
     hasData: true,
   };
 }

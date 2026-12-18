@@ -141,6 +141,30 @@ describe('margen real de un pedido', () => {
     expect(m.materialsCents).toBe(2100);
   });
 
+  it('el envío que paga el cliente es un paso: fuera del ingreso del margen (pedido de 45 € + 4,90 € de envío)', () => {
+    const m = orderMargin({ paidCents: 4990, refundedCents: 0, shippingChargedCents: 490, lines: [line(1)] }, { rateCents: 1200 });
+    // Base de 45,00 € = 37,19 €; base de 49,90 € = 41,24 €; el envío sin IVA, 4,05 €.
+    expect(m.revenueCents).toBe(3719);
+    expect(m.shippingChargedCents).toBe(405);
+    expect(m.vatCents).toBe(4990 - 4124);
+    // La comisión sí va sobre todo lo cobrado (envío incluido): 74,85 → 75 + 25.
+    expect(m.feeCents).toBe(100);
+    expect(m.profitCents).toBe(3719 - 2100 - 3000 - 100 - 250);
+    expect(m.marginBp).toBe(ratioBp(-1731, 3719));
+    // Sin el envío, el mismo pedido no sale con más margen por cobrar el envío.
+    const conEnvio = orderMargin({ paidCents: 4990, refundedCents: 0, lines: [line(1)] }, { rateCents: 1200 });
+    expect(conEnvio.revenueCents - m.revenueCents).toBe(405);
+  });
+
+  it('envío cobrado y reembolsos: el parcial baja primero las piezas; el que pasa de las piezas toca el envío; el total deja todo a 0', () => {
+    const parcial = orderMargin({ paidCents: 4990, refundedCents: 500, shippingChargedCents: 490, lines: [line(1)] });
+    expect(parcial).toMatchObject({ revenueCents: 3306, shippingChargedCents: 3711 - 3306 });
+    const casiTodo = orderMargin({ paidCents: 4990, refundedCents: 4600, shippingChargedCents: 490, lines: [line(1)] });
+    expect(casiTodo).toMatchObject({ revenueCents: 0, shippingChargedCents: 322, marginBp: null });
+    const total = orderMargin({ paidCents: 4990, refundedCents: 4990, shippingChargedCents: 490, lines: [line(1)] });
+    expect(total).toMatchObject({ revenueCents: 0, shippingChargedCents: 0, vatCents: 0, materialsCents: 0, feeCents: 100 });
+  });
+
   it('valida: céntimos enteros, reembolso ≤ cobrado', () => {
     expect(() => orderMargin({ paidCents: 1000, refundedCents: 2000, lines: [] })).toThrow(RangeError);
     expect(() => orderMargin({ paidCents: 10.5, refundedCents: 0, lines: [] })).toThrow(RangeError);

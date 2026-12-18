@@ -99,6 +99,7 @@ function Body({ v, title, label, demo }: { v: FinanceView; title: string; label:
                 <div className="pn-fin-notes">
                   <p className="pn-dim pn-small">Sin IVA (21 % incluido en los precios). Comisiones <strong>estimadas</strong> (≈ {String(PAYMENT_FEE_BP / 100).replace('.', ',')} % + {euros(PAYMENT_FEE_FIXED_CENTS)} por cobro, tarifa de tarjeta de Stripe) hasta guardar la real de cada cobro. Envíos: lo apuntado como gasto «Envíos»; el coste por pedido aún no se conoce («Sin dato»).</p>
                   {v.notes.uncostedOrders > 0 && <p className="pn-small pn-warn">{v.notes.uncostedOrders === 1 ? '1 pedido lleva' : `${v.notes.uncostedOrders} pedidos llevan`} piezas sin coste en el Market: su material y sus horas no restan. <Link href="/panel/market">Apunta el coste</Link>.</p>}
+                  {v.notes.shippingChargedCents > 0 && <p className="pn-dim pn-small">«Ventas de la tienda» incluye {eur(v.notes.shippingChargedCents)} sin IVA de envíos que paga el cliente. El margen por colección, por canal y el del Inicio no los cuentan: mientras no se guarde el coste real de cada envío, entran y salen.</p>}
                   {v.notes.materialPurchasesCents > 0 && <p className="pn-dim pn-small">Compras de material del periodo: {eur(v.notes.materialPurchasesCents)} sin IVA. No restan aquí: su coste entra en «Materiales» cuando se vende la pieza.</p>}
                 </div>
               </section>
@@ -173,7 +174,7 @@ function Sources({ v }: { v: FinanceView }) {
           </tbody>
         </table>
       </div>
-      <p className="pn-dim pn-small pn-pad">Margen de lo vendido tras materiales, horas de taller y comisiones (sin envíos ni gastos del mes). Los customs cuentan sus horas reales fichadas. En ámbar, por debajo del objetivo ({pct(MARGIN_TARGET_BP)}).</p>
+      <p className="pn-dim pn-small pn-pad">Margen de lo vendido tras materiales, horas de taller y comisiones (sin el envío que paga el cliente, que entra y sale, ni gastos del mes). Los customs cuentan sus horas reales fichadas. En ámbar, por debajo del objetivo ({pct(MARGIN_TARGET_BP)}).</p>
     </section>
   );
 }

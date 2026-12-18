@@ -75,22 +75,25 @@ export function margin(priceCents: Cents, cost: UnitCost, rates: Partial<Rates> 
 // Finanzas (12): margen REAL de lo vendido (un pedido de la tienda o un custom cobrado).
 // ---------------------------------------------------------------------------
 /**
- * Margen de una venta. Ingresos = base sin IVA de lo cobrado neto de reembolsos.
+ * Margen de una venta. Ingresos = base sin IVA de lo cobrado neto de reembolsos, SIN el envío que paga el cliente.
+ * shippingChargedCents: base sin IVA del envío cobrado. Mientras no se guarde el coste real de cada envío se trata como
+ *   un paso (entra y sale a Correos): no es ingreso del margen, ni tampoco coste. La cuenta del periodo sí lo suma a
+ *   las ventas, porque allí restan los gastos «Envíos» reales.
  * shippingCents: coste real del envío si se conoce; null = «Sin dato» (no resta: no se inventa).
  * costKnown: false si alguna pieza no tiene coste en el Market (esa línea no resta nada).
  */
 export type SaleMargin = {
-  revenueCents: Cents; vatCents: Cents; materialsCents: Cents; labourMinutes: number; labourCents: Cents; feeCents: Cents;
+  revenueCents: Cents; shippingChargedCents: Cents; vatCents: Cents; materialsCents: Cents; labourMinutes: number; labourCents: Cents; feeCents: Cents;
   packagingCents: Cents; shippingCents: Cents | null; profitCents: Cents; marginBp: BasisPoints | null; costKnown: boolean;
 };
 
 export type SaleLineCost = { quantity: number; cost: UnitCost | null };
 
-function sale(revenue: Cents, vat: Cents, materials: Cents, minutes: number, labour: Cents, fee: Cents, packaging: Cents,
+function sale(revenue: Cents, shippingCharged: Cents, vat: Cents, materials: Cents, minutes: number, labour: Cents, fee: Cents, packaging: Cents,
   shipping: Cents | null, costKnown: boolean): SaleMargin {
   const profit = revenue - materials - labour - fee - packaging - (shipping ?? 0);
   return {
-    revenueCents: revenue, vatCents: vat, materialsCents: materials, labourMinutes: minutes, labourCents: labour, feeCents: fee,
+    revenueCents: revenue, shippingChargedCents: shippingCharged, vatCents: vat, materialsCents: materials, labourMinutes: minutes, labourCents: labour, feeCents: fee,
     packagingCents: packaging, shippingCents: shipping, profitCents: profit, marginBp: revenue > 0 ? ratioBp(profit, revenue) : null, costKnown,
   };
 }
@@ -104,17 +107,23 @@ export function lineCost(l: SaleLineCost, rateCents: Cents = WORKSHOP_RATE_CENTS
 }
 
 /**
- * Pedido de la tienda: base de (cobrado − reembolsado) − materiales − horas previstas × tarifa − comisión − packaging − envío.
- *   · La comisión es la ESTIMADA (paymentFeeCents) sobre lo cobrado: Stripe no la devuelve al reembolsar.
+ * Pedido de la tienda: base de (cobrado − envío cobrado − reembolsado) − materiales − horas previstas × tarifa − comisión
+ * − packaging − envío.
+ *   · El envío que paga el cliente (shippingChargedCents, con IVA) no es ingreso del margen (ver SaleMargin). Un
+ *     reembolso parcial se descuenta primero de las piezas (lo prudente: el envío ya se pagó); solo lo que pase de
+ *     las piezas toca el envío.
+ *   · La comisión es la ESTIMADA (paymentFeeCents) sobre todo lo cobrado (envío incluido): Stripe no la devuelve al reembolsar.
  *   · Reembolso total: sin ingresos ni coste de producción (la pieza vuelve o no se llegó a hacer); la comisión se pierde.
  */
-export function orderMargin(o: { paidCents: Cents; refundedCents: Cents; lines: SaleLineCost[] }, rates: Partial<Rates> = {}, shippingCents: Cents | null = null): SaleMargin {
+export function orderMargin(o: { paidCents: Cents; refundedCents: Cents; shippingChargedCents?: Cents; lines: SaleLineCost[] }, rates: Partial<Rates> = {}, shippingCents: Cents | null = null): SaleMargin {
   const r = { ...DEFAULT_RATES, ...rates };
   const paid = whole(o.paidCents, 'cobrado'), refunded = whole(o.refundedCents, 'reembolsado');
   if (refunded > paid) throw new RangeError('el reembolso no puede pasar de lo cobrado');
   const net = paid - refunded;
   const refundedAll = paid > 0 && net === 0;
-  const base = baseCents(net, r.vatBp);
+  const productNet = Math.max(0, net - whole(o.shippingChargedCents ?? 0, 'envío cobrado'));
+  const gross = baseCents(net, r.vatBp);
+  const base = baseCents(productNet, r.vatBp);
   let materials = 0, minutes = 0, labour = 0, packaging = 0;
   if (!refundedAll) for (const l of o.lines) {
     const c = lineCost(l, r.rateCents);
@@ -122,7 +131,7 @@ export function orderMargin(o: { paidCents: Cents; refundedCents: Cents; lines: 
   }
   const fee = paid > 0 ? paymentFeeCents(paid, r) : 0;
   const known = refundedAll || (o.lines.length > 0 && o.lines.every((l) => l.cost != null));
-  return sale(base, net - base, materials, minutes, labour, fee, packaging, shippingCents == null ? null : whole(shippingCents, 'envío'), known);
+  return sale(base, gross - base, net - gross, materials, minutes, labour, fee, packaging, shippingCents == null ? null : whole(shippingCents, 'envío'), known);
 }
 
 /** Custom cobrado: base del precio − materiales de sus piezas − horas REALES fichadas × tarifa − comisión estimada − envío. */
@@ -131,7 +140,7 @@ export function customMargin(c: { quoteCents: Cents; materialsCents: Cents; minu
   const quote = whole(c.quoteCents, 'precio');
   const base = baseCents(quote, r.vatBp);
   const minutes = whole(c.minutes, 'minutos');
-  return sale(base, quote - base, whole(c.materialsCents, 'materiales'), minutes, labourCents(minutes, r.rateCents),
+  return sale(base, 0, quote - base, whole(c.materialsCents, 'materiales'), minutes, labourCents(minutes, r.rateCents),
     quote > 0 ? paymentFeeCents(quote, r) : 0, 0, shippingCents == null ? null : whole(shippingCents, 'envío'), true);
 }
 

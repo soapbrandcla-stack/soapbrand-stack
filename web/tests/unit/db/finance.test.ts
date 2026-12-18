@@ -124,8 +124,11 @@ describe('hechos del periodo → cuenta', () => {
     const p = parsePeriod('mes', TODAY.slice(0, 7), TODAY);
     const v = buildFinance({ ...f, orders: f.orders, customs: f.customs, expenses: f.expenses }, { ...p, from: RANGE[0]!, to: RANGE[1]! });
     const om = marginOfOrder(f.orders[0]!, 1200), cm = marginOfCustom(f.customs[0]!, 1200);
-    expect(om.revenueCents).toBe(baseCents(row.paid_amount_cents - 500));
-    expect(v.kpis.revenueCents).toBe(om.revenueCents + cm.revenueCents);
+    // El envío que paga el cliente (4,90 €) no es ingreso del margen; la cuenta sí lo lleva en las ventas.
+    expect(f.orders[0]!.shipping_cents).toBe(490);
+    expect(om.revenueCents).toBe(baseCents(row.paid_amount_cents - 500 - 490));
+    expect(om.revenueCents + om.shippingChargedCents).toBe(baseCents(row.paid_amount_cents - 500));
+    expect(v.kpis.revenueCents).toBe(om.revenueCents + om.shippingChargedCents + cm.revenueCents);
     expect(v.labour.minutes).toBe(45 + 240);
     expect(v.channels.find((c) => c.key === 'customs')!.revenueCents).toBe(baseCents(160000));
     expect(v.collections.map((c) => c.name)).toEqual(['FIRST SIGNAL']);

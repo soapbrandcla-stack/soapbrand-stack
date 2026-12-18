@@ -100,7 +100,7 @@ export function factsRange(p: Period): Range {
 // ---------------------------------------------------------------------------
 const unit = (c: CostFacts | null) => (c ? { materialsCents: c.materials_cents, minutes: c.minutes, packagingCents: c.packaging_cents } : null);
 export const marginOfOrder = (o: OrderFacts, rateCents: number): SaleMargin =>
-  orderMargin({ paidCents: o.paid_cents, refundedCents: o.refunded_cents, lines: o.lines.map((l) => ({ quantity: l.quantity, cost: unit(l.cost) })) }, { rateCents });
+  orderMargin({ paidCents: o.paid_cents, refundedCents: o.refunded_cents, shippingChargedCents: o.shipping_cents, lines: o.lines.map((l) => ({ quantity: l.quantity, cost: unit(l.cost) })) }, { rateCents });
 export const marginOfCustom = (c: CustomFacts, rateCents: number): SaleMargin =>
   customMargin({ quoteCents: c.quote_cents, materialsCents: c.material_cents, minutes: c.minutes }, { rateCents });
 
@@ -128,7 +128,8 @@ export type FinanceView = {
   tax: TaxEstimate | null;
   collections: SourceRow[];
   channels: SourceRow[];
-  notes: { uncostedOrders: number; materialPurchasesCents: Cents; estimatedFees: boolean };
+  /** shippingChargedCents: envíos que paga el cliente (sin IVA), dentro de «Ventas de la tienda» pero fuera de los márgenes. */
+  notes: { uncostedOrders: number; materialPurchasesCents: Cents; shippingChargedCents: Cents; estimatedFees: boolean };
   hasData: boolean;
 };
 
@@ -143,7 +144,9 @@ function account(s: Slice, rate: number) {
   const om = s.orders.map((o) => marginOfOrder(o, rate));
   const cm = s.customs.map((c) => marginOfCustom(c, rate));
   const all = [...om, ...cm];
-  const shop = sum(om, (m) => m.revenueCents), customs = sum(cm, (m) => m.revenueCents);
+  // En la cuenta, las ventas de la tienda llevan el envío cobrado: aquí sí restan los gastos «Envíos» reales.
+  const shippingCharged = sum(om, (m) => m.shippingChargedCents);
+  const shop = sum(om, (m) => m.revenueCents) + shippingCharged, customs = sum(cm, (m) => m.revenueCents);
   const revenue = shop + customs;
   const shippingExp = sum(s.expenses.filter((e) => e.category === 'envios'), expBase);
   const rest = s.expenses.filter((e) => e.category !== 'envios' && e.category !== 'materiales');
@@ -156,14 +159,14 @@ function account(s: Slice, rate: number) {
   const costs = cents.materials + cents.labour + cents.fees + cents.shipping + cents.fixed + cents.other;
   return {
     cents, revenue, costs, minutes: sum(all, (m) => m.labourMinutes),
-    uncosted: om.filter((m) => !m.costKnown).length,
+    uncosted: om.filter((m) => !m.costKnown).length, shippingCharged,
     purchases: sum(s.expenses.filter((e) => e.category === 'materiales'), expBase),
   };
 }
 
 const ACCOUNT_ORDER: AccountKey[] = ['shop', 'customs', 'materials', 'labour', 'fees', 'shipping', 'fixed', 'other'];
 
-/** Margen por colección (= drop) y por canal (tienda / customs). Sin envíos (sin dato) ni gastos del mes. */
+/** Margen por colección (= drop) y por canal (tienda / customs). Sin el envío que paga el cliente (es un paso) ni gastos del mes. */
 export function sources(s: Slice, rate: number): { collections: SourceRow[]; channels: SourceRow[] } {
   const by = new Map<string, { name: string; revenue: number; cost: number }>();
   let shopRev = 0, shopCost = 0;
@@ -232,12 +235,12 @@ export function buildFinance(f: FinanceFacts, p: Period): FinanceView {
     methods: methodRows(f, p),
     tax: taxEstimate(f, p),
     ...sources(s, f.rate_cents),
-    notes: { uncostedOrders: a.uncosted, materialPurchasesCents: a.purchases, estimatedFees: true },
+    notes: { uncostedOrders: a.uncosted, materialPurchasesCents: a.purchases, shippingChargedCents: a.shippingCharged, estimatedFees: true },
     hasData: s.orders.length + s.customs.length + s.expenses.length > 0,
   };
 }
 
-/** «Margen medio» del Inicio: beneficio / ingresos de lo vendido con coste completo (tras materiales, taller y comisiones). */
+/** «Margen medio» del Inicio: beneficio / ingresos de lo vendido con coste completo (tras materiales, taller y comisiones; sin el envío cobrado). */
 export function marginSummary(f: FinanceFacts, r: Range): { marginBp: BasisPoints; sales: number; uncosted: number } | null {
   const s = slice(f, r);
   const om = s.orders.map((o) => marginOfOrder(o, f.rate_cents));
