@@ -4,6 +4,7 @@ import { PieceCard } from '@/components/expediente/PieceCard';
 import { ESLOGAN, PARTE_DE_HORAS } from '@/data/expediente';
 import { marketItems } from '@/modules/catalog/market';
 import { getCatalog } from '@/modules/catalog/source';
+import { siteTexts } from '@/modules/content/site';
 import { siteUrl } from '@/lib/env';
 
 export const dynamic = 'force-dynamic';
@@ -11,7 +12,7 @@ export const metadata = { alternates: { canonical: '/' } };
 
 /* Portada Expediente. La lavandería pixel vive en /lavanderia. */
 export default async function Home() {
-  const view = await getCatalog();
+  const [view, t] = await Promise.all([getCatalog(), siteTexts()]);
   const market = marketItems(view).slice(0, 6);
   const next = view.visibleDrops().find((d) => ['llave', 'anunciado'].includes(view.phaseOf(d))) ?? null;
   const total = PARTE_DE_HORAS.reduce((s, r) => s + r.horas, 0);
@@ -25,9 +26,9 @@ export default async function Home() {
           <p className="x-mono">ASUNTO:</p>
           <div className="x-neon" role="img" aria-label={ESLOGAN}><i /></div>
           <h1>Ropa hecha a mano por alguien que odia hacer ropa.</h1>
-          <p className="x-lede">Piezas únicas o de pocas unidades. Sin reposición, sin ganas. Cuando se acaban, se archivan.</p>
+          {t['portada.entrada'] && <p className="x-lede">{t['portada.entrada']}</p>}
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12 }}>
-            <Link className="x-cta" href="/market">Ver lo que queda</Link>
+            <Link className="x-cta" href="/market">{t['portada.boton']}</Link>
             <Link className="x-ghost" href="/customs">Pedir un custom</Link>
           </div>
         </div>

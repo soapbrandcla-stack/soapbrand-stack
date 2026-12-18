@@ -2,6 +2,7 @@ import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { Foto } from '@/components/expediente/Foto';
 import { COLECCIONES, coleccion } from '@/data/colecciones';
+import { siteTexts } from '@/modules/content/site';
 
 export function generateStaticParams() {
   return COLECCIONES.map((c) => ({ slug: c.slug }));
@@ -15,11 +16,12 @@ export async function generateMetadata({ params }: { params: Promise<{ slug: str
 export default async function Coleccion({ params }: { params: Promise<{ slug: string }> }) {
   const c = coleccion((await params).slug);
   if (!c) notFound();
+  const intro = (await siteTexts())[`colecciones.${c.slug}`] ?? c.resumen;
   return (
     <>
       <p className="x-mono"><Link href="/colecciones">01 COLECCIONES</Link> · CARPETA {c.carpeta}</p>
       <h1 className="x-script" style={{ fontSize: 'clamp(64px, 10vw, 140px)', fontWeight: 400, lineHeight: 1 }}>{c.nombre}</h1>
-      <p className="x-lede">{c.resumen}</p>
+      {intro && <p className="x-lede">{intro}</p>}
       <section className="x-sec" aria-labelledby="piezas">
         <div className="x-head"><h2 id="piezas">Piezas</h2><Link className="x-mono" href="/customs">¿LA QUIERES A TU MEDIDA? →</Link></div>
         <div className="x-grid">

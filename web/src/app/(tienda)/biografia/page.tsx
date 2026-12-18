@@ -1,9 +1,12 @@
 import Link from 'next/link';
 import { PARTE_DE_HORAS } from '@/data/expediente';
+import { paragraphs } from '@/modules/content/domain';
+import { siteTexts } from '@/modules/content/site';
 
 export const metadata = { title: 'Biografía', description: 'Quién hace SOAPBRXND y por qué sigue haciéndolo, aunque no quiera.', alternates: { canonical: '/biografia' } };
 
-export default function Biografia() {
+export default async function Biografia() {
+  const t = await siteTexts();
   const total = PARTE_DE_HORAS.reduce((s, r) => s + r.horas, 0);
   return (
     <>
@@ -11,8 +14,7 @@ export default function Biografia() {
       <h1>Empleado del mes: <span className="x-red">nunca</span>.</h1>
       <div className="x-hero" style={{ borderBottom: 0, paddingTop: 24 }}>
         <div className="x-hero-main">
-          <p className="x-lede">SOAPBRXND es una marca de ropa hecha a mano, con diseños por encargo para eventos y piezas que ya han llevado famosos. Cada prenda sale de un taller pequeño y de una persona que la odia un poco más cada hora que pasa cosiéndola.</p>
-          <p className="x-lede">[BIOGRAFÍA PENDIENTE: nombre, de dónde viene, cómo empezó y con quién ha trabajado. Cuéntamela y la escribo con el mismo tono.]</p>
+          {paragraphs(t['bio.quienes']!).map((p) => <p key={p} className="x-lede">{p}</p>)}
           <div><Link className="x-cta" href="/customs">Encárgame algo (si te atreves)</Link></div>
         </div>
         <aside className="x-hours" aria-labelledby="horas-bio">
