@@ -12,7 +12,7 @@ El canvas agrupa el panel en tres bloques: *Operación* (pedidos, market, colecc
 |---|---|---|
 | 00 · Acceso | `/panel/acceso` | Hecho: email → código del correo → código de la app (TOTP). Alta del factor la primera vez. |
 | Componente · Menú | `src/components/panel/PanelNav.tsx` | Hecho, con las secciones por rol; las que faltan salen como «pronto». |
-| 01 · Inicio | `/panel` | Parcial: saludo, por preparar, customs abiertos, lo urgente (con pedidos a revisar), últimos pedidos, clientes. Ventas/margen esperan a Finanzas. |
+| 01 · Inicio | `/panel` | Parcial: saludo, por preparar, customs abiertos, lo urgente (con pedidos a revisar), últimos pedidos, clientes, ventas, taller y margen medio (solo el dueño). |
 | 07 · Customs · embudo | `/panel/customs` | Hecho: tablero por fases, filtro por tipo de cliente, vista lista, KPIs (en juego, cierre, ticket medio, plazo), perdidos del trimestre. |
 | 08 · Custom | `/panel/customs/[id]` | Hecho: fases, briefing, piezas con horas y material, conversación, presupuesto por líneas, señal y pendiente, rentabilidad real, mover/perder. |
 | — | `/panel/customs/nuevo` | Hecho. |
@@ -26,6 +26,7 @@ El canvas agrupa el panel en tres bloques: *Operación* (pedidos, market, colecc
 | 04 · Market y stock | `/panel/market` | Hecho (Fase 2): KPIs reales, pestañas En el Market / Agotadas (Archivo) / Borradores / Todas, filtro por colección, tabla (tarjetas en móvil) con tirada, stock por talla, precio, margen y estado, «Ajustar stock» (`?ajustar=1`). |
 | 05 · Pieza | `/panel/market/[slug]`, `/panel/market/nueva` | Hecho: fotos reales (subir, Mover antes/después, quitar), ficha, variantes con reservas vivas y vendidas, ajuste y movimientos de stock, coste y margen, vista previa de la tarjeta del Market, visibilidad. |
 | — | `/panel/<cualquier otra>` | 404 propia del panel (`[...resto]`) y `error.tsx` propios. |
+| 12 · Finanzas | `/panel/finanzas`, `/panel/finanzas/gastos`, `/panel/finanzas/exportar` | Hecho (Fase 2): cuenta del mes, trimestre o año con comparativa, cobros por método, aparta para impuestos, margen por colección y canal, gastos y CSV para la gestoría (solo el dueño). |
 | 06, 11–14 | — | Siguientes bloques (ver abajo). |
 
 Además: el formulario público `/customs` **guarda la solicitud en el CRM** (fase «Solicitud» del tablero) y sigue mandando el correo; basta con que una de las dos cosas funcione.
@@ -145,7 +146,7 @@ Migración `20261216140000_panel_drops.sql`. Reglas puras en `src/modules/drops/
 
 1. **Ventas** (`admin_home_sales`, dueño y tienda; el taller no ve dinero): por día de Madrid, lo cobrado en la tienda **neto de reembolsos** (los reembolsos cuentan el día del pago del pedido) y los customs cobrados (`quote_cents`, etapa «cobrado», por fecha de cobro). Con IVA. `buildSales()` (puro, con tests) arma hoy (pedidos y ticket medio), el mes contra **los mismos días del mes anterior** («▲ 18 % frente al 1–15 nov») y barras de 7 d, 30 d y 12 m con su reparto Tienda / Customs cobrados.
 2. El periodo se elige por enlace (`?ventas=7d|30d|12m`), sin JS; el gráfico es `role="img"` con el total en su etiqueta.
-3. **Margen medio**: «Pendiente de Finanzas», sin cifra (el canvas pone 58 %: no se inventa). Tampoco hay conversión (no hay analítica).
+3. **Margen medio** (solo el dueño): el real del mes en curso, con las reglas de Finanzas (ver «Finanzas (12)»); en demo, el 58 % del canvas. La tienda ya no ve la tarjeta. Tampoco hay conversión (no hay analítica).
 4. **Lo urgente** suma el próximo drop: «Sweet Temptation abre el 20 dic · 214 personas en lista de espera. Aviso sin programar.» con enlace al aviso.
 5. **Demo**: cifras del canvas (312 €, 4.870 €, ▲ 18 % frente a noviembre, barras). Las barras de 30 días del canvas suman 3.981 € pero su total dice 4.870 €: se respeta el total del canvas.
 
@@ -186,6 +187,44 @@ Migración `20261217090000_panel_taller.sql`. Reglas puras en `src/modules/works
 - «Piezas en cola» (brief y canvas de Inicio) frente a «órdenes por hacer» (esta spec): hoy la cifra cuenta órdenes sin llegar a «listo», sin mirar la cantidad. Falta decidir si debe sumar cantidades de lo que está en cola o cambiar la etiqueta.
 - Un fichaje abierto de alguien que ya no está (desactivado o borrado) bloquea «Dar por hecha»: hoy solo lo puede cerrar quien lo abrió. Propuesta: que el dueño pueda cerrar fichajes ajenos, auditado (necesita su botón).
 
+## Finanzas (12)
+
+Migración `20261218090000_panel_finanzas.sql`. Reglas puras en `src/modules/finance/margin.ts` (margen de una pieza, de un pedido y de un custom, reparto) y `domain.ts` (periodos, cuenta, comparativa, cobros por método, IVA del trimestre, margen por colección y canal, CSV), formulario en `forms.ts`, lecturas en `source.ts` (Supabase o demo) y escrituras en `actions.ts`. Pantallas: `/panel/finanzas` (KPIs, «Cuenta del mes», «Cobros por método», «Aparta para impuestos», «Margen por colección y por canal»), `/panel/finanzas/gastos` (lista, alta, edición y borrado) y `/panel/finanzas/exportar` (CSV para la gestoría).
+
+### Decisiones
+
+1. **Solo el dueño** (`require_role(['dueno'])`, aal2 y staff activo). La tienda y el taller no ven la sección ni el margen de Inicio; las funciones les dan `forbidden`, y `anon` no tiene permiso. La tabla `expenses` tiene RLS y ningún permiso directo: todo por funciones (`admin_finance`, `admin_expenses`, `admin_expense_save`, `admin_expense_delete`, `admin_finance_export`), cada una en el test parametrizado de permisos.
+2. **Todo en céntimos y sin IVA.** El IVA es siempre el 21 % incluido: base = round(importe / 1,21) (medio al par). Ingresos, costes y margen se cuentan sin IVA: el IVA no es del estudio.
+3. **Margen de un pedido** (`orderMargin`): ingreso = lo cobrado menos lo reembolsado, sin IVA − materiales y packaging de `product_costs` − horas de `product_costs` × `settings.workshop_rate_cents` − comisión de pasarela − envío. La comisión se calcula sobre lo **cobrado** (Stripe no la devuelve al reembolsar); un pedido reembolsado entero no tiene ingreso ni coste de producción, pero sí la comisión. Un pedido con alguna línea sin coste cuenta como «sin coste» y la pantalla lo avisa. Los costes son los de hoy de cada pieza (no hay histórico).
+4. **Margen de un custom** (`customMargin`, etapa «cobrado», por fecha de cobro): presupuesto sin IVA − materiales de sus piezas − horas **reales** (lo fichado en el Taller más las horas sin pieza, `workshop_hours_unassigned`) × tarifa − comisión estimada − envío.
+5. **Comisión de pasarela estimada**: 1,5 % + 0,25 € por cobro (`paymentFeeCents`, la misma de Market). Hoy no se guarda la comisión real de Stripe: la pantalla la marca «estimada (≈ 1,5 % + 0,25 €)».
+6. **Envío**: el coste real de cada envío no se guarda («Sin dato» por pedido: no se inventa). En la cuenta, «Envíos y packaging» = packaging de las piezas + gastos de la categoría «envíos» del periodo.
+7. **Gastos** (`expenses`): fecha, concepto, categoría (estudio, web, software, materiales, envíos, otros), importe con IVA, IVA soportado (vacío = 21 % incluido; nunca más que el importe), proveedor opcional y «fijo mensual». Fechas de 2000 a un año vista. Alta, edición y borrado (con casilla de confirmación) solo del dueño, y cada uno en `private.audit` con antes/después (`expense_create`, `expense_save`, `expense_delete`). En la cuenta cuentan sin IVA: los fijos en «Fijos (estudio, web, software)», el resto en «Otros gastos». Los de **materiales** no restan (el material ya entra por pieza vendida; restarlo también lo contaría dos veces): la pantalla dice cuánto se compró.
+8. **Periodo** (`?periodo=mes|trimestre|ano&ref=AAAA-MM`, sin JS): mes, trimestre o año natural de Madrid, con flechas al anterior y al siguiente (no al futuro). Uno inválido, futuro o anterior a 2020 vuelve al mes en curso. La función SQL rechaza periodos al revés o de más de 800 días (`invalid_period`).
+9. **Comparativa** con el periodo anterior **entero** (diciembre frente a noviembre, 4.º frente a 3.er trimestre): «▲ 18 % frente a noviembre», «= igual que…», «Sin ingresos en…».
+10. **Cobros por método**: tarjeta (con Apple Pay y Google Pay), PayPal y Link. Sin Bizum. El método se guarda desde el webhook de Stripe (`charge.succeeded` → `orders_payment_method_from_stripe`, solo `service_role`, idempotente con `stripe_events`, auditado); los pedidos de antes, los de otro método y los customs (se cobran fuera de Stripe) salen en «Sin dato», con su explicación. Importes con IVA, netos de reembolsos.
+11. **Aparta para impuestos**: IVA repercutido (pedidos y customs cobrados del trimestre del periodo) − IVA soportado (gastos del trimestre). «Es una estimación: la cifra final la da tu gestoría.» Si sale negativo, la pantalla dice que sale a compensar.
+12. **Margen por colección y por canal**: colección = el drop de cada pieza; ingreso y comisión de cada pedido se reparten entre sus líneas por importe (resto mayor, `allocate`). Canales: Tienda (todas las colecciones) y Customs. En ámbar si baja del 55 % (`MARGIN_TARGET_BP`).
+13. **Exportar para la gestoría** (`gestoria-2026-12.csv`, `-2026-T4`, `-2026`): ingresos (pedidos y customs cobrados: fecha, referencia, base, IVA, total, reembolsado) y gastos (con categoría, proveedor y fijo), ordenados por fecha y con totales. Sin datos personales de clientes. `;`, BOM y CRLF, celdas a prueba de fórmulas (`csvCell`). Cada descarga queda en el registro (`finance_export`, con el periodo y cuántas filas).
+14. **Inicio · «Margen medio»**: el de los pedidos y customs cobrados del mes en curso, con el mismo cálculo (`marginSummary`), solo para el dueño, con enlace a Finanzas. Cuenta solo las ventas con coste; si no hay ninguna, «Sin ventas»; si falla la lectura, «Sin cifra» (Inicio no se cae).
+15. **Market**: ya usaba `margin()` de `margin.ts` con la misma comisión y tarifa; no cambia.
+
+### Desviaciones del canvas
+
+- **Bizum**: el canvas tiene «Bizum 1.510 € · 31 %». El dueño lo quitó: la fila no sale y su importe **no se reparte** entre los demás, así que en la demo los métodos suman 3.360 € (69 %) y una nota lo explica.
+- El canvas no dice si sus cifras llevan IVA. Aquí todo va sin IVA; la demo enseña las cifras del canvas tal cual (4.870 €, 2.046 €, 2.824 €, 58 %).
+- «Aparta para impuestos» en demo dice «[IMPORTE] €»: el canvas no da cifra y no se inventa.
+- La demo enseña diciembre en el mes, el 4.º trimestre y 2026 (no hay más datos del diseño); los demás periodos salen vacíos («Nada»). El CSV de la demo sale de los pedidos de ejemplo de Pedidos.
+- El canvas no dibuja la lista de gastos ni su formulario: se hacen con los mismos bloques.
+
+### Supuestos que conviene confirmar
+
+- La comisión real de Stripe (`balance_transaction.fee`) no se guarda todavía: el margen usa la estimada. Guardarla pide leer la transacción de saldo de cada cobro (otra llamada a Stripe) y una columna; queda para la siguiente vuelta.
+- El coste real de cada envío tampoco se guarda (la etiqueta no se compra desde la web); por ahora entra como gasto «envíos» del periodo.
+- La rentabilidad de la ficha del custom (`profitability()` del CRM) sigue con el precio con IVA y sin comisión; Finanzas usa base sin IVA y comisión. Conviene unificarla (cambia lo que ve la ficha).
+- Los costes de las piezas son los de hoy: si cambian, cambia el margen de ventas pasadas.
+- Los customs se cobran fuera de Stripe: entran en «Sin dato» en los métodos y con comisión estimada en el margen.
+
 ## Supuestos que conviene confirmar
 
 - Acceso en **tres pasos** (código por correo y luego código de app). El canvas dibuja email → código de app; Supabase necesita un primer factor, y con código por correo no hay contraseñas que guardar.
@@ -195,8 +234,8 @@ Migración `20261217090000_panel_taller.sql`. Reglas puras en `src/modules/works
 
 ## Puesta en marcha (cuando toque, en un proyecto de prueba)
 
-1. Ejecutar `web/supabase/migrations/20261216090000_panel_crm.sql` después de la de la tienda, y luego `20261216120000_panel_pedidos.sql`, `20261216130000_panel_market.sql`, `20261216140000_panel_drops.sql` y `20261217090000_panel_taller.sql`. La de drops crea el bucket público `productos` (4 MB, solo WebP) y sus políticas si existe el esquema `storage` (en Supabase, siempre); si no, crear el bucket a mano con esos datos.
-   En Stripe (modo prueba), añadir al endpoint del webhook los eventos `refund.created`, `refund.updated`, `refund.failed` y `charge.refunded`.
+1. Ejecutar `web/supabase/migrations/20261216090000_panel_crm.sql` después de la de la tienda, y luego `20261216120000_panel_pedidos.sql`, `20261216130000_panel_market.sql`, `20261216140000_panel_drops.sql`, `20261217090000_panel_taller.sql` y `20261218090000_panel_finanzas.sql`. La de drops crea el bucket público `productos` (4 MB, solo WebP) y sus políticas si existe el esquema `storage` (en Supabase, siempre); si no, crear el bucket a mano con esos datos.
+   En Stripe (modo prueba), añadir al endpoint del webhook los eventos `refund.created`, `refund.updated`, `refund.failed`, `charge.refunded` y `charge.succeeded` (este último guarda el método de pago para Finanzas).
 2. Supabase → *Auth → Providers → Email*: activar, desactivar «Allow new users to sign up» y poner en la plantilla del correo el código (`{{ .Token }}`).
 3. Supabase → *Auth → Multi-Factor*: activar TOTP. Opcional: time-box de sesión a 12 h.
 4. Crear los usuarios del equipo en *Auth → Users* y darles rol: `insert into public.staff (user_id, name, role) values ('<uuid>', 'Albert', 'dueno');`
@@ -210,5 +249,5 @@ Migración `20261217090000_panel_taller.sql`. Reglas puras en `src/modules/works
 ## Siguientes bloques (propuesta)
 
 1. **Operación**: ~~Pedidos~~ (hecho, ver «Pedidos (02–03)»), ~~Market y stock~~ (hecho, ver «Market y Pieza (04–05)»), ~~Colecciones y drops~~ (hecho, ver «Colecciones y drops (06)»). Siguiente: envío real del aviso a la lista de espera (Resend; la confirmación, la baja con un clic y el enlace firmado ya existen).
-2. **Control**: ~~Taller~~ (hecho, ver «Taller (11)»). Siguiente: Finanzas (gastos, comisiones, margen por colección), Contenido web, Ajustes y equipo (invitar, roles, tarifas).
+2. **Control**: ~~Taller~~ (hecho, ver «Taller (11)»), ~~Finanzas~~ (hecho, ver «Finanzas (12)»; falta guardar la comisión real de Stripe). Siguiente: Contenido web, Ajustes y equipo (invitar, roles, tarifas).
 3. CRM, segunda vuelta: enlace de pago de la señal, PDF de presupuesto, correos a segmentos solo con consentimiento, arrastre en el tablero.
