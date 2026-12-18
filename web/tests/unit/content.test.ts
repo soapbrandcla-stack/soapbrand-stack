@@ -1,0 +1,197 @@
+/*
+ * Contenido web (13): reglas puras de los textos de la tienda (lista cerrada de
+ * claves, texto plano, límites, recorte de espacios, obligatorios), estado de
+ * cada sección y lectura del formulario. Lo mismo se repite en SQL
+ * (tests/unit/db/content.test.ts comprueba que coinciden).
+ */
+import { describe, expect, it } from 'vitest';
+import {
+  CONTENT_FIELDS, CONTENT_SECTIONS, EDITABLE_KEYS, cleanText, fieldOf, mergeTexts, paragraphs, parseSection, sectionOf, sectionView, sectionWhen,
+  textLength, validateText, type ContentRow,
+} from '@/modules/content/domain';
+import { readSection } from '@/modules/content/forms';
+import { ESLOGAN } from '@/data/expediente';
+import { COLECCIONES } from '@/data/colecciones';
+
+const fd = (o: Record<string, string>) => {
+  const f = new FormData();
+  for (const [k, v] of Object.entries(o)) f.set(k, v);
+  return f;
+};
+
+describe('secciones y campos (canvas Contenido.dc.html)', () => {
+  it('las 8 secciones del canvas, en su orden y con sus nombres', () => {
+    expect(CONTENT_SECTIONS.map((s) => [s.id, s.label])).toEqual([
+      ['portada', 'Portada'], ['colecciones', 'Colecciones'], ['bio', 'Biografía'], ['grafico', 'Diseño gráfico'],
+      ['archivo', 'Archivo'], ['customs', 'Customs'], ['micro', 'Botones y errores'], ['legal', 'Legales'],
+    ]);
+    expect(sectionOf('micro').title).toBe('Botones, errores y vacíos');
+  });
+
+  it('etiquetas y pistas literales del canvas', () => {
+    const portada = sectionOf('portada').fields;
+    expect(portada.map((f) => [f.label, f.hint])).toEqual([
+      ['Eslogan del neón', 'Es un SVG: cambiarlo pide un neón nuevo.'],
+      ['Texto de entrada', 'Máx. 140 caracteres.'],
+      ['Botón principal', 'Lleva al Market.'],
+    ]);
+    expect(sectionOf('micro').fields.map((f) => f.label)).toEqual(['Bolsa vacía', 'Error 404', 'Error de pago']);
+    expect(fieldOf('micro.pago')!.hint).toBe('Pago: siempre claro y sin bromas.');
+    expect(sectionOf('customs').fields.map((f) => f.hint)).toEqual(['El formulario crea una solicitud en Customs.', 'Confirmación en pantalla.']);
+  });
+
+  it('los valores por defecto son los textos que hoy tiene la tienda en el código', () => {
+    expect(fieldOf('portada.eslogan')!.fallback).toBe(ESLOGAN);
+    expect(fieldOf('portada.boton')!.fallback).toBe('Ver lo que queda');
+    expect(fieldOf('colecciones.organic-fusion')!.fallback).toBe(COLECCIONES.find((c) => c.slug === 'organic-fusion')!.resumen);
+    expect(fieldOf('colecciones.sweet-temptation')!.fallback).toBe(COLECCIONES.find((c) => c.slug === 'sweet-temptation')!.resumen);
+    expect(fieldOf('micro.bolsa-vacia')!.fallback).toBe('Todavía no hay nada dentro.');
+    expect(fieldOf('customs.enviado')!.fallback).toBe('Recibido. Lo leeré cuando me recupere. Te escribo a tu email.');
+  });
+
+  it('cada valor por defecto cumple sus propias reglas (la tienda no se rompe con lo de siempre)', () => {
+    for (const f of CONTENT_FIELDS.filter((x) => !x.readOnly)) {
+      expect(validateText(f.key, f.fallback), f.key).toEqual({ ok: true, value: f.fallback });
+    }
+  });
+
+  it('el eslogan del neón es de solo lectura y los legales no se editan aquí', () => {
+    expect(fieldOf('portada.eslogan')!.readOnly).toBe(true);
+    expect(EDITABLE_KEYS).not.toContain('portada.eslogan');
+    expect(sectionOf('legal').fields).toEqual([]);
+    expect(sectionOf('legal').legal!.map((l) => l.href)).toContain('/legal/condiciones');
+    expect(EDITABLE_KEYS.every((k) => !k.startsWith('legal.'))).toBe(true);
+  });
+
+  it('lista cerrada de claves editables', () => {
+    expect(EDITABLE_KEYS).toEqual([
+      'portada.entrada', 'portada.boton', 'colecciones.organic-fusion', 'colecciones.sweet-temptation', 'bio.quienes', 'grafico.intro',
+      'archivo.intro', 'customs.llamada', 'customs.enviado', 'micro.bolsa-vacia', 'micro.404', 'micro.pago',
+    ]);
+  });
+
+  it('una sección desconocida cae en Portada', () => {
+    expect(parseSection('nada').id).toBe('portada');
+    expect(parseSection(undefined).id).toBe('portada');
+    expect(parseSection('micro').id).toBe('micro');
+  });
+});
+
+describe('cleanText: recorte de espacios', () => {
+  it('una línea: espacios y saltos de línea seguidos se quedan en uno y se recortan los bordes', () => {
+    expect(cleanText('portada.boton', '  Ver   lo\n que\tqueda  ')).toBe('Ver lo que queda');
+  });
+  it('varios párrafos (biografía): se respetan los párrafos y se limpian los espacios de cada línea', () => {
+    expect(cleanText('bio.quienes', '  Uno  dos \r\n\r\n\r\n\r\n  Tres\t  cuatro  \n')).toBe('Uno dos\n\nTres cuatro');
+  });
+});
+
+describe('validateText: reglas por campo (repetidas en SQL)', () => {
+  it('clave fuera de la lista o de solo lectura', () => {
+    expect(validateText('portada.titulo', 'Hola')).toEqual({ ok: false, error: 'unknown_content' });
+    expect(validateText('portada.eslogan', 'Otro neón')).toEqual({ ok: false, error: 'unknown_content' });
+    expect(validateText('legal.condiciones', 'Texto')).toEqual({ ok: false, error: 'unknown_content' });
+  });
+  it('sin HTML ni entidades: solo texto plano', () => {
+    for (const bad of ['<b>Hola</b>', 'Hola <script>alert(1)</script>', 'a</p>', '<!-- x -->', 'Ver &amp; comprar', 'x&#60;y', '<img src=x onerror=1>']) {
+      expect(validateText('portada.entrada', bad), bad).toEqual({ ok: false, error: 'content_html' });
+    }
+    // Signos sueltos sí: no son etiquetas.
+    expect(validateText('portada.entrada', 'Precio < 100 € & envío > 0, <3')).toEqual({ ok: true, value: 'Precio < 100 € & envío > 0, <3' });
+  });
+  it('sin caracteres de control', () => {
+    expect(validateText('portada.entrada', 'Hola\u0007')).toEqual({ ok: false, error: 'content_html' });
+  });
+  it('140 caracteres como mucho en «Texto de entrada» (cuenta letras, no bytes)', () => {
+    expect(validateText('portada.entrada', 'ñ'.repeat(140)).ok).toBe(true);
+    expect(validateText('portada.entrada', 'ñ'.repeat(141))).toEqual({ ok: false, error: 'content_too_long' });
+    expect(textLength('🧼a')).toBe(2);
+    expect(fieldOf('portada.entrada')!.max).toBe(140);
+  });
+  it('límite razonable en cada campo', () => {
+    for (const f of CONTENT_FIELDS.filter((x) => !x.readOnly)) {
+      expect(f.max, f.key).toBeGreaterThanOrEqual(30);
+      expect(f.max, f.key).toBeLessThanOrEqual(1500);
+      expect(validateText(f.key, 'x'.repeat(f.max + 1)), f.key).toEqual({ ok: false, error: 'content_too_long' });
+    }
+  });
+  it('obligatorios: no pueden quedar vacíos (el error de pago, el primero)', () => {
+    expect(validateText('micro.pago', '   ')).toEqual({ ok: false, error: 'content_required' });
+    expect(validateText('portada.boton', '')).toEqual({ ok: false, error: 'content_required' });
+    expect(fieldOf('micro.pago')!.required).toBe(true);
+    expect(fieldOf('micro.pago')!.warning).toBe('Pago: siempre claro y sin bromas');
+  });
+  it('opcionales: vacío vale (la tienda no pinta ese párrafo)', () => {
+    expect(validateText('grafico.intro', '  ')).toEqual({ ok: true, value: '' });
+    expect(fieldOf('grafico.intro')!.required).toBe(false);
+  });
+});
+
+describe('textos que pinta la tienda', () => {
+  it('lo publicado manda; sin publicar, los del código', () => {
+    const t = mergeTexts({ 'portada.boton': 'Ver el Market' });
+    expect(t['portada.boton']).toBe('Ver el Market');
+    expect(t['micro.404']).toBe(fieldOf('micro.404')!.fallback);
+  });
+  it('ignora claves fuera de la lista, valores que no son texto y valores que ya no cumplen las reglas', () => {
+    const t = mergeTexts({ 'portada.titulo': 'x', 'micro.pago': '', 'portada.boton': 42, 'portada.entrada': '<b>no</b>' } as Record<string, unknown>);
+    expect(t).not.toHaveProperty('portada.titulo');
+    expect(t['micro.pago']).toBe(fieldOf('micro.pago')!.fallback);
+    expect(t['portada.boton']).toBe('Ver lo que queda');
+    expect(t['portada.entrada']).toBe(fieldOf('portada.entrada')!.fallback);
+  });
+  it('un opcional publicado vacío se queda vacío', () => {
+    expect(mergeTexts({ 'grafico.intro': '' })['grafico.intro']).toBe('');
+  });
+  it('párrafos: separados por una línea en blanco', () => {
+    expect(paragraphs('Uno\nsigue\n\nDos')).toEqual(['Uno\nsigue', 'Dos']);
+    expect(paragraphs('')).toEqual([]);
+  });
+});
+
+describe('estado de una sección', () => {
+  const now = new Date('2026-12-18T12:00:00Z');
+  const row = (key: string, o: Partial<ContentRow> = {}): ContentRow => ({
+    key, published: null, draft: null, published_at: null, published_by: null, draft_at: null, draft_by: null, ...o,
+  });
+
+  it('sin filas: «Publicado» con los textos del código', () => {
+    const v = sectionView(sectionOf('portada'), []);
+    expect(v.state).toEqual({ label: 'Publicado', tone: 'ok' });
+    expect(v.fields.find((f) => f.key === 'portada.boton')).toMatchObject({ value: 'Ver lo que queda', live: 'Ver lo que queda', draft: false });
+  });
+
+  it('con un borrador: «Borrador sin publicar» y el campo enseña el borrador y lo que hay en la web', () => {
+    const v = sectionView(sectionOf('portada'), [row('portada.boton', { draft: 'Ver el Market', draft_at: '2026-12-17T10:00:00Z', draft_by: 'Tienda' })]);
+    expect(v.state).toEqual({ label: 'Borrador sin publicar', tone: 'warn' });
+    expect(v.drafts).toBe(1);
+    expect(v.fields.find((f) => f.key === 'portada.boton')).toMatchObject({ value: 'Ver el Market', live: 'Ver lo que queda', draft: true });
+  });
+
+  it('legales: «Sin bromas»', () => {
+    expect(sectionView(sectionOf('legal'), []).state).toEqual({ label: 'Sin bromas', tone: 'warn' });
+  });
+
+  it('cuándo se cambió: lo último publicado o guardado de la sección', () => {
+    expect(sectionWhen(sectionOf('micro'), [row('micro.404', { published_at: '2026-12-17T09:00:00Z' })], now)).toBe('Ayer');
+    expect(sectionWhen(sectionOf('micro'), [row('micro.404', { published_at: '2026-12-10T09:00:00Z', draft_at: '2026-12-16T09:00:00Z' })], now)).toBe('Hace 2 días');
+    expect(sectionWhen(sectionOf('micro'), [row('portada.boton', { published_at: '2026-12-18T09:00:00Z' })], now)).toBe('Sin cambios');
+    expect(sectionWhen(sectionOf('legal'), [], now)).toBe('Fuera del panel');
+  });
+});
+
+describe('readSection: formulario de una sección', () => {
+  it('lee solo los campos editables de la sección, limpios', () => {
+    const r = readSection(fd({ 'portada.entrada': '  Hola  mundo ', 'portada.boton': 'Ver lo que queda', 'portada.eslogan': 'otro', 'micro.pago': 'x' }), sectionOf('portada'));
+    expect(r).toEqual({ ok: true, data: [{ key: 'portada.entrada', value: 'Hola mundo' }, { key: 'portada.boton', value: 'Ver lo que queda' }] });
+  });
+  it('se salta lo que no viene en el formulario', () => {
+    expect(readSection(fd({ 'portada.boton': 'Ir' }), sectionOf('portada'))).toEqual({ ok: true, data: [{ key: 'portada.boton', value: 'Ir' }] });
+  });
+  it('el primer campo que no vale corta, con su clave', () => {
+    expect(readSection(fd({ 'micro.bolsa-vacia': 'Vacía', 'micro.pago': '  ' }), sectionOf('micro'))).toEqual({ ok: false, error: 'content_required', key: 'micro.pago' });
+  });
+  it('legales: nada que leer', () => {
+    expect(readSection(fd({ 'legal.condiciones': 'x' }), sectionOf('legal'))).toEqual({ ok: true, data: [] });
+  });
+});
