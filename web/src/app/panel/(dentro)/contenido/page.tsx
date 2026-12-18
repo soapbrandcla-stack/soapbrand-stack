@@ -38,7 +38,7 @@ function Field({ f, error }: { f: FieldView; error?: string }) {
       {f.warning && <p className="pn-note is-warn pn-small" role="note">{f.warning}</p>}
       <textarea id={`f-${id}`} name={f.key} className="pn-in" defaultValue={f.value} rows={f.multiline ? 8 : 3} maxLength={f.max}
         required={f.required} aria-describedby={described} aria-invalid={msg ? true : undefined} />
-      <span className="pn-dim pn-xsmall" id={`h-${id}`}>{f.hint} Hasta {f.max} caracteres{f.multiline ? '; una línea en blanco separa párrafos' : ''}.</span>
+      <span className="pn-dim pn-xsmall" id={`h-${id}`}>{f.hint}{/caracteres/.test(f.hint) ? '' : ` Hasta ${f.max} caracteres.`}{f.multiline ? ' Una línea en blanco separa los párrafos.' : ''}</span>
       {f.draft && (
         <p className="pn-xsmall pn-ct-live" id={`d-${id}`}>
           <span className="pn-chip is-warn">Borrador</span>{' '}

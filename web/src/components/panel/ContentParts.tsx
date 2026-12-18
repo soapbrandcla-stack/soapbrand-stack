@@ -22,7 +22,7 @@ export function SectionNav({ current, when }: { current: ContentSection; when: R
 /** Pastillas para cambiar de sección sin salir de la página (historial, vista previa). */
 export function SectionPills({ current, base, label }: { current: ContentSection; base: string; label: string }) {
   return (
-    <nav aria-label={label} className="pn-pills">
+    <nav aria-label={label} className="pn-pills pn-ct-pills">
       {CONTENT_SECTIONS.map((s) => (
         <Link key={s.id} className="pn-pill" href={`${base}?seccion=${s.id}`} aria-current={s.id === current.id ? 'true' : undefined}>{s.label}</Link>
       ))}

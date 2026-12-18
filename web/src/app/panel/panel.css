@@ -461,7 +461,7 @@ a.pn-piece:hover .pn-piece-name { color: var(--pn-neon); }
 .pn-ct-ctas { display: flex; flex-wrap: wrap; gap: 12px; }
 .pn-ct-shop .x-cta:hover { background: var(--neon); }
 @media (max-width: 599px) {
-  .pn-ct-revert { min-height: 44px; }
+  .pn-ct-revert, .pn-ct-pills .pn-pill { min-height: 44px; }
 }
 
 /* Va al final para ganar a las reglas de base (mismo peso, orden posterior). */
