@@ -8,6 +8,7 @@ import {
 } from '@/modules/crm/domain';
 import { getCustom } from '@/modules/crm/source';
 import { requireStaff } from '@/modules/panel/auth';
+import { PHASE_LABEL, workCode, type Phase } from '@/modules/workshop/domain';
 
 export const metadata = { title: 'Custom' };
 
@@ -109,12 +110,14 @@ export default async function Custom({ params, searchParams }: { params: Promise
                           <input className="pn-in is-name" name={`pieza_${i}`} defaultValue={it.name} aria-label={`Pieza ${i + 1}`} maxLength={160} />
                         </td>
                         <td>
-                          <select className="pn-in" name={`estado_${i}`} defaultValue={it.status} aria-label={`Estado de la pieza ${i + 1}`}>
+                          <select className="pn-in" name={`estado_${i}`} defaultValue={it.status} aria-label={`Estado de la pieza ${i + 1}`} disabled={it.workshop}
+                            title={it.workshop ? 'Lo pone el Taller con sus órdenes de trabajo' : undefined}>
                             {(Object.keys(ITEM_STATUS_LABEL) as ItemStatus[]).map((s) => <option key={s} value={s}>{ITEM_STATUS_LABEL[s]}</option>)}
                           </select>
                         </td>
                         <td><input className="pn-in" name={`previstas_${i}`} inputMode="decimal" defaultValue={it.name ? String(it.hours_planned) : ''} aria-label={`Horas previstas ${i + 1}`} /></td>
-                        <td><input className="pn-in" name={`reales_${i}`} inputMode="decimal" defaultValue={it.name ? String(it.hours_real) : ''} aria-label={`Horas reales ${i + 1}`} /></td>
+                        <td><input className="pn-in" name={`reales_${i}`} inputMode="decimal" defaultValue={it.name ? String(it.hours_real) : ''} readOnly={it.workshop}
+                          aria-label={`Horas reales ${i + 1}${it.workshop ? ', fichadas en el Taller' : ''}`} /></td>
                         <td><input className="pn-in" name={`material_${i}`} inputMode="decimal" defaultValue={it.name ? eurIn(it.material_cents) : ''} aria-label={`Material ${i + 1}`} /></td>
                       </tr>
                     ))}
@@ -124,6 +127,12 @@ export default async function Custom({ params, searchParams }: { params: Promise
               {readOnly
                 ? <p className="pn-dim pn-small">{gone ? 'Cliente borrado: el encargo ya no se edita.' : 'Encargo cobrado: cerrado.'}</p>
                 : <p className="pn-dim pn-small">Para quitar una pieza, borra su nombre. Las filas vacías no se guardan.</p>}
+              {(c.work_orders?.length ?? 0) > 0 && (
+                <p className="pn-dim pn-small">
+                  En el Taller: {c.work_orders!.map((w) => `${workCode(w.number)} ${w.title} (${PHASE_LABEL[w.phase as Phase] ?? w.phase})`).join(' · ')}.
+                  Las piezas con órdenes toman su estado y sus horas reales de lo fichado{Number(c.workshop_hours_unassigned ?? 0) > 0 ? `; ${fmtHours(Number(c.workshop_hours_unassigned))} más fichadas en órdenes del encargo sin pieza cuentan en la rentabilidad` : ''}.
+                </p>
+              )}
               {!readOnly && <button className="pn-btn" type="submit">Guardar piezas</button>}
               </fieldset>
             </form>

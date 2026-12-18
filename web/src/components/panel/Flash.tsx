@@ -33,6 +33,13 @@ const AVISOS: Record<string, string> = {
   aviso_programado: 'Aviso guardado con su fecha prevista. El envío real no está activo: no saldrá ningún correo.',
   prueba_no_enviada: 'El envío real no está activo todavía: no se ha mandado ninguna prueba. Revisa la vista previa de abajo.',
   quitado_lista: 'Quitado de la lista de espera de este drop. Queda apuntado en el registro y en el historial de su ficha.',
+  orden_creada: 'Orden de trabajo abierta. Está en «En cola».',
+  orden_hecha: 'Orden hecha: sale del tablero. Queda en el historial.',
+  fichaje_empezado: 'Fichaje en marcha. Cuando acabes, «Terminar».',
+  fichaje_terminado: 'Fichaje terminado y apuntado.',
+  fichaje_apuntado: 'Horas apuntadas.',
+  material_creado: 'Material añadido.',
+  stock_material: 'Stock del material ajustado. Queda apuntado con su motivo.',
 };
 
 const ERRORES: Record<string, string> = {
@@ -123,6 +130,24 @@ const ERRORES: Record<string, string> = {
   drop_archived: 'El drop ya está en el Archivo: no se generan llaves.',
   unknown_batch: 'Ese lote no existe.',
   invalid_notice: 'El asunto va de 1 a 120 caracteres y la fecha prevista tiene que entenderse.',
+  // Taller
+  unknown_work_order: 'Esa orden de trabajo no existe.',
+  invalid_work_order: 'Revisa la orden: título, cantidad (de 1 a 999) y horas previstas (como 2,5).',
+  invalid_origin: 'Elige de la lista de dónde sale el trabajo: un pedido pagado, un custom en marcha o una pieza para reponer.',
+  invalid_phase: 'Esa fase no existe.',
+  work_done: 'La orden ya está hecha: no se toca ni se ficha en ella.',
+  ready_first: 'Para darla por hecha, primero tiene que estar en «Listo para enviar».',
+  time_open: 'Ya tienes un fichaje en marcha. Termínalo antes de empezar otro.',
+  no_open_time: 'No tienes ningún fichaje en marcha en esta orden.',
+  time_overlap: 'Se solapa con el fichaje que tienes en marcha. Termínalo o apúntalo de otro día.',
+  invalid_time: 'Los minutos no cuadran: de 1 a 960 (16 h), y el día no puede ser futuro.',
+  time_too_long: 'Más de 16 h seguidas no cuela. Termina el fichaje con los minutos de verdad.',
+  time_open_in_order: 'Alguien está fichando en esta orden. Que termine antes de darla por hecha.',
+  time_beyond_elapsed: 'No se pueden apuntar más minutos de los que han pasado desde que empezaste. Si hay más, apúntalos a mano.',
+  work_custom_closed: 'El custom de esta orden está cobrado o perdido: ya no se ficha en él.',
+  unknown_material: 'Ese material no existe.',
+  invalid_material: 'Revisa el material: nombre (hasta 120), unidad de la lista y cantidades como 2 o 2,5.',
+  unknown_staff: 'Esa persona no está en el taller.',
   error: 'No se ha podido guardar. Inténtalo otra vez; si sigue, avisa.',
 };
 

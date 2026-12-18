@@ -8,7 +8,9 @@ const PAGES = ['/panel', '/panel/clientes', '/panel/clientes/c-lucia', '/panel/c
   '/panel/market', '/panel/market?estado=draft', '/panel/market?estado=out', '/panel/market?ajustar=1', '/panel/market/nueva',
   '/panel/market/hoodie-organic-fusion', '/panel/market/hoodie-organic-fusion?talla=nueva', '/panel/market/bolso-sweet-temptation',
   '/panel?ventas=7d', '/panel?ventas=12m', '/panel/colecciones', '/panel/colecciones/sweet-temptation', '/panel/colecciones/organic-fusion',
-  '/panel/colecciones/nueva', '/panel/colecciones/sweet-temptation?aviso=aviso_programado'];
+  '/panel/colecciones/nueva', '/panel/colecciones/sweet-temptation?aviso=aviso_programado',
+  '/panel/taller', '/panel/taller/orden/ot-1', '/panel/taller/orden/ot-6', '/panel/taller/orden/nueva',
+  '/panel/taller/orden/nueva?origen=pedido:o-1045', '/panel/taller/fichar', '/panel/taller/pedir', '/panel/taller/material/m-algodon'];
 
 for (const path of PAGES) {
   test(`panel ${path}: carga sin la cabecera de la tienda y sin fallos graves de accesibilidad`, async ({ page }) => {
@@ -314,4 +316,77 @@ test('colecciones: nueva colección y exportar la lista de espera (CSV a prueba 
   // Un enlace desde otra web no dispara la exportación.
   expect((await request.get('/panel/colecciones/sweet-temptation/lista-de-espera', { headers: { 'Sec-Fetch-Site': 'cross-site' } })).status()).toBe(403);
   expect((await page.goto('/panel/colecciones/no-existe'))!.status()).toBe(404);
+});
+
+test('taller: carga de la semana, columnas del canvas y «Pasar a…» sin arrastre (demo: no guarda)', async ({ page }) => {
+  await page.goto('/panel/taller');
+  await expect(page.getByRole('heading', { level: 1, name: 'Taller' })).toBeVisible();
+  await expect(page.getByText('Sin dramas, o con los justos.')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Carga de la semana · 14–19 dic' })).toBeVisible();
+  await expect(page.getByRole('img', { name: /miércoles 8 de 7 horas/ })).toBeVisible();
+  await expect(page.getByText('Mié · 8 h ▲')).toBeVisible();
+  const cols = ['En cola', 'Corte y patronaje', 'Confección', 'Estampado', 'Listo para enviar'];
+  const heads = page.getByRole('heading', { level: 2 }).filter({ hasText: new RegExp(`^(${cols.join('|')})$`) });
+  await expect(heads).toHaveText(cols);
+  const cola = page.getByRole('region', { name: 'En cola' });
+  await expect(cola.getByRole('article')).toHaveCount(2);
+  await expect(cola.getByText('Urgente')).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Estampado' }).getByText('Va justo')).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Pedido #1045' })).toHaveAttribute('href', '/panel/pedidos/1045');
+  await page.getByRole('button', { name: /^Pasar a «Corte y patronaje» +\(Pañuelo bordado\)$/ }).click();
+  await expect(page.getByText('Modo demo: no se guarda nada.')).toBeVisible();
+});
+
+test('taller en móvil: las columnas van apiladas, una debajo de otra', async ({ page, isMobile }) => {
+  test.skip(!isMobile, 'solo en móvil');
+  await page.goto('/panel/taller');
+  const a = await page.getByRole('region', { name: 'En cola' }).boundingBox();
+  const b = await page.getByRole('region', { name: 'Corte y patronaje' }).boundingBox();
+  expect(Math.round(a!.x)).toBe(Math.round(b!.x));
+  expect(b!.y).toBeGreaterThan(a!.y + a!.height - 1);
+  const move = page.getByRole('button', { name: /^Pasar a «Corte y patronaje» +\(Pañuelo bordado\)$/ });
+  expect((await move.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  const addMaterial = page.locator('summary', { hasText: 'Añadir material' });
+  expect((await addMaterial.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+});
+
+test('taller: «Pedir lo marcado» solo genera la lista (no envía nada); materiales con su ficha', async ({ page }) => {
+  await page.goto('/panel/taller');
+  await page.getByRole('link', { name: /Pedir lo marcado/ }).click();
+  const list = page.getByRole('figure', { name: 'Lista para copiar o imprimir' });
+  await expect(list).toContainText('Algodón orgánico 300 g · negro: al menos 6 m');
+  await expect(list).toContainText('[Proveedor]');
+  await expect(list).not.toContainText('Etiquetas');
+  await expect(page.getByText(/No se envía nada/)).toBeVisible();
+  await page.goto('/panel/taller/material/m-tinta');
+  await expect(page.getByRole('heading', { level: 1, name: 'Tinta serigrafía · rojo' })).toBeVisible();
+  await page.getByLabel('Cantidad (l)').fill('2');
+  await page.getByLabel('Motivo').fill('Llegó el pedido');
+  await page.getByRole('button', { name: 'Ajustar stock' }).click();
+  await expect(page.getByText('Modo demo: no se guarda nada.')).toBeVisible();
+});
+
+test('taller: fichar rápido, ficha de la orden y orden nueva desde el pedido', async ({ page }) => {
+  await page.goto('/panel/taller/fichar');
+  await page.getByRole('button', { name: /^Empezar +\(Pañuelo bordado\)$/ }).click();
+  await expect(page.getByText('Modo demo: no se guarda nada.')).toBeVisible();
+  await page.goto('/panel/taller/orden/ot-5');
+  await expect(page.getByRole('heading', { level: 1, name: 'Camiseta estampada × 2' })).toBeVisible();
+  await expect(page.getByText('Nadie ha fichado todavía.')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Pasar a «Listo para enviar»' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Dar por hecha' })).toHaveCount(0);
+  await page.goto('/panel/pedidos/1045');
+  await page.getByRole('link', { name: 'Pasar a taller' }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Nueva orden de trabajo' })).toBeVisible();
+  await expect(page.getByLabel('De dónde sale')).toHaveValue('pedido:o-1045');
+  await page.getByRole('button', { name: 'Abrir la orden' }).click();
+  await expect(page.getByText('Modo demo: no se guarda nada.')).toBeVisible();
+});
+
+test('inicio: «Taller esta semana» con las cifras del diseño', async ({ page }) => {
+  await page.goto('/panel');
+  const card = page.getByRole('region', { name: 'Taller esta semana' });
+  await expect(card.getByText('Piezas en cola')).toBeVisible();
+  await expect(card.getByText('31 h')).toBeVisible();
+  await expect(card.getByRole('link', { name: 'Ver taller' })).toHaveAttribute('href', '/panel/taller');
 });

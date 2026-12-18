@@ -104,6 +104,7 @@ Rama base: `claude/fase-2` (sale de `main` en `c7c410c` + spec del back-office `
 - **#24** Bloque 4: 5 specs y planes, 2 prototipos. Borrador para aprobar.
 - **Pedidos (02) y Pedido (03)**: rama `claude/f2-2026-12-16-pedidos`. Revisión (1 crítico de stock fantasma, 3 importantes de reembolsos y webhook), arreglos y segunda revisión (1 importante nuevo, arreglado). 318 unitarias, 137 e2e.
 - 17:01–19:54 UTC: el límite de uso cortó el trabajo de los subagentes; se retomó sin pérdida (no había commits a medias).
+- **Taller (11)**: rama `claude/f2-2026-12-17-taller` (sin PR). Órdenes de trabajo (pedido, custom con su pieza o reposición), fases con las mismas reglas en SQL y TS, fichaje (un abierto por persona, sin solapes, nunca en una orden hecha), horas fichadas → horas reales de las piezas del custom y rentabilidad del CRM, materiales con movimientos y «Pedir lo marcado» que solo genera la lista. Pantallas móvil primero (tablero apilado con «Pasar a…», fichar rápido), «Taller esta semana» en Inicio y «Pasar a taller» desde el pedido. Al pagar no se crea ninguna orden sola. 544 unitarias (44 ficheros), 228 e2e (6 saltadas). Capturas `panel-taller*-{375,1440}.png`. Un implementador anterior quedó cortado por el límite de uso con la migración sin commitear; se revisó, se probó y se commiteó sin cambios.
 
 ### Bloqueos
 (ninguno todavía)

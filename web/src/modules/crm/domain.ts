@@ -47,13 +47,22 @@ export type CustomSummary = {
   items_total: number; items_done: number;
 };
 
-export type CustomItem = { id?: string; name: string; status: ItemStatus; hours_planned: number; hours_real: number; material_cents: number };
+export type CustomItem = {
+  id?: string; name: string; status: ItemStatus; hours_planned: number; hours_real: number; material_cents: number;
+  /** Tiene órdenes en el Taller: su estado y sus horas reales salen de ahí (lo fichado), no del formulario. */
+  workshop?: boolean;
+};
+/** Orden de trabajo del Taller colgada de un encargo (20261217090000_panel_taller.sql). */
+export type CustomWorkOrder = { id: string; number: number; title: string; quantity: number; phase: string; item_id: string | null };
 export type QuoteLine = { concept: string; cents: number };
 export type CustomEvent = { kind: 'nota' | 'correo' | 'fase' | 'pago' | 'web'; body: string; created_at: string; author: string | null };
 
 export type CustomDetail = CustomSummary & {
   brief: string; workshop_rate_cents: number;
   quote_lines: QuoteLine[]; items: CustomItem[]; events: CustomEvent[];
+  /** Horas fichadas en el Taller en órdenes del encargo que no van a una pieza concreta. */
+  workshop_hours_unassigned?: number;
+  work_orders?: CustomWorkOrder[];
 };
 
 // ---------------------------------------------------------------------------
@@ -210,10 +219,14 @@ export type Profitability = {
   overrun: string[];
 };
 
-/** Rentabilidad real: precio − materiales − horas de taller (comisión y envío llegarán con Finanzas). */
-export function profitability(c: Pick<CustomDetail, 'items' | 'quote_cents' | 'workshop_rate_cents'>): Profitability {
+/**
+ * Rentabilidad real: precio − materiales − horas de taller (comisión y envío llegarán con Finanzas).
+ * Horas reales = las de cada pieza (fichadas en el Taller si la pieza tiene órdenes) + las fichadas
+ * en órdenes del encargo sin pieza.
+ */
+export function profitability(c: Pick<CustomDetail, 'items' | 'quote_cents' | 'workshop_rate_cents' | 'workshop_hours_unassigned'>): Profitability {
   const hoursPlanned = c.items.reduce((a, i) => a + Number(i.hours_planned), 0);
-  const hoursReal = c.items.reduce((a, i) => a + Number(i.hours_real), 0);
+  const hoursReal = c.items.reduce((a, i) => a + Number(i.hours_real), 0) + Number(c.workshop_hours_unassigned ?? 0);
   const material = c.items.reduce((a, i) => a + i.material_cents, 0);
   const costCents = material + Math.round(hoursReal * c.workshop_rate_cents);
   const plannedCostCents = material + Math.round(Math.max(hoursPlanned, hoursReal) * c.workshop_rate_cents);

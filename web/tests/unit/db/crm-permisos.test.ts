@@ -29,6 +29,10 @@ beforeAll(async () => {
   fns = rows.map((r) => ({ name: r.name, call: `public.${r.name}(${r.args ? r.args.split(', ').map((t) => `null::${t}`).join(', ') : ''})` }));
 }, 60_000);
 
+// El Taller es del dueño y del taller (spec general); la tienda no lo ve ni lo escribe.
+const WORKSHOP = ['admin_workshop', 'admin_work_order', 'admin_workshop_options', 'admin_materials', 'admin_work_order_save',
+  'admin_work_order_move', 'admin_time_log', 'admin_material_save', 'admin_material_adjust'];
+
 describe('permisos de las funciones admin_*', () => {
   it('encuentra todas las funciones del panel', () => {
     const names = fns.map((f) => f.name);
@@ -42,11 +46,13 @@ describe('permisos de las funciones admin_*', () => {
       'admin_stock_adjust', 'admin_product_image_add', 'admin_product_image_remove', 'admin_product_image_reorder',
       // Colecciones y drops + ventas del Inicio (20261216140000_panel_drops.sql)
       'admin_drops', 'admin_drop', 'admin_drop_save', 'admin_drop_archive', 'admin_drop_keys_generate', 'admin_drop_key_batch_revoke',
-      'admin_drop_notice_save', 'admin_waitlist_export', 'admin_home_sales', 'admin_waitlist_remove']) expect(names).toContain(n);
+      'admin_drop_notice_save', 'admin_waitlist_export', 'admin_home_sales', 'admin_waitlist_remove',
+      // Taller (20261217090000_panel_taller.sql)
+      ...WORKSHOP]) expect(names).toContain(n);
   });
 
-  // Lo único que el taller puede usar: ver pedidos (spec general, «Roles»). Si llega otra, añádela aquí a propósito.
-  const TALLER = ['admin_orders', 'admin_order'];
+  // Lo único que el taller puede usar: ver pedidos y su Taller (spec general, «Roles»). Si llega otra, añádela aquí a propósito.
+  const TALLER = ['admin_orders', 'admin_order', ...WORKSHOP];
 
   const personas: [string, () => string | null, string][] = [
     ['taller con segundo factor', () => ids.workshop!, 'aal2'],
@@ -64,10 +70,12 @@ describe('permisos de las funciones admin_*', () => {
     });
   }
 
-  it('taller: ve pedidos y nada más', async () => {
+  it('taller: ve pedidos y usa su Taller, y nada más', async () => {
     for (const n of TALLER) {
       const f = fns.find((x) => x.name === n)!;
-      await expect(asUser(db, ids.workshop!, `select ${f.call}`), n).resolves.toBeDefined();
+      // Con argumentos nulos, las escrituras fallan por datos (invalid_*), nunca por permiso.
+      const r = await asUser(db, ids.workshop!, `select ${f.call}`).then(() => 'ok', (e: Error) => e.message);
+      expect(r, n).not.toMatch(/forbidden|permission denied/);
     }
   });
 
@@ -82,6 +90,13 @@ describe('permisos de las funciones admin_*', () => {
       await expect(asUser(db, ids.owner!, `select public.admin_order_refund_record($1::uuid, 100, 're_x', $2)`, [randomUUID(), st])).rejects.toThrow(/unknown_order/);
     }
     await expect(asUser(db, ids.shop!, `select public.admin_order_refund_request($1::uuid, null)`, [randomUUID()])).rejects.toThrow(/unknown_order/);
+  });
+
+  it('tienda: ninguna función del Taller', async () => {
+    for (const n of WORKSHOP) {
+      const f = fns.find((x) => x.name === n)!;
+      await expect(asUser(db, ids.shop!, `select ${f.call}`), n).rejects.toThrow(/forbidden/);
+    }
   });
 
   it('anónimo: ni siquiera puede ejecutarlas', async () => {

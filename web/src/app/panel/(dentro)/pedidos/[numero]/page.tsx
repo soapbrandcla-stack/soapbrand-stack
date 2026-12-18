@@ -9,7 +9,7 @@ import {
   orderHistory, parseOrderNumber, PAYMENT_LABEL, refundableCents, shortStamp, STATUS_CHIP, STATUS_LABEL, stripeTestUrl, ZONE_LABEL,
 } from '@/modules/orders/domain';
 import { getOrder } from '@/modules/orders/source';
-import { requireStaff } from '@/modules/panel/auth';
+import { canSee, requireStaff } from '@/modules/panel/auth';
 
 export const metadata = { title: 'Pedido' };
 
@@ -61,6 +61,10 @@ export default async function Pedido({ params, searchParams }: { params: Promise
           {canRefundNow && <Link className="pn-btn is-main" href={`/panel/pedidos/${o.number}?reembolsar=1#reembolso`}>Reembolsar {euros(left)}</Link>}
           {write && !owner && left > 0 && !o.refund_requested_at && (
             <form action={requestRefund}>{hidden}<button className="pn-btn" type="submit">Pedir reembolso</button></form>
+          )}
+          {/* Al pagar no se abre ninguna orden sola: se pasa al taller desde aquí (o con «+ Orden de trabajo»). */}
+          {canSee(me.role, 'taller') && ['paid', 'preparing', 'needs_attention'].includes(o.status) && (
+            <Link className="pn-btn" href={`/panel/taller/orden/nueva?origen=pedido:${o.id}`}>Pasar a taller</Link>
           )}
         </div>
       </header>

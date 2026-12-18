@@ -343,6 +343,52 @@ a.pn-piece:hover .pn-piece-name { color: var(--pn-neon); }
 .pn-sales-split > div { display: flex; flex-direction: column; gap: 4px; }
 .pn-sales-split dd { margin: 0; font-size: 18px; }
 
+/* ---------- taller (11) ---------- */
+.pn-wk-week { display: flex; flex-direction: column; gap: 12px; }
+.pn-wk-week .pn-card-head { flex-wrap: wrap; margin: 0; }
+.pn-wk-load { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px 8px; }
+.pn-wk-day { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.pn-wk-day.is-over .pn-meter > span { background: var(--pn-neon); }
+.pn-wk-day.is-over .pn-m { color: var(--pn-neon); }
+.pn-meter > span.is-over { background: var(--pn-neon); }
+/* Móvil: columnas apiladas, una debajo de otra, con su conteo. */
+.pn-wk-board { position: relative; display: flex; flex-direction: column; gap: 20px; }
+.pn-wk-board > .pn-col { flex: none; }
+.pn-wk-card { position: relative; display: flex; flex-direction: column; gap: 8px; padding: 14px; }
+.pn-wk-card footer { display: flex; justify-content: space-between; gap: 8px; font-size: 12px; }
+.pn-wk-title { font-size: 15px; font-weight: 500; line-height: 1.35; text-decoration: none; }
+.pn-wk-title:hover { text-decoration: underline; }
+.pn-btn.pn-wk-move { width: 100%; justify-content: center; min-height: 44px; }
+.pn-wk-none { padding: 0 4px; }
+.pn-wk-materials { min-width: 620px; }
+.pn-wk-add summary { list-style: none; width: fit-content; }
+/* «Añadir material» y compañía: 44 px en el móvil aunque el botón sea pequeño. */
+.pn-wk-add summary.pn-btn { min-height: 44px; }
+.pn-wk-add summary::-webkit-details-marker { display: none; }
+.pn-wk-add[open] summary { border-color: #3a3a3a; }
+.pn-wk-list { margin: 0; padding: 20px; font: 14px/1.6 var(--mono); overflow-x: auto; }
+.pn-wk-figure { margin: 0; display: flex; flex-direction: column; gap: 8px; }
+.pn-wk-big { min-height: 56px; width: 100%; justify-content: center; font-size: 15px; }
+.pn-wk-timer { display: flex; flex-direction: column; gap: 8px; border-color: var(--pn-warn-line); }
+.pn-wk-timer h2 { margin: 0; }
+.pn-wk-pick { align-items: center; }
+.pn-wk-pick .pn-end .pn-btn { min-width: 112px; justify-content: center; }
+#materiales .pn-card-head .pn-btn { min-height: 44px; }
+@media (min-width: 600px) {
+  .pn-wk-load { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+  .pn-wk-big { width: auto; }
+}
+@media (min-width: 900px) {
+  .pn-wk-board { flex-direction: row; align-items: flex-start; gap: 12px; overflow-x: auto; padding-bottom: 8px; }
+  .pn-wk-board > .pn-col { flex: 1 1 0; min-width: 200px; }
+  .pn-btn.pn-wk-move { min-height: 32px; }
+  .pn-wk-add summary.pn-btn.is-small { min-height: 32px; }
+  #materiales .pn-card-head .pn-btn { min-height: 36px; }
+}
+@media print {
+  .pn-wk-list { border: 0; background: #fff; color: #000; padding: 0; }
+}
+
 /* Va al final para ganar a las reglas de base (mismo peso, orden posterior). */
 /* ---------- menú lateral desde 900 px ---------- */
 @media (min-width: 900px) {

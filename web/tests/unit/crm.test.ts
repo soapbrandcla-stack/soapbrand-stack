@@ -126,6 +126,14 @@ describe('fases de un custom', () => {
     // Margen sobre el coste previsto (27 h, o las reales si se pasan del total): (1450 − 544) / 1450.
     expect(r.marginBp).toBe(6248);
   });
+
+  it('las horas fichadas en el Taller en órdenes sin pieza también cuentan en la rentabilidad real', () => {
+    const c = demoCustom('cu-gira', NOW)!;
+    const r = profitability({ ...c, workshop_hours_unassigned: 1.5 });
+    expect(r.hoursReal).toBe(24.5);
+    expect(r.costCents).toBe(22000 + Math.round(24.5 * 1200));
+    expect(profitability({ ...c, workshop_hours_unassigned: undefined }).hoursReal).toBe(23);
+  });
 });
 
 describe('formularios del panel', () => {
