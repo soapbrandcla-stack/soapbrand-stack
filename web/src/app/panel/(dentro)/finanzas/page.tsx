@@ -141,7 +141,7 @@ function Methods({ v, demo }: { v: FinanceView; demo: boolean }) {
         </ul>
       ) : <p className="pn-dim pn-small pn-flat">Sin cobros en este periodo.</p>}
       {demo
-        ? <p className="pn-dim pn-small">Ejemplo del diseño sin la fila de Bizum (no se ofrece): por eso no suma el 100 %.</p>
+        ? <p className="pn-dim pn-small">Ejemplo del diseño: falta un método que ya no se ofrece, por eso no suma el 100 %.</p>
         : v.methods.some((m) => m.key === 'unknown') && <p className="pn-dim pn-small">Sin dato: pedidos cobrados antes de guardar el método (lo apunta el aviso de Stripe al cobrar) y customs, que no pasan por la tienda.</p>}
       <p className="pn-dim pn-xsmall pn-flat">Con IVA, neto de reembolsos. Tarjeta incluye Apple Pay y Google Pay.</p>
     </section>

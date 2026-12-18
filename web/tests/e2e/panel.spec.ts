@@ -407,7 +407,9 @@ test('finanzas: cifras del diseño, cuenta del mes, cobros sin Bizum, impuestos 
   await expect(cuenta.getByText(/Comisiones estimadas/)).toBeVisible();
   const cobros = page.getByRole('region', { name: 'Cobros por método' });
   for (const t of ['Tarjeta', 'PayPal', 'Link']) await expect(cobros.getByText(t, { exact: true })).toBeVisible();
-  await expect(page.getByText(/^Bizum$/)).toHaveCount(0);
+  // Bizum no sale en ningún sitio de la pantalla (ni sola ni dentro de una nota), en el mes ni en el trimestre.
+  await expect(page.getByText(/bizum/i)).toHaveCount(0);
+  expect(await page.content()).not.toMatch(/bizum/i);
   await expect(page.getByText('1.510 €')).toHaveCount(0);
   await expect(page.getByRole('region', { name: 'Aparta para impuestos' }).getByText(/la cifra final la da tu gestoría/)).toBeVisible();
   const origen = page.getByRole('region', { name: 'Margen por colección y por canal' });
@@ -415,6 +417,10 @@ test('finanzas: cifras del diseño, cuenta del mes, cobros sin Bizum, impuestos 
   for (const t of ['1.980 €', '−760 €', '1.220 €', '62 %']) await expect(of).toContainText(t);
   const cu = origen.getByRole('row').filter({ hasText: /^Customs/ });
   for (const t of ['1.600 €', '−726 €', '874 €', '55 %']) await expect(cu).toContainText(t);
+  await page.goto('/panel/finanzas?periodo=trimestre&ref=2026-12');
+  await expect(page.getByRole('heading', { level: 1, name: 'Finanzas' })).toBeVisible();
+  await expect(page.getByText(/bizum/i)).toHaveCount(0);
+  expect(await page.content()).not.toMatch(/bizum/i);
 });
 
 test('finanzas: el periodo va por enlace (sin JS); un mes sin datos sale vacío', async ({ page }) => {
