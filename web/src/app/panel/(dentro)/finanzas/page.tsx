@@ -13,7 +13,7 @@ export const metadata = { title: 'Finanzas' };
 const hours = (min: number) => { const h = Math.round(min / 6) / 10; return `${Number.isInteger(h) ? h : String(h).replace('.', ',')} h`; };
 const LABEL: Record<AccountKey, string> = {
   shop: 'Ventas de la tienda', customs: 'Customs cobrados', materials: 'Materiales', labour: 'Horas de taller', fees: 'Comisiones de pago (estimadas)',
-  shipping: 'Envíos y embalaje', fixed: 'Gastos fijos · estudio, web, software', other: 'Otros gastos',
+  shipping: 'Envíos y embalaje', fixed: 'Gastos fijos mensuales', other: 'Otros gastos',
 };
 const TITLE = { mes: 'Cuenta del mes', trimestre: 'Cuenta del trimestre', anio: 'Cuenta del año' } as const;
 
@@ -98,6 +98,7 @@ function Body({ v, title, label, demo }: { v: FinanceView; title: string; label:
                 </div>
                 <div className="pn-fin-notes">
                   <p className="pn-dim pn-small">Sin IVA (21 % incluido en los precios). Comisiones <strong>estimadas</strong> (≈ {String(PAYMENT_FEE_BP / 100).replace('.', ',')} % + {euros(PAYMENT_FEE_FIXED_CENTS)} por cobro, tarifa de tarjeta de Stripe) hasta guardar la real de cada cobro. Envíos: lo apuntado como gasto «Envíos»; el coste por pedido aún no se conoce («Sin dato»).</p>
+                  {v.notes.oddOrders > 0 && <p className="pn-small pn-warn">{v.notes.oddOrders === 1 ? '1 pedido tiene' : `${v.notes.oddOrders} pedidos tienen`} más reembolsado que cobrado: se cuentan como reembolsados enteros. <Link href="/panel/pedidos">Revísalos en Pedidos</Link>.</p>}
                   {v.notes.uncostedOrders > 0 && <p className="pn-small pn-warn">{v.notes.uncostedOrders === 1 ? '1 pedido lleva' : `${v.notes.uncostedOrders} pedidos llevan`} piezas sin coste en el Market: su material y sus horas no restan. <Link href="/panel/market">Apunta el coste</Link>.</p>}
                   {v.notes.shippingChargedCents > 0 && <p className="pn-dim pn-small">«Ventas de la tienda» incluye {eur(v.notes.shippingChargedCents)} sin IVA de envíos que paga el cliente. El margen por colección, por canal y el del Inicio no los cuentan: mientras no se guarde el coste real de cada envío, entran y salen.</p>}
                   {v.notes.materialPurchasesCents > 0 && <p className="pn-dim pn-small">Compras de material del periodo: {eur(v.notes.materialPurchasesCents)} sin IVA. No restan aquí: su coste entra en «Materiales» cuando se vende la pieza.</p>}

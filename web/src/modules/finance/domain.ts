@@ -49,6 +49,8 @@ export type Range = { from: string; to: string };
 export type Period = Range & {
   kind: PeriodKind; ref: string; label: string; pill: string; inProgress: boolean;
   prev: Range & { label: string };
+  /** Con qué se compara: el periodo anterior entero o, si este está en curso, sus mismos días (como las ventas del Inicio). */
+  compareTo: Range;
   /** Trimestre del IVA que hay que apartar: el de hoy si el periodo está en curso; si no, el de su último día. */
   quarter: Range & { label: string };
   prevRef: string | null; nextRef: string | null;
@@ -81,9 +83,14 @@ export function parsePeriod(kind: string | undefined, ref: string | undefined, t
   const qk = inProgress ? k0 - (k0 % 3) : start + len - 3;
   const qy = ym(qk);
   const refOf = (x: number) => { const v = ym(x); return `${v.y}-${pad(v.m)}`; };
+  // En curso: del anterior, solo los mismos días que van de este (hoy incluido), sin pasar de su final.
+  const dayMs = (d: string) => Date.parse(`${d}T00:00:00Z`);
+  const elapsed = Math.round((dayMs(today) - dayMs(day1(start))) / 86_400_000) + 1;
+  const sameDaysTo = new Date(dayMs(day1(start - len)) + elapsed * 86_400_000).toISOString().slice(0, 10);
+  const compareTo = inProgress && sameDaysTo < day1(start) ? { from: day1(start - len), to: sameDaysTo } : { from: day1(start - len), to: day1(start) };
   return {
     kind: okKind, ref: refOf(k), from: day1(start), to: day1(start + len), label, pill, inProgress,
-    prev: { from: day1(start - len), to: day1(start), label: prevLabel },
+    prev: { from: day1(start - len), to: day1(start), label: prevLabel }, compareTo,
     quarter: { from: day1(qk), to: day1(qk + 3), label: `${ORD[Math.floor((qy.m - 1) / 3)]} trimestre ${qy.y}` },
     prevRef: start - len >= MIN_K ? refOf(start - len) : null,
     nextRef: start + len <= k0 ? refOf(start + len) : null,
@@ -99,12 +106,15 @@ export function factsRange(p: Period): Range {
 // Margen de cada venta
 // ---------------------------------------------------------------------------
 const unit = (c: CostFacts | null) => (c ? { materialsCents: c.materials_cents, minutes: c.minutes, packagingCents: c.packaging_cents } : null);
+/** Un pedido raro (más reembolsado que cobrado, p. ej. sin importe cobrado) no tumba la pantalla: cuenta como reembolsado entero y se avisa. */
+const isOdd = (o: OrderFacts) => o.refunded_cents > o.paid_cents;
+const refundedOf = (o: OrderFacts) => Math.min(o.refunded_cents, o.paid_cents);
 export const marginOfOrder = (o: OrderFacts, rateCents: number): SaleMargin =>
-  orderMargin({ paidCents: o.paid_cents, refundedCents: o.refunded_cents, shippingChargedCents: o.shipping_cents, lines: o.lines.map((l) => ({ quantity: l.quantity, cost: unit(l.cost) })) }, { rateCents });
+  orderMargin({ paidCents: o.paid_cents, refundedCents: refundedOf(o), shippingChargedCents: o.shipping_cents, lines: o.lines.map((l) => ({ quantity: l.quantity, cost: unit(l.cost) })) }, { rateCents });
 export const marginOfCustom = (c: CustomFacts, rateCents: number): SaleMargin =>
   customMargin({ quoteCents: c.quote_cents, materialsCents: c.material_cents, minutes: c.minutes }, { rateCents });
 
-const netOf = (o: OrderFacts) => o.paid_cents - o.refunded_cents;
+const netOf = (o: OrderFacts) => o.paid_cents - refundedOf(o);
 const sum = <T>(xs: T[], f: (x: T) => number) => xs.reduce((a, x) => a + f(x), 0);
 const bpOf = (part: number, whole: number) => (whole > 0 ? ratioBp(part, whole) : null);
 
@@ -129,7 +139,8 @@ export type FinanceView = {
   collections: SourceRow[];
   channels: SourceRow[];
   /** shippingChargedCents: envíos que paga el cliente (sin IVA), dentro de «Ventas de la tienda» pero fuera de los márgenes. */
-  notes: { uncostedOrders: number; materialPurchasesCents: Cents; shippingChargedCents: Cents; estimatedFees: boolean };
+  /** oddOrders: pedidos con más reembolsado que cobrado (se cuentan como reembolsados enteros). */
+  notes: { uncostedOrders: number; materialPurchasesCents: Cents; shippingChargedCents: Cents; oddOrders: number; estimatedFees: boolean };
   hasData: boolean;
 };
 
@@ -159,7 +170,7 @@ function account(s: Slice, rate: number) {
   const costs = cents.materials + cents.labour + cents.fees + cents.shipping + cents.fixed + cents.other;
   return {
     cents, revenue, costs, minutes: sum(all, (m) => m.labourMinutes),
-    uncosted: om.filter((m) => !m.costKnown).length, shippingCharged,
+    uncosted: om.filter((m) => !m.costKnown).length, shippingCharged, odd: s.orders.filter(isOdd).length,
     purchases: sum(s.expenses.filter((e) => e.category === 'materiales'), expBase),
   };
 }
@@ -222,7 +233,7 @@ export function taxEstimate(f: FinanceFacts, p: Pick<Period, 'quarter'>): TaxEst
 export function buildFinance(f: FinanceFacts, p: Period): FinanceView {
   const s = slice(f, p);
   const a = account(s, f.rate_cents);
-  const prev = account(slice(f, p.prev), f.rate_cents);
+  const prev = account(slice(f, p.compareTo), f.rate_cents);
   const profit = a.revenue - a.costs;
   return {
     kpis: {
@@ -235,7 +246,7 @@ export function buildFinance(f: FinanceFacts, p: Period): FinanceView {
     methods: methodRows(f, p),
     tax: taxEstimate(f, p),
     ...sources(s, f.rate_cents),
-    notes: { uncostedOrders: a.uncosted, materialPurchasesCents: a.purchases, shippingChargedCents: a.shippingCharged, estimatedFees: true },
+    notes: { uncostedOrders: a.uncosted, materialPurchasesCents: a.purchases, shippingChargedCents: a.shippingCharged, oddOrders: a.odd, estimatedFees: true },
     hasData: s.orders.length + s.customs.length + s.expenses.length > 0,
   };
 }

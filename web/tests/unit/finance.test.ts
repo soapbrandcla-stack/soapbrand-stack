@@ -61,6 +61,15 @@ describe('periodos: mes, trimestre y año (días de Madrid)', () => {
     expect(parsePeriod('anio', '2025-03', '2026-04-02').quarter).toEqual({ from: '2025-10-01', to: '2026-01-01', label: '4.º trimestre 2025' });
     expect(parsePeriod('mes', '2026-01', '2026-12-18').prev).toEqual({ from: '2025-12-01', to: '2026-01-01', label: 'diciembre' });
   });
+  it('comparativa: un periodo en curso se compara con los mismos días del anterior (como las ventas del Inicio); uno cerrado, con el anterior entero', () => {
+    expect(parsePeriod('mes', '2026-12', '2026-12-18').compareTo).toEqual({ from: '2026-11-01', to: '2026-11-19' });
+    expect(parsePeriod('mes', '2026-12', '2026-12-05').compareTo).toEqual({ from: '2026-11-01', to: '2026-11-06' });
+    // 31 de marzo: febrero entero (no hay más días).
+    expect(parsePeriod('mes', '2026-03', '2026-03-31').compareTo).toEqual({ from: '2026-02-01', to: '2026-03-01' });
+    expect(parsePeriod('trimestre', '2026-12', '2026-12-18').compareTo).toEqual({ from: '2026-07-01', to: '2026-09-18' });
+    expect(parsePeriod('anio', '2026-12', '2026-01-01').compareTo).toEqual({ from: '2025-01-01', to: '2025-01-02' });
+    expect(parsePeriod('mes', '2026-11', '2026-12-18').compareTo).toEqual({ from: '2026-10-01', to: '2026-11-01' });
+  });
   it('lo que no se entiende o es futuro vuelve al mes de hoy; nada antes de 2020', () => {
     expect(parsePeriod('semana', '2027-05', '2026-12-18')).toMatchObject({ kind: 'mes', ref: '2026-12' });
     expect(parsePeriod('mes', '2026-13', '2026-12-18').ref).toBe('2026-12');
@@ -113,10 +122,15 @@ describe('cuenta del periodo', () => {
     for (const r of v.account) expect(r.bp).toBe(ratioBp(r.cents, v.kpis.revenueCents));
   });
 
-  it('comparativa con el periodo anterior (ingresos)', () => {
-    const prev = baseCents(10000) + baseCents(50000);
+  it('comparativa con el periodo anterior (ingresos): mes en curso frente a los mismos días de noviembre', () => {
+    // Hasta el 18 de noviembre solo está el custom del día 2; el pedido del 20 no entra.
+    const prev = baseCents(50000);
     expect(v.kpis.prevLabel).toBe('noviembre');
     expect(v.kpis.deltaBp).toBe(Math.round(((v.kpis.revenueCents - prev) * 10_000) / prev));
+    // Noviembre (cerrado) frente a octubre entero.
+    const nov = buildFinance(FACTS, parsePeriod('mes', '2026-11', '2026-12-18'));
+    const oct = baseCents(5000);
+    expect(nov.kpis.deltaBp).toBe(Math.round(((nov.kpis.revenueCents - oct) * 10_000) / oct));
   });
 
   it('texto de la comparativa', () => {
@@ -174,6 +188,22 @@ describe('envío que paga el cliente (es un paso mientras no se guarde su coste 
     expect(v.account.find((r) => r.key === 'shop')!.cents).toBe(4124);
     expect(v.notes.shippingChargedCents).toBe(405);
     expect(v.kpis.revenueCents).toBe(4124);
+  });
+});
+
+describe('pedido raro (más reembolsado que cobrado)', () => {
+  it('no tumba la cuenta ni el Inicio: cuenta como reembolsado entero y se avisa', () => {
+    const p = parsePeriod('mes', '2026-12', '2026-12-18');
+    const raro: FinanceFacts = { ...FACTS, orders: [...FACTS.orders, order({ number: 40, paid_on: '2026-12-11', paid_cents: 0, refunded_cents: 3000 }),
+      order({ number: 41, paid_on: '2026-12-12', paid_cents: 2000, refunded_cents: 2500 })] };
+    const v = buildFinance(raro, p);
+    const base = buildFinance(FACTS, p);
+    expect(v.notes.oddOrders).toBe(2);
+    expect(base.notes.oddOrders).toBe(0);
+    expect(v.kpis.revenueCents).toBe(base.kpis.revenueCents);
+    expect(() => marginSummary(raro, p)).not.toThrow();
+    expect(() => financeCsv(raro, p)).not.toThrow();
+    expect(taxEstimate(raro, p).outputVatCents).toBe(taxEstimate(FACTS, p).outputVatCents);
   });
 });
 

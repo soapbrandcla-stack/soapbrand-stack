@@ -6,6 +6,9 @@
  *     enseñan lo mismo (octubre y noviembre sin datos) y otros meses salen vacíos.
  *   - Cobros por método: SIN la fila de Bizum (1.510 €, 31 %): no se ofrece. Su
  *     importe no se reparte entre los demás, así que la suma no llega al 100 %.
+ *     El canvas dice «Link y transferencia 390 €»; aquí sale como «Link 390 €»
+ *     (no hay fila de transferencia: los customs por transferencia van a «Sin dato»).
+ *     Los 390 € son del diseño, no de Link solo.
  *   - «Aparta para impuestos»: el canvas deja «[IMPORTE] €»; no se inventa.
  *   - Gastos: el canvas no trae ninguno (solo el total de gastos fijos, 280 €).
  *   - El CSV de la gestoría en demo sale de los pedidos de ejemplo (Pedidos.dc.html).
@@ -34,7 +37,7 @@ function empty(p: Period): FinanceView {
     account: ACCOUNT.map(([key]) => ({ key, cents: 0, bp: null, cost: key !== 'shop' && key !== 'customs' })),
     result: { cents: 0, bp: null }, labour: { minutes: 0, rateCents: 1200 }, methods: [], tax: null,
     collections: [], channels: [src('tienda', 'Tienda', false, 0, 0), src('customs', 'Customs', false, 0, 0)],
-    notes: { uncostedOrders: 0, materialPurchasesCents: 0, shippingChargedCents: 0, estimatedFees: true }, hasData: false,
+    notes: { uncostedOrders: 0, materialPurchasesCents: 0, shippingChargedCents: 0, oddOrders: 0, estimatedFees: true }, hasData: false,
   };
 }
 
@@ -55,7 +58,7 @@ export function demoFinance(p: Period): FinanceView {
     tax: null,
     collections,
     channels: [src('tienda', 'Tienda', false, 1980 + 1290, 760 + 560), src('customs', 'Customs', false, 1600, 726)],
-    notes: { uncostedOrders: 0, materialPurchasesCents: 0, shippingChargedCents: 0, estimatedFees: true },
+    notes: { uncostedOrders: 0, materialPurchasesCents: 0, shippingChargedCents: 0, oddOrders: 0, estimatedFees: true },
     hasData: true,
   };
 }
