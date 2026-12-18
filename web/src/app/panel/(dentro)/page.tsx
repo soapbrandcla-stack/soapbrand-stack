@@ -10,6 +10,8 @@ import { canWriteOrders, STATUS_LABEL } from '@/modules/orders/domain';
 import { deltaText, parseRange, RANGES, type HomeSales, type RangeKey } from '@/modules/orders/sales';
 import { homeSales, listOrders } from '@/modules/orders/source';
 import { canSee, requireStaff } from '@/modules/panel/auth';
+import { hrs, type WorkshopSummary } from '@/modules/workshop/domain';
+import { getWorkshopSummary } from '@/modules/workshop/source';
 
 const SALUDOS = [
   'Hoy toca vender ropa que, siendo sinceros, no te apetecía hacer.',
@@ -27,9 +29,10 @@ export default async function Inicio({ searchParams }: { searchParams: Promise<{
   const stock = canSee(me.role, 'market');
   // Ventas y drops: dueño y tienda (admin_home_sales / admin_drops). El taller no ve dinero.
   const money = canSee(me.role, 'colecciones');
-  const [customs, customers, orders, market, sales, drops] = await Promise.all([
+  const taller = canSee(me.role, 'taller');
+  const [customs, customers, orders, market, sales, drops, workshop] = await Promise.all([
     crm ? listCustoms() : [], crm ? listCustomers() : [], shop ? listOrders() : null, stock ? listMarket() : null,
-    money ? homeSales() : null, money ? listDrops() : null,
+    money ? homeSales() : null, money ? listDrops() : null, taller ? getWorkshopSummary() : null,
   ]);
   const range = parseRange(sp.ventas);
   const coming = drops ? nextDrop(drops.drops, dropsNow()) : null;
@@ -55,6 +58,7 @@ export default async function Inicio({ searchParams }: { searchParams: Promise<{
         <div className="pn-actions">
           {shop && canWriteOrders(me.role) && <Link className="pn-btn" href="/panel/pedidos?estado=paid">Preparar envíos</Link>}
           {crm && <Link className="pn-btn is-main" href="/panel/customs/nuevo">+ Nuevo custom</Link>}
+          {taller && !crm && <Link className="pn-btn is-main" href="/panel/taller/fichar">Fichar horas</Link>}
         </div>
       </header>
       {sp['sin-permiso'] && <p className="pn-note is-bad" role="alert">Esa sección no es para tu rol.</p>}
@@ -106,16 +110,33 @@ export default async function Inicio({ searchParams }: { searchParams: Promise<{
                   ))}
                 </dl>
               </section>
+              {workshop && <WorkshopCard w={workshop} />}
             </aside>
           </div>
         </>
       ) : (
         <>
-          <p className="pn-dim">Tu sección es el Taller. Llega en la próxima entrega del panel. Mientras, puedes ver los pedidos.</p>
-          {shop && <LatestOrders orders={latest} />}
+          <div className="pn-split">
+            <div>{workshop && <WorkshopCard w={workshop} />}</div>
+            <aside>{shop && <LatestOrders orders={latest} />}</aside>
+          </div>
         </>
       )}
     </>
+  );
+}
+
+/** «Taller esta semana»: órdenes por hacer, horas previstas de la semana y material por pedir. */
+function WorkshopCard({ w }: { w: WorkshopSummary }) {
+  return (
+    <section className="pn-card" aria-labelledby="taller-semana">
+      <div className="pn-card-head"><h2 id="taller-semana">Taller esta semana</h2><Link href="/panel/taller" className="pn-m">Ver taller</Link></div>
+      <dl className="pn-pairs">
+        <div><dt>Piezas en cola</dt><dd className="pn-mono">{w.queued}</dd></div>
+        <div><dt>Horas previstas</dt><dd className="pn-mono">{hrs(w.plannedMinutes)}</dd></div>
+        <div><dt>Material por pedir</dt><dd className={'pn-mono' + (w.materialsToOrder ? ' pn-warn' : '')}>{w.materialsToOrder}</dd></div>
+      </dl>
+    </section>
   );
 }
 
