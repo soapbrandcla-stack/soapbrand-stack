@@ -22,7 +22,7 @@ export type OrderRow = {
   id: string; number: number; created_at: string; paid_at: string | null; status: OrderStatus;
   full_name: string; email: string; zone: 'peninsula' | 'baleares'; total_cents: number; refunded_cents: number;
   tracking_number: string | null; refund_requested_at: string | null; lines: LineBrief[];
-  /** Método de pago, si se conoce (hoy solo en los datos de ejemplo). */
+  /** Método de pago (card, link o paypal), si consta: lo apunta el webhook de Stripe (charge.succeeded) desde Finanzas. */
   payment_method?: string | null;
 };
 

@@ -32,6 +32,8 @@ beforeAll(async () => {
 // El Taller es del dueño y del taller (spec general); la tienda no lo ve ni lo escribe.
 const WORKSHOP = ['admin_workshop', 'admin_work_order', 'admin_workshop_options', 'admin_materials', 'admin_work_order_save',
   'admin_work_order_move', 'admin_time_log', 'admin_material_save', 'admin_material_adjust'];
+// Finanzas es solo del dueño (spec general): ni la tienda ni el taller.
+const FINANCE = ['admin_finance', 'admin_expenses', 'admin_expense_save', 'admin_expense_delete', 'admin_finance_export'];
 
 describe('permisos de las funciones admin_*', () => {
   it('encuentra todas las funciones del panel', () => {
@@ -48,7 +50,9 @@ describe('permisos de las funciones admin_*', () => {
       'admin_drops', 'admin_drop', 'admin_drop_save', 'admin_drop_archive', 'admin_drop_keys_generate', 'admin_drop_key_batch_revoke',
       'admin_drop_notice_save', 'admin_waitlist_export', 'admin_home_sales', 'admin_waitlist_remove',
       // Taller (20261217090000_panel_taller.sql)
-      ...WORKSHOP]) expect(names).toContain(n);
+      ...WORKSHOP,
+      // Finanzas (20261218090000_panel_finanzas.sql)
+      ...FINANCE]) expect(names).toContain(n);
   });
 
   // Lo único que el taller puede usar: ver pedidos y su Taller (spec general, «Roles»). Si llega otra, añádela aquí a propósito.
@@ -99,13 +103,29 @@ describe('permisos de las funciones admin_*', () => {
     }
   });
 
+  it('tienda: ninguna función de Finanzas', async () => {
+    for (const n of FINANCE) {
+      const f = fns.find((x) => x.name === n)!;
+      await expect(asUser(db, ids.shop!, `select ${f.call}`), n).rejects.toThrow(/forbidden/);
+    }
+  });
+
+  it('dueño: Finanzas sí (con argumentos nulos falla por datos, nunca por permiso)', async () => {
+    for (const n of FINANCE) {
+      const f = fns.find((x) => x.name === n)!;
+      const r = await asUser(db, ids.owner!, `select ${f.call}`).then(() => 'ok', (e: Error) => e.message);
+      expect(r, n).not.toMatch(/forbidden|permission denied/);
+    }
+  });
+
   it('anónimo: ni siquiera puede ejecutarlas', async () => {
     for (const f of fns) await expect(as(db, 'anon', `select ${f.call}`), f.name).rejects.toThrow(/permission denied/);
     await expect(as(db, 'anon', 'select public.admin_whoami()')).rejects.toThrow(/permission denied/);
   });
 
   it('tienda pública (llaves, lista de espera, checkout): solo service_role', async () => {
-    for (const fn of ['drop_key_redeem', 'drop_key_grant_drops', 'waitlist_join', 'waitlist_confirm', 'waitlist_withdraw', 'drops_purge', 'checkout_create']) {
+    for (const fn of ['drop_key_redeem', 'drop_key_grant_drops', 'waitlist_join', 'waitlist_confirm', 'waitlist_withdraw', 'drops_purge', 'checkout_create',
+      'orders_payment_method_from_stripe']) {
       const r = (await db.query<{ anon: boolean; auth: boolean; svc: boolean }>(`select bool_or(has_function_privilege('anon', p.oid, 'execute')) as anon,
         bool_or(has_function_privilege('authenticated', p.oid, 'execute')) as auth, bool_and(has_function_privilege('service_role', p.oid, 'execute')) as svc
         from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname = $1`, [fn])).rows[0]!;

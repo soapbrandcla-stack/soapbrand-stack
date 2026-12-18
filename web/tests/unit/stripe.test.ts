@@ -91,6 +91,30 @@ describe('webhook', () => {
     await handleEvent(ev('checkout.session.async_payment_failed', { id: 'cs_4' }), rpc);
     expect(calls).toEqual([['checkout_expire', { p_event_id: 'evt_x', p_session: 'cs_3' }], ['checkout_expire', { p_event_id: 'evt_x', p_session: 'cs_4' }]]);
   });
+  it('cobro hecho (charge.succeeded) → método de pago del pedido: tarjeta (también Apple/Google Pay), Link o PayPal', async () => {
+    calls.length = 0;
+    const charge = (type: string, extra: object = {}) => ev('charge.succeeded', { id: 'ch_1', payment_intent: 'pi_1', paid: true, status: 'succeeded', payment_method_details: { type, ...extra } });
+    expect(await handleEvent(charge('card', { card: { wallet: { type: 'apple_pay' } } }), rpc)).toMatchObject({ handled: true });
+    await handleEvent(charge('link'), rpc);
+    await handleEvent(charge('paypal'), rpc);
+    expect(calls).toEqual([
+      ['orders_payment_method_from_stripe', { p_event_id: 'evt_x', p_payment_intent: 'pi_1', p_method: 'card' }],
+      ['orders_payment_method_from_stripe', { p_event_id: 'evt_x', p_payment_intent: 'pi_1', p_method: 'link' }],
+      ['orders_payment_method_from_stripe', { p_event_id: 'evt_x', p_payment_intent: 'pi_1', p_method: 'paypal' }],
+    ]);
+  });
+  it('cobro de un método que no ofrecemos, sin pago enlazado o sin cobrar → no se toca nada', async () => {
+    calls.length = 0;
+    expect((await handleEvent(ev('charge.succeeded', { payment_intent: 'pi_1', status: 'succeeded', payment_method_details: { type: 'sepa_debit' } }), rpc)).handled).toBe(false);
+    expect((await handleEvent(ev('charge.succeeded', { payment_intent: null, status: 'succeeded', payment_method_details: { type: 'card' } }), rpc)).handled).toBe(false);
+    expect((await handleEvent(ev('charge.succeeded', { payment_intent: 'pi_1', status: 'pending', payment_method_details: { type: 'card' } }), rpc)).handled).toBe(false);
+    expect(calls).toEqual([]);
+  });
+  it('cobro que llega antes que el pedido pagado → se reintenta', async () => {
+    const r = await handleEvent(ev('charge.succeeded', { payment_intent: 'pi_9', status: 'succeeded', payment_method_details: { type: 'card' } }),
+      async () => ({ status: 'unknown_payment' }));
+    expect(r).toMatchObject({ handled: true, retry: true });
+  });
   it('otros eventos se ignoran', async () => {
     calls.length = 0;
     expect((await handleEvent(ev('customer.created', {}), rpc)).handled).toBe(false);

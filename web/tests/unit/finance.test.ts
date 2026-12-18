@@ -255,3 +255,10 @@ describe('formulario de gasto', () => {
     expect(readExpense(form({ iva: '70' }))).toEqual({ ok: false, error: 'expense_vat' });
   });
 });
+
+describe('errores de la base de Finanzas → código corto para la URL', () => {
+  it('los tres que lanza la migración', async () => {
+    const { errorCode } = await import('@/modules/crm/errors');
+    for (const c of ['invalid_expense', 'unknown_expense', 'invalid_period']) expect(errorCode(c)).toBe(c);
+  });
+});
