@@ -11,7 +11,10 @@
 --     src/modules/finance/domain.ts y margin.ts: las reglas viven en un solo sitio.
 --   - admin_finance_export: lo mismo para el CSV de la gestoría, y queda en el registro.
 --   - orders.payment_method: tarjeta (también Apple Pay y Google Pay), Link o
---     PayPal, desde el webhook de Stripe (charge.succeeded). Sin Bizum.
+--     PayPal, desde el webhook de Stripe (charge.succeeded). Como el cargo suele
+--     llegar antes que el pedido pagado, se guarda antes en
+--     stripe_charge_methods (solo servicio) y checkout_confirm_paid lo pasa al
+--     pedido. Sin Bizum.
 -- Roles (spec general): Finanzas es solo del dueño (aal2 y staff activo).
 -- IVA: 21 % incluido en todos los precios (decisión del dueño).
 -- =============================================================================
@@ -240,29 +243,144 @@ $$;
 -- -----------------------------------------------------------------------------
 -- Webhook de Stripe: charge.succeeded → método de pago del pedido
 -- -----------------------------------------------------------------------------
--- Idempotente por evento (stripe_events). Si aún no hay pedido pagado con ese
--- pago (Stripe no garantiza el orden), el evento NO se marca como procesado y el
--- webhook contesta con error para que Stripe lo reintente (como los reembolsos).
--- Un método que no es tarjeta, Link o PayPal no se guarda ('ignored').
+-- Stripe no garantiza el orden y el cargo suele llegar ANTES que
+-- checkout.session.completed (que es quien apunta el payment intent en el
+-- pedido). Por eso el método se guarda primero aquí, por payment intent, y pasa
+-- al pedido en cuanto el pedido conste como pagado (sea cual sea el orden de
+-- llegada). Solo para el servicio: RLS y ningún permiso para anon ni
+-- authenticated. Sin datos personales: el id del pago de Stripe y el método.
+-- Un cargo que no es de la tienda (enlace de pago, Dashboard) se queda aquí sin
+-- pedido y no hace nada más.
+create table public.stripe_charge_methods (
+  payment_intent text primary key check (char_length(payment_intent) between 1 and 255),
+  method text not null check (method in ('card', 'link', 'paypal')),
+  event_id text not null,
+  created_at timestamptz not null default now()
+);
+alter table public.stripe_charge_methods enable row level security;
+revoke all on public.stripe_charge_methods from anon, authenticated;
+
+-- Copia al pedido (ya bloqueado y pagado) el método guardado para su payment
+-- intent, con el antes y el después en el registro, y borra la fila de espera.
+create or replace function private.order_apply_charge_method(p_order uuid, p_payment_intent text)
+returns boolean language plpgsql security definer set search_path = '' as $$
+declare
+  v_method text;
+  v_before text;
+begin
+  if p_payment_intent is null then
+    return false;
+  end if;
+  delete from public.stripe_charge_methods m where m.payment_intent = p_payment_intent returning m.method into v_method;
+  if v_method is null then
+    return false;
+  end if;
+  select o.payment_method into v_before from public.orders o where o.id = p_order;
+  if v_before is distinct from v_method then
+    update public.orders set payment_method = v_method, updated_at = now() where id = p_order;
+    perform private.log('order_payment_method', p_order,
+      private.diff(jsonb_build_object('payment_method', v_before), jsonb_build_object('payment_method', v_method)), 'trigger');
+  end if;
+  return true;
+end;
+$$;
+
+-- Idempotente por evento (stripe_events). Siempre se marca como procesado y
+-- contesta sin error: 'method_saved' (el pedido ya estaba pagado), 'deferred'
+-- (aún no hay pedido pagado con ese pago: se aplicará al confirmarse, o nunca si
+-- el cargo no es de la tienda), 'duplicate' o 'ignored' (método que no es
+-- tarjeta, Link ni PayPal).
+-- Carrera con checkout_confirm_paid: las dos bloquean primero el payment intent
+-- (pg_advisory_xact_lock), así que la que llega después ve lo que hizo la otra.
 create or replace function public.orders_payment_method_from_stripe(p_event_id text, p_payment_intent text, p_method text)
 returns jsonb language plpgsql security definer set search_path = '' as $$
 declare
   v_order public.orders;
 begin
-  select * into v_order from public.orders o where o.stripe_payment_intent = p_payment_intent for update;
-  if not found or v_order.paid_amount_cents is null then
-    return jsonb_build_object('status', 'unknown_payment');
+  if p_payment_intent is null or char_length(p_payment_intent) not between 1 and 255 then
+    return jsonb_build_object('status', 'ignored');
   end if;
-  insert into public.stripe_events (id, type, order_id) values (p_event_id, 'charge.succeeded', v_order.id) on conflict (id) do nothing;
+  perform pg_advisory_xact_lock(hashtext('stripe_pi:' || p_payment_intent));
+  insert into public.stripe_events (id, type) values (p_event_id, 'charge.succeeded') on conflict (id) do nothing;
   if not found then
     return jsonb_build_object('status', 'duplicate');
   end if;
   if p_method is null or p_method not in ('card', 'link', 'paypal') then
-    return jsonb_build_object('status', 'ignored', 'order_id', v_order.id);
+    return jsonb_build_object('status', 'ignored');
   end if;
-  update public.orders set payment_method = p_method, updated_at = now() where id = v_order.id;
-  perform private.log('order_payment_method', v_order.id, jsonb_build_object('metodo', p_method), 'trigger');
+  insert into public.stripe_charge_methods (payment_intent, method, event_id) values (p_payment_intent, p_method, p_event_id)
+  on conflict (payment_intent) do update set method = excluded.method, event_id = excluded.event_id, created_at = now();
+  select * into v_order from public.orders o
+  where o.stripe_payment_intent = p_payment_intent and o.paid_amount_cents is not null
+  for update;
+  if not found then
+    return jsonb_build_object('status', 'deferred');
+  end if;
+  update public.stripe_events set order_id = v_order.id where id = p_event_id;
+  perform private.order_apply_charge_method(v_order.id, p_payment_intent);
   return jsonb_build_object('status', 'method_saved', 'order_id', v_order.id);
+end;
+$$;
+
+-- checkout.session.completed: la misma función de 20261216120000_panel_pedidos.sql
+-- con dos cambios: bloquea antes el payment intent (ver arriba) y, al apuntar el
+-- pago, copia al pedido el método si el cargo llegó antes.
+create or replace function public.checkout_confirm_paid(
+  p_event_id text, p_session text, p_amount_total integer, p_payment_intent text
+)
+returns jsonb language plpgsql security definer set search_path = '' as $$
+declare
+  v_order public.orders;
+  v_short uuid;
+  v_status text;
+begin
+  if p_payment_intent is not null then
+    perform pg_advisory_xact_lock(hashtext('stripe_pi:' || p_payment_intent));
+  end if;
+  insert into public.stripe_events (id, type) values (p_event_id, 'checkout.session.completed')
+  on conflict (id) do nothing;
+  if not found then
+    return jsonb_build_object('status', 'duplicate');
+  end if;
+  select * into v_order from public.orders o where o.stripe_session_id = p_session for update;
+  if not found then
+    return jsonb_build_object('status', 'unknown_session');
+  end if;
+  update public.stripe_events set order_id = v_order.id where id = p_event_id;
+  -- 'cancelled': el cliente abandonó el pago y volvió a la bolsa, pero la sesión
+  -- vieja se pagó igualmente. Se cobra si queda stock; si no, a revisar.
+  if v_order.status not in ('pending', 'expired', 'cancelled') then
+    return jsonb_build_object('status', v_order.status, 'order_id', v_order.id);
+  end if;
+
+  perform 1 from public.variants v
+  where v.id in (select l.variant_id from public.order_lines l where l.order_id = v_order.id)
+  order by v.id
+  for update;
+
+  -- ¿Sigue habiendo stock? (sin contar las reservas de este mismo pedido)
+  select l.variant_id into v_short
+  from public.order_lines l join public.variants v on v.id = l.variant_id
+  where l.order_id = v_order.id and l.quantity > v.stock - private.held(v.id, v_order.id)
+  limit 1;
+
+  delete from public.holds where order_id = v_order.id;
+  if v_short is not null then
+    -- Cobrado sin stock (pagó tras caducar la reserva y otro compró): a revisar y reembolsar.
+    v_status := 'needs_attention';
+  else
+    update public.variants v set stock = v.stock - l.quantity
+    from public.order_lines l
+    where l.order_id = v_order.id and l.variant_id = v.id;
+    v_status := case when p_amount_total = v_order.total_cents then 'paid' else 'needs_attention' end;
+  end if;
+
+  update public.orders
+  set status = v_status, paid_amount_cents = p_amount_total, stripe_payment_intent = p_payment_intent,
+      paid_at = now(), updated_at = now(), stock_taken = v_short is null
+  where id = v_order.id;
+  perform private.order_apply_charge_method(v_order.id, p_payment_intent);
+  return jsonb_build_object('status', v_status, 'order_id', v_order.id);
 end;
 $$;
 
@@ -287,13 +405,16 @@ alter table public.expenses enable row level security;
 revoke all on public.expenses from anon, authenticated;
 
 revoke all on function public.admin_finance(date, date), public.admin_expenses(date, date), public.admin_expense_save(uuid, jsonb),
-  public.admin_expense_delete(uuid), public.admin_finance_export(date, date), public.orders_payment_method_from_stripe(text, text, text)
+  public.admin_expense_delete(uuid), public.admin_finance_export(date, date), public.orders_payment_method_from_stripe(text, text, text),
+  public.checkout_confirm_paid(text, text, integer, text)
   from public, anon, authenticated;
 grant execute on function public.admin_finance(date, date), public.admin_expenses(date, date), public.admin_expense_save(uuid, jsonb),
   public.admin_expense_delete(uuid), public.admin_finance_export(date, date)
   to authenticated;
-grant execute on function public.orders_payment_method_from_stripe(text, text, text) to service_role;
+grant execute on function public.orders_payment_method_from_stripe(text, text, text), public.checkout_confirm_paid(text, text, integer, text)
+  to service_role;
 
 revoke all on function private.expense_audit_view(uuid), private.expense_row(public.expenses), private.finance_period(date, date),
-  private.finance_expenses(date, date), private.finance_facts(date, date), private.order_row(public.orders)
+  private.finance_expenses(date, date), private.finance_facts(date, date), private.order_row(public.orders),
+  private.order_apply_charge_method(uuid, text)
   from public, anon, authenticated;

@@ -70,13 +70,16 @@ export async function handleEvent(event: Stripe.Event, rpc: Rpc): Promise<Handle
     }
     // Método de pago del pedido (Finanzas, «Cobros por método»). La sesión de checkout no dice con qué se
     // pagó; el cargo sí, sin pedir nada más a Stripe. Apple Pay y Google Pay llegan como «card».
+    // Nunca se reintenta: si el cargo llega antes que el pedido pagado (lo normal), la base guarda el método
+    // por payment intent y lo pasa al pedido al confirmarse ('deferred'); un cargo que no es de la tienda
+    // (enlace de pago, Dashboard) se queda ahí sin más.
     case 'charge.succeeded': {
       const c = event.data.object as Stripe.Charge;
       const pi = typeof c.payment_intent === 'string' ? c.payment_intent : (c.payment_intent?.id ?? null);
       const method = c.payment_method_details?.type ?? null;
       if (!pi || c.status !== 'succeeded' || !method || !PAYMENT_METHOD_TYPES.includes(method)) return { handled: false };
       const result = await rpc('orders_payment_method_from_stripe', { p_event_id: event.id, p_payment_intent: pi, p_method: method });
-      return withRetry(result);
+      return { handled: true, result };
     }
     default:
       return { handled: false };

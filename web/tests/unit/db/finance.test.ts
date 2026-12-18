@@ -161,30 +161,71 @@ describe('exportar para la gestoría', () => {
 describe('método de pago desde Stripe (charge.succeeded)', () => {
   const method = (event: string, pi: string, m: string) =>
     as<{ r: { status: string } }>(db, 'service_role', 'select public.orders_payment_method_from_stripe($1, $2, $3) as r', [event, pi, m]).then((r) => r[0]!.r);
+  const orderMethod = async (pi: string) =>
+    (await db.query<{ payment_method: string | null }>('select payment_method from public.orders where stripe_payment_intent = $1', [pi])).rows[0]?.payment_method;
+  const waiting = async () => (await db.query<{ payment_intent: string; method: string }>('select payment_intent, method from public.stripe_charge_methods order by 1')).rows;
+  const processed = async (id: string) => (await db.query('select 1 from public.stripe_events where id = $1', [id])).rows.length === 1;
 
-  it('guarda tarjeta, Link o PayPal en el pedido, una vez por evento; el panel lo ve', async () => {
+  it('sesión antes que el cargo: guarda tarjeta, Link o PayPal en el pedido, una vez por evento; el panel lo ve', async () => {
     const o = await paidOrder('cs_m', 'pi_m');
-    expect(await method('evt_ch_1', 'pi_m', 'card')).toMatchObject({ status: 'method_saved' });
+    expect(await method('evt_ch_1', 'pi_m', 'card')).toMatchObject({ status: 'method_saved', order_id: o.order_id });
     expect(await method('evt_ch_1', 'pi_m', 'paypal')).toMatchObject({ status: 'duplicate' });
+    expect(await waiting()).toEqual([]);
     const d = await one<{ payment_method: string }>(owner, 'public.admin_order($1::bigint)', [o.number]);
     expect(d.payment_method).toBe('card');
     const list = await one<{ orders: { number: number; payment_method: string | null }[] }>(shop, 'public.admin_orders(null, null)');
     expect(list.orders.find((x) => x.number === o.number)!.payment_method).toBe('card');
     expect((await facts(owner)).orders[0]!.method).toBe('card');
-    expect(await audit('order_payment_method')).toEqual([expect.objectContaining({ origin: 'trigger', target: o.order_id, detail: { metodo: 'card' } })]);
+    expect(await audit('order_payment_method')).toEqual([expect.objectContaining({ origin: 'trigger', target: o.order_id,
+      detail: { payment_method: { antes: null, despues: 'card' } } })]);
   });
 
-  it('un cobro que llega antes que el pedido pagado no se marca como procesado (Stripe lo reintenta); un método raro no se guarda', async () => {
-    expect(await method('evt_ch_2', 'pi_nadie', 'card')).toMatchObject({ status: 'unknown_payment' });
-    expect((await db.query('select 1 from public.stripe_events where id = $1', ['evt_ch_2'])).rows).toHaveLength(0);
+  it('cargo antes que la sesión (lo normal): se marca como procesado sin error y el método llega al pedido al confirmarse el pago', async () => {
+    expect(await method('evt_ch_2', 'pi_pronto', 'paypal')).toMatchObject({ status: 'deferred' });
+    expect(await processed('evt_ch_2')).toBe(true);
+    expect(await waiting()).toEqual([{ payment_intent: 'pi_pronto', method: 'paypal' }]);
+    const o = await paidOrder('cs_pronto', 'pi_pronto');
+    expect(await orderMethod('pi_pronto')).toBe('paypal');
+    expect(await waiting()).toEqual([]);
+    expect(await audit('order_payment_method')).toEqual([expect.objectContaining({ origin: 'trigger', target: o.order_id,
+      detail: { payment_method: { antes: null, despues: 'paypal' } } })]);
+    // El reintento del mismo evento no cambia nada.
+    expect(await method('evt_ch_2', 'pi_pronto', 'paypal')).toMatchObject({ status: 'duplicate' });
+    expect(await audit('order_payment_method')).toHaveLength(1);
+  });
+
+  it('cargo que no es de la tienda (enlace de pago, Dashboard): sin error, no toca ningún pedido; solo queda el id del pago y el método', async () => {
+    const o = await paidOrder('cs_t', 'pi_tienda');
+    expect(await method('evt_ch_4', 'pi_ajeno', 'card')).toMatchObject({ status: 'deferred' });
+    expect(await processed('evt_ch_4')).toBe(true);
+    expect(await orderMethod('pi_tienda')).toBeNull();
+    expect(await waiting()).toEqual([{ payment_intent: 'pi_ajeno', method: 'card' }]);
+    expect(await audit('order_payment_method')).toEqual([]);
+    const cols = (await db.query<{ c: string }>(`select column_name as c from information_schema.columns
+      where table_schema = 'public' and table_name = 'stripe_charge_methods' order by ordinal_position`)).rows.map((r) => r.c);
+    expect(cols).toEqual(['payment_intent', 'method', 'event_id', 'created_at']);
+    expect(o.order_id).toBeTruthy();
+  });
+
+  it('un método raro no se guarda ni se espera', async () => {
     await paidOrder('cs_x', 'pi_x');
     expect(await method('evt_ch_3', 'pi_x', 'bizum')).toMatchObject({ status: 'ignored' });
-    expect((await db.query<{ payment_method: string | null }>(`select payment_method from public.orders where stripe_payment_intent = 'pi_x'`)).rows[0]!.payment_method).toBeNull();
+    expect(await method('evt_ch_5', 'pi_y', 'sepa_debit')).toMatchObject({ status: 'ignored' });
+    expect(await orderMethod('pi_x')).toBeNull();
+    expect(await waiting()).toEqual([]);
   });
 
-  it('solo la clave de servicio', async () => {
+  it('solo la clave de servicio; la tabla de espera no se lee ni se escribe directamente (RLS y sin permisos)', async () => {
     await expect(as(db, 'anon', `select public.orders_payment_method_from_stripe('e', 'p', 'card')`)).rejects.toThrow(/permission denied/);
     await expect(asUser(db, owner, `select public.orders_payment_method_from_stripe('e', 'p', 'card')`)).rejects.toThrow(/permission denied/);
+    await method('evt_ch_6', 'pi_z', 'card');
+    for (const role of ['anon', 'authenticated']) {
+      await expect(as(db, role, 'select * from public.stripe_charge_methods'), role).rejects.toThrow(/permission denied/);
+      await expect(as(db, role, `insert into public.stripe_charge_methods (payment_intent, method, event_id) values ('pi', 'card', 'e')`), role).rejects.toThrow(/permission denied/);
+    }
+    await expect(asUser(db, owner, 'select * from public.stripe_charge_methods')).rejects.toThrow(/permission denied/);
+    const rls = (await db.query<{ r: boolean }>(`select relrowsecurity as r from pg_class where oid = 'public.stripe_charge_methods'::regclass`)).rows[0]!.r;
+    expect(rls).toBe(true);
   });
 });
 

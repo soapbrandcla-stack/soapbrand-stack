@@ -110,10 +110,13 @@ describe('webhook', () => {
     expect((await handleEvent(ev('charge.succeeded', { payment_intent: 'pi_1', status: 'pending', payment_method_details: { type: 'card' } }), rpc)).handled).toBe(false);
     expect(calls).toEqual([]);
   });
-  it('cobro que llega antes que el pedido pagado → se reintenta', async () => {
-    const r = await handleEvent(ev('charge.succeeded', { payment_intent: 'pi_9', status: 'succeeded', payment_method_details: { type: 'card' } }),
-      async () => ({ status: 'unknown_payment' }));
-    expect(r).toMatchObject({ handled: true, retry: true });
+  it('cobro que llega antes que el pedido pagado, o que no es de la tienda → nunca se reintenta (la base lo guarda para luego)', async () => {
+    for (const status of ['deferred', 'unknown_payment']) {
+      const r = await handleEvent(ev('charge.succeeded', { payment_intent: 'pi_9', status: 'succeeded', payment_method_details: { type: 'card' } }),
+        async () => ({ status }));
+      expect(r, status).toMatchObject({ handled: true });
+      expect(r.retry, status).toBeUndefined();
+    }
   });
   it('otros eventos se ignoran', async () => {
     calls.length = 0;
