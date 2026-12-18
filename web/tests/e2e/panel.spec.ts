@@ -346,12 +346,14 @@ test('taller en móvil: las columnas van apiladas, una debajo de otra', async ({
   expect(b!.y).toBeGreaterThan(a!.y + a!.height - 1);
   const move = page.getByRole('button', { name: /^Pasar a «Corte y patronaje» +\(Pañuelo bordado\)$/ });
   expect((await move.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  const addMaterial = page.locator('summary', { hasText: 'Añadir material' });
+  expect((await addMaterial.boundingBox())!.height).toBeGreaterThanOrEqual(44);
 });
 
 test('taller: «Pedir lo marcado» solo genera la lista (no envía nada); materiales con su ficha', async ({ page }) => {
   await page.goto('/panel/taller');
   await page.getByRole('link', { name: /Pedir lo marcado/ }).click();
-  const list = page.getByLabel('Lista para copiar o imprimir');
+  const list = page.getByRole('figure', { name: 'Lista para copiar o imprimir' });
   await expect(list).toContainText('Algodón orgánico 300 g · negro: al menos 6 m');
   await expect(list).toContainText('[Proveedor]');
   await expect(list).not.toContainText('Etiquetas');

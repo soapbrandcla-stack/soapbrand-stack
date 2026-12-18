@@ -22,7 +22,10 @@ export default async function Pedir() {
         </div>
         <div className="pn-actions"><CopyButton text={text} label="Copiar la lista" /><PrintButton label="Imprimir" /></div>
       </header>
-      <pre className="pn-card pn-pre pn-wk-list" aria-label="Lista para copiar o imprimir">{text}</pre>
+      <figure className="pn-wk-figure">
+        <figcaption className="pn-m pn-dim pn-noprint">Lista para copiar o imprimir</figcaption>
+        <pre className="pn-card pn-pre pn-wk-list">{text}</pre>
+      </figure>
     </>
   );
 }

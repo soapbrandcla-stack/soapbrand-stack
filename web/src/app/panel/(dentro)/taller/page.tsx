@@ -57,7 +57,7 @@ export default async function Taller({ searchParams }: { searchParams: Promise<{
             </div>
           ))}
         </div>
-        <p className="pn-dim pn-xsmall pn-flat">Horas previstas de lo que vence cada día. ▲ cuando un día pasa de 8 h.</p>
+        <p className="pn-dim pn-xsmall pn-flat">Horas previstas de lo que vence cada día sin estar hecho. ▲ con 8 h o más.</p>
       </section>
 
       {w.orders.length ? (

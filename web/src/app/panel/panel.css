@@ -362,9 +362,12 @@ a.pn-piece:hover .pn-piece-name { color: var(--pn-neon); }
 .pn-wk-none { padding: 0 4px; }
 .pn-wk-materials { min-width: 620px; }
 .pn-wk-add summary { list-style: none; width: fit-content; }
+/* «Añadir material» y compañía: 44 px en el móvil aunque el botón sea pequeño. */
+.pn-wk-add summary.pn-btn { min-height: 44px; }
 .pn-wk-add summary::-webkit-details-marker { display: none; }
 .pn-wk-add[open] summary { border-color: #3a3a3a; }
 .pn-wk-list { margin: 0; padding: 20px; font: 14px/1.6 var(--mono); overflow-x: auto; }
+.pn-wk-figure { margin: 0; display: flex; flex-direction: column; gap: 8px; }
 .pn-wk-big { min-height: 56px; width: 100%; justify-content: center; font-size: 15px; }
 .pn-wk-timer { display: flex; flex-direction: column; gap: 8px; border-color: var(--pn-warn-line); }
 .pn-wk-timer h2 { margin: 0; }
@@ -379,6 +382,7 @@ a.pn-piece:hover .pn-piece-name { color: var(--pn-neon); }
   .pn-wk-board { flex-direction: row; align-items: flex-start; gap: 12px; overflow-x: auto; padding-bottom: 8px; }
   .pn-wk-board > .pn-col { flex: 1 1 0; min-width: 200px; }
   .pn-btn.pn-wk-move { min-height: 32px; }
+  .pn-wk-add summary.pn-btn.is-small { min-height: 32px; }
   #materiales .pn-card-head .pn-btn { min-height: 36px; }
 }
 @media print {
