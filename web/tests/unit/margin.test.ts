@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
+import { ratioBp } from '@/lib/money';
 import {
-  baseCents, DEFAULT_RATES, labourCents, margin, PAYMENT_FEE_BP, PAYMENT_FEE_FIXED_CENTS, paymentFeeCents, productionCents, VAT_BP, vatCents,
+  allocate, baseCents, customMargin, orderMargin, DEFAULT_RATES, labourCents, margin, PAYMENT_FEE_BP, PAYMENT_FEE_FIXED_CENTS, paymentFeeCents, productionCents, VAT_BP, vatCents,
 } from '@/modules/finance/margin';
 
 const COST = { materialsCents: 2100, minutes: 150, packagingCents: 250 };
@@ -84,6 +85,96 @@ describe('beneficio y margen por unidad', () => {
       const m = margin(price, COST);
       for (const v of [m.baseCents, m.vatCents, m.feeCents, m.labourCents, m.profitCents]) expect(Number.isSafeInteger(v)).toBe(true);
       expect(m.baseCents + m.vatCents).toBe(price);
+    }
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Finanzas (12): margen real por pedido y por custom
+// ---------------------------------------------------------------------------
+
+describe('margen real de un pedido', () => {
+  const line = (quantity: number, cost: typeof COST | null = COST) => ({ quantity, cost });
+
+  it('base del cobrado neto − materiales − horas × tarifa − comisión (sobre lo cobrado) − packaging; envío sin dato', () => {
+    // 124 € + 4,90 € de envío cobrados, una pieza.
+    const m = orderMargin({ paidCents: 12890, refundedCents: 0, lines: [line(1)] }, { rateCents: 1200 });
+    expect(m.revenueCents).toBe(baseCents(12890));
+    expect(m.vatCents).toBe(12890 - baseCents(12890));
+    expect(m.materialsCents).toBe(2100);
+    expect(m.labourMinutes).toBe(150);
+    expect(m.labourCents).toBe(3000);
+    expect(m.feeCents).toBe(paymentFeeCents(12890));
+    expect(m.packagingCents).toBe(250);
+    expect(m.shippingCents).toBeNull();
+    expect(m.profitCents).toBe(m.revenueCents - 2100 - 3000 - m.feeCents - 250);
+    expect(m.marginBp).toBe(ratioBp(m.profitCents, m.revenueCents));
+    expect(m.costKnown).toBe(true);
+  });
+
+  it('cantidades: cada unidad suma su coste; el coste real de envío resta si se conoce', () => {
+    const m = orderMargin({ paidCents: 20000, refundedCents: 0, lines: [line(2), line(1, { materialsCents: 500, minutes: 30, packagingCents: 100 })] }, {}, 600);
+    expect(m.materialsCents).toBe(2 * 2100 + 500);
+    expect(m.labourMinutes).toBe(2 * 150 + 30);
+    expect(m.labourCents).toBe(labourCents(300) + labourCents(30));
+    expect(m.packagingCents).toBe(600);
+    expect(m.shippingCents).toBe(600);
+    expect(m.profitCents).toBe(m.revenueCents - m.materialsCents - m.labourCents - m.feeCents - m.packagingCents - 600);
+  });
+
+  it('neto de reembolsos: un reembolso parcial baja la base; la comisión de Stripe no se devuelve', () => {
+    const m = orderMargin({ paidCents: 12400, refundedCents: 2400, lines: [line(1)] });
+    expect(m.revenueCents).toBe(baseCents(10000));
+    expect(m.feeCents).toBe(paymentFeeCents(12400));
+    expect(m.materialsCents).toBe(2100);
+  });
+
+  it('reembolso total: sin ingresos ni coste de producción (la pieza vuelve), pero la comisión se pierde', () => {
+    const m = orderMargin({ paidCents: 12400, refundedCents: 12400, lines: [line(1)] });
+    expect(m).toMatchObject({ revenueCents: 0, materialsCents: 0, labourCents: 0, packagingCents: 0, feeCents: paymentFeeCents(12400), marginBp: null, costKnown: true });
+    expect(m.profitCents).toBe(-paymentFeeCents(12400));
+  });
+
+  it('una pieza sin coste en el Market: el pedido queda «sin coste completo» y esa línea no resta', () => {
+    const m = orderMargin({ paidCents: 12400, refundedCents: 0, lines: [line(1), line(1, null)] });
+    expect(m.costKnown).toBe(false);
+    expect(m.materialsCents).toBe(2100);
+  });
+
+  it('valida: céntimos enteros, reembolso ≤ cobrado', () => {
+    expect(() => orderMargin({ paidCents: 1000, refundedCents: 2000, lines: [] })).toThrow(RangeError);
+    expect(() => orderMargin({ paidCents: 10.5, refundedCents: 0, lines: [] })).toThrow(RangeError);
+  });
+});
+
+describe('margen real de un custom', () => {
+  it('base del cobrado − materiales de sus piezas − horas reales fichadas × tarifa − comisión estimada', () => {
+    const m = customMargin({ quoteCents: 160000, materialsCents: 30000, minutes: 23 * 60 }, { rateCents: 1200 });
+    expect(m.revenueCents).toBe(baseCents(160000));
+    expect(m.labourCents).toBe(23 * 1200);
+    expect(m.feeCents).toBe(paymentFeeCents(160000));
+    expect(m.packagingCents).toBe(0);
+    expect(m.shippingCents).toBeNull();
+    expect(m.profitCents).toBe(m.revenueCents - 30000 - 23 * 1200 - m.feeCents);
+    expect(m.costKnown).toBe(true);
+  });
+  it('sin importe: sin margen y sin comisión', () => {
+    expect(customMargin({ quoteCents: 0, materialsCents: 0, minutes: 0 })).toMatchObject({ revenueCents: 0, feeCents: 0, marginBp: null });
+  });
+});
+
+describe('reparto exacto (resto mayor)', () => {
+  it('reparte en enteros que suman el total, en proporción', () => {
+    expect(allocate(100, [1, 1, 1])).toEqual([34, 33, 33]);
+    expect(allocate(1000, [3, 1])).toEqual([750, 250]);
+  });
+  it('sin pesos reparte a partes iguales; sin partes, nada', () => {
+    expect(allocate(10, [0, 0])).toEqual([5, 5]);
+    expect(allocate(10, [])).toEqual([]);
+  });
+  it('siempre suma el total', () => {
+    for (const t of [0, 1, 99, 12345, 9_999_999]) for (const w of [[1], [2, 3], [7, 0, 5], [12400, 6500, 4700]]) {
+      expect(allocate(t, w).reduce((a, b) => a + b, 0)).toBe(t);
     }
   });
 });

@@ -70,3 +70,81 @@ export function margin(priceCents: Cents, cost: UnitCost, rates: Partial<Rates> 
     packagingCents: packaging, profitCents: profit, marginBp: base > 0 ? ratioBp(profit, base) : null,
   };
 }
+
+// ---------------------------------------------------------------------------
+// Finanzas (12): margen REAL de lo vendido (un pedido de la tienda o un custom cobrado).
+// ---------------------------------------------------------------------------
+/**
+ * Margen de una venta. Ingresos = base sin IVA de lo cobrado neto de reembolsos.
+ * shippingCents: coste real del envío si se conoce; null = «Sin dato» (no resta: no se inventa).
+ * costKnown: false si alguna pieza no tiene coste en el Market (esa línea no resta nada).
+ */
+export type SaleMargin = {
+  revenueCents: Cents; vatCents: Cents; materialsCents: Cents; labourMinutes: number; labourCents: Cents; feeCents: Cents;
+  packagingCents: Cents; shippingCents: Cents | null; profitCents: Cents; marginBp: BasisPoints | null; costKnown: boolean;
+};
+
+export type SaleLineCost = { quantity: number; cost: UnitCost | null };
+
+function sale(revenue: Cents, vat: Cents, materials: Cents, minutes: number, labour: Cents, fee: Cents, packaging: Cents,
+  shipping: Cents | null, costKnown: boolean): SaleMargin {
+  const profit = revenue - materials - labour - fee - packaging - (shipping ?? 0);
+  return {
+    revenueCents: revenue, vatCents: vat, materialsCents: materials, labourMinutes: minutes, labourCents: labour, feeCents: fee,
+    packagingCents: packaging, shippingCents: shipping, profitCents: profit, marginBp: revenue > 0 ? ratioBp(profit, revenue) : null, costKnown,
+  };
+}
+
+/** Coste de producción de una línea (cantidad × coste por unidad), con las horas de taller ya en céntimos. */
+export function lineCost(l: SaleLineCost, rateCents: Cents = WORKSHOP_RATE_CENTS): { materials: Cents; minutes: number; labour: Cents; packaging: Cents } {
+  if (!l.cost) return { materials: 0, minutes: 0, labour: 0, packaging: 0 };
+  const q = whole(l.quantity, 'cantidad');
+  const minutes = q * whole(l.cost.minutes, 'minutos');
+  return { materials: q * whole(l.cost.materialsCents, 'materiales'), minutes, labour: labourCents(minutes, rateCents), packaging: q * whole(l.cost.packagingCents, 'packaging') };
+}
+
+/**
+ * Pedido de la tienda: base de (cobrado − reembolsado) − materiales − horas previstas × tarifa − comisión − packaging − envío.
+ *   · La comisión es la ESTIMADA (paymentFeeCents) sobre lo cobrado: Stripe no la devuelve al reembolsar.
+ *   · Reembolso total: sin ingresos ni coste de producción (la pieza vuelve o no se llegó a hacer); la comisión se pierde.
+ */
+export function orderMargin(o: { paidCents: Cents; refundedCents: Cents; lines: SaleLineCost[] }, rates: Partial<Rates> = {}, shippingCents: Cents | null = null): SaleMargin {
+  const r = { ...DEFAULT_RATES, ...rates };
+  const paid = whole(o.paidCents, 'cobrado'), refunded = whole(o.refundedCents, 'reembolsado');
+  if (refunded > paid) throw new RangeError('el reembolso no puede pasar de lo cobrado');
+  const net = paid - refunded;
+  const refundedAll = paid > 0 && net === 0;
+  const base = baseCents(net, r.vatBp);
+  let materials = 0, minutes = 0, labour = 0, packaging = 0;
+  if (!refundedAll) for (const l of o.lines) {
+    const c = lineCost(l, r.rateCents);
+    materials += c.materials; minutes += c.minutes; labour += c.labour; packaging += c.packaging;
+  }
+  const fee = paid > 0 ? paymentFeeCents(paid, r) : 0;
+  const known = refundedAll || (o.lines.length > 0 && o.lines.every((l) => l.cost != null));
+  return sale(base, net - base, materials, minutes, labour, fee, packaging, shippingCents == null ? null : whole(shippingCents, 'envío'), known);
+}
+
+/** Custom cobrado: base del precio − materiales de sus piezas − horas REALES fichadas × tarifa − comisión estimada − envío. */
+export function customMargin(c: { quoteCents: Cents; materialsCents: Cents; minutes: number }, rates: Partial<Rates> = {}, shippingCents: Cents | null = null): SaleMargin {
+  const r = { ...DEFAULT_RATES, ...rates };
+  const quote = whole(c.quoteCents, 'precio');
+  const base = baseCents(quote, r.vatBp);
+  const minutes = whole(c.minutes, 'minutos');
+  return sale(base, quote - base, whole(c.materialsCents, 'materiales'), minutes, labourCents(minutes, r.rateCents),
+    quote > 0 ? paymentFeeCents(quote, r) : 0, 0, shippingCents == null ? null : whole(shippingCents, 'envío'), true);
+}
+
+/** Reparte un total en enteros proporcionales a los pesos (resto mayor; sin pesos, a partes iguales). Siempre suma el total. */
+export function allocate(total: Cents, weights: number[]): Cents[] {
+  if (!weights.length) return [];
+  const w = weights.some((x) => x > 0) ? weights.map((x) => BigInt(Math.max(0, Math.round(x)))) : weights.map(() => 1n);
+  const sum = w.reduce((a, b) => a + b, 0n);
+  const t = BigInt(total);
+  const parts = w.map((x) => (t * x) / sum);
+  const rest = w.map((x, i) => ({ i, r: (t * x) % sum }));
+  let left = Number(t - parts.reduce((a, b) => a + b, 0n));
+  rest.sort((a, b) => (a.r === b.r ? a.i - b.i : a.r > b.r ? -1 : 1));
+  for (let k = 0; left > 0; k++, left--) parts[rest[k % rest.length]!.i]! += 1n;
+  return parts.map(Number);
+}
