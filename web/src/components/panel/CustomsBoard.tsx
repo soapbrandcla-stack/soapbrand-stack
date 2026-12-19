@@ -152,7 +152,7 @@ export function CustomsBoard({ tiles }: { tiles: BoardTile[] }) {
       {error && <p className="pn-note is-bad" role="alert">{error}</p>}
       <div className={`pn-board${held ? ' is-dragging' : ''}`}>
         {cols.map((col, i) => {
-          const list = tiles.filter((t) => colOf(t) === i);
+          const list = col.key === 'perdido' ? [] : tiles.filter((t) => colOf(t) === i);
           const target = held != null && held.at === i && held.from !== i;
           return (
             <section className={`pn-col${target ? ' is-target' : ''}${col.key === 'perdido' ? ' is-lost' : ''}`} key={col.key} data-col={i} aria-labelledby={`col-${col.key}`}>

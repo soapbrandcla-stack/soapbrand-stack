@@ -72,6 +72,10 @@ test('customs: mover una tarjeta con el teclado; en demo avisa y la tarjeta vuel
   await page.keyboard.press('Space');
   await expect(live).toContainText('Cogido: «Look de alfombra roja» · Columna: Presupuesto enviado');
   await expect(grab).toHaveAttribute('aria-pressed', 'true');
+  // «Perdido» aparece solo como sitio donde soltar: sin los encargos ya perdidos (en demo, «Camisetas de merchandising»).
+  await expect(page.locator('section.is-lost')).toBeVisible();
+  await expect(page.locator('section.is-lost .pn-tile')).toHaveCount(0);
+  await expect(page.getByRole('link', { name: 'Camisetas de merchandising' })).toHaveCount(0);
   await page.keyboard.press('ArrowRight');
   await expect(live).toHaveText('Columna: Aceptado · señal');
   await expect(page.locator('section[data-col="2"]')).toHaveClass(/is-target/);

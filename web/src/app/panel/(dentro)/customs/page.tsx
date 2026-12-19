@@ -61,7 +61,8 @@ export default async function Customs({ searchParams }: { searchParams: Promise<
           </table>
         </div></div>
       ) : (
-        <CustomsBoard tiles={list.map((c) => {
+        // Los perdidos no van al tablero: «Perdido» es solo el sitio donde soltar (pide el motivo).
+        <CustomsBoard tiles={list.filter((c) => c.stage !== 'perdido').map((c) => {
           const warn = attention(c, now);
           return {
             id: c.id, title: c.title, stage: c.stage,
