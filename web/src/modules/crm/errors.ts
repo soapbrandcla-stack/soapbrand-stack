@@ -28,6 +28,8 @@ export const KNOWN = [
   // Ajustes y equipo (20261219090000_panel_ajustes.sql)
   'settings_range', 'invalid_company', 'invalid_role', 'unknown_member', 'self_change', 'last_owner', 'invalid_invite', 'already_staff',
   'invite_exists', 'unknown_invite', 'invite_closed',
+  // Customs, bloque 3: enlaces de pago (20261219100000_panel_customs_pagos.sql)
+  'nothing_due', 'amount_mismatch', 'invalid_link', 'unknown_link',
 ] as const;
 
 /** Por igualdad: «invalid_customer» contiene «invalid_custom» y no debe confundirse. */
