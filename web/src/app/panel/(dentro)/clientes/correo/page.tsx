@@ -67,7 +67,8 @@ export default async function CorreoSegmento({ searchParams }: { searchParams: P
             <p className="pn-dim pn-small pn-flat">Solo cuenta quien aceptó recibir comunicaciones y no lo ha retirado; las fichas borradas no cuentan. La lista completa de correos no se enseña.</p>
           </section>
 
-          <form action={saveCampaign}>
+          {/* key: al abrir otro borrador (solo cambia la query) el formulario se monta de nuevo y no arrastra el texto anterior. */}
+          <form action={saveCampaign} key={`${draft?.id ?? 'nuevo'}-${segment}-${draft?.updated_at ?? ''}`}>
             <input type="hidden" name="segmento" value={segment} />
             {draft && <input type="hidden" name="id" value={draft.id} />}
             <CampaignComposer subject={draft?.subject ?? ''} body={draft?.body ?? ''} sender={sender} segment={label} consent={audience!.consent}>
