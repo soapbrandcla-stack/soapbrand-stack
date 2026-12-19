@@ -101,3 +101,43 @@ describe('webhook de Stripe: método de pago (charge.succeeded)', () => {
     expect(state.rpc).not.toHaveBeenCalled();
   });
 });
+
+describe('webhook de Stripe: enlace de pago de un custom (checkout.session.completed con payment_link)', () => {
+  const session = (o: Record<string, unknown> = {}) => ({
+    id: 'cs_link', object: 'checkout.session', payment_status: 'paid', amount_total: 72_500, payment_intent: 'pi_link',
+    payment_link: 'plink_1', metadata: { custom_id: '11111111-1111-4111-8111-111111111111', kind: 'senal', origin: 'panel_custom' }, ...o,
+  });
+
+  it('apunta el cobro en el custom (no en un pedido) con el importe de Stripe y no manda ningún correo', async () => {
+    state.rpc.mockResolvedValue({ status: 'recorded', custom_id: '11111111-1111-4111-8111-111111111111', kind: 'senal', amount_cents: 72_500, moved: true });
+    const res = await POST(request('evt_link', 'checkout.session.completed', session()));
+    expect(res.status).toBe(200);
+    expect(state.rpc).toHaveBeenCalledTimes(1);
+    expect(state.rpc).toHaveBeenCalledWith('customs_payment_from_stripe', {
+      p_event_id: 'evt_link', p_payment_link: 'plink_1', p_session: 'cs_link', p_amount_total: 72_500, p_payment_intent: 'pi_link',
+      p_custom: '11111111-1111-4111-8111-111111111111', p_kind: 'senal',
+    });
+    expect(state.notify).not.toHaveBeenCalled();
+  });
+
+  it('enlace del panel que la base aún no tiene: 500 para que Stripe reintente, sin datos personales en el aviso', async () => {
+    state.rpc.mockResolvedValue({ status: 'unknown_link' });
+    const res = await POST(request('evt_early_link', 'checkout.session.completed', session({ customer_details: { email: 'cliente@correo.es' } })));
+    expect(res.status).toBe(500);
+    expect(warn.mock.calls[0]!.join(' ')).not.toMatch(/@/);
+    expect(state.notify).not.toHaveBeenCalled();
+  });
+
+  it('enlace creado fuera del panel (sin metadata del custom) que la base no conoce: 200 y nada que reintentar', async () => {
+    state.rpc.mockResolvedValue({ status: 'unknown_link' });
+    const res = await POST(request('evt_dash', 'checkout.session.completed', session({ metadata: {} })));
+    expect(res.status).toBe(200);
+    expect(state.notify).not.toHaveBeenCalled();
+  });
+
+  it('sin cobrar todavía (payment_status distinto de paid): no se apunta nada', async () => {
+    const res = await POST(request('evt_unpaid', 'checkout.session.completed', session({ payment_status: 'unpaid' })));
+    expect(res.status).toBe(200);
+    expect(state.rpc).not.toHaveBeenCalled();
+  });
+});

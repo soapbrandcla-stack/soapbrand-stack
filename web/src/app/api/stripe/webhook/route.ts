@@ -26,6 +26,11 @@ export async function POST(req: Request) {
     return new Response('retry later', { status: 500 });
   }
   const status = (r.result as { status?: string; order_id?: string } | undefined)?.status;
+  if (r.custom) {
+    // Enlace de pago de un custom: ningún correo. Sin datos personales en los logs.
+    if (status === 'already_paid' || status === 'unknown_link') console.warn(`stripe: ${event.type} ${event.id} de un enlace de pago de custom (${status}); revísalo en el panel de Stripe`);
+    return Response.json({ received: true, handled: r.handled });
+  }
   const odd = ((r.result as { refunds?: { result?: string }[] } | undefined)?.refunds ?? [])
     .map((x) => x.result).filter((x) => x === 'not_refundable' || x === 'invalid_refund' || x === 'failed' || x === 'already_failed');
   if (odd.length) console.warn(`stripe: ${event.type} ${event.id} con reembolsos para revisar en el pedido (${odd.join(', ')})`);

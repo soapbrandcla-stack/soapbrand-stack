@@ -21,7 +21,30 @@ function withRetry(result: unknown): HandleResult {
   return status === 'unknown_payment' ? { handled: true, retry: true, result } : { handled: true, result };
 }
 
-export type HandleResult = { handled: boolean; retry?: boolean; result?: unknown };
+/** custom: el evento era de un enlace de pago de un custom (sin correos de pedido). */
+export type HandleResult = { handled: boolean; retry?: boolean; custom?: boolean; result?: unknown };
+
+/**
+ * Cobro de un enlace de pago del panel: lo apunta la base con el importe que dice Stripe
+ * (idempotente por evento). Si la base aún no conoce el enlace y la metadata dice que es
+ * del panel (se acaba de crear y aún no se ha guardado), Stripe lo reintenta; un enlace
+ * hecho fuera del panel no se reintenta.
+ */
+async function customPayment(eventId: string, s: Stripe.Checkout.Session, link: string, rpc: Rpc): Promise<HandleResult> {
+  const meta = s.metadata ?? {};
+  const result = await rpc('customs_payment_from_stripe', {
+    p_event_id: eventId,
+    p_payment_link: link,
+    p_session: s.id,
+    p_amount_total: s.amount_total,
+    p_payment_intent: typeof s.payment_intent === 'string' ? s.payment_intent : (s.payment_intent?.id ?? null),
+    p_custom: /^[0-9a-f-]{36}$/.test(meta.custom_id ?? '') ? meta.custom_id : null,
+    p_kind: meta.kind === 'senal' || meta.kind === 'final' ? meta.kind : null,
+  });
+  const status = (result as { status?: string } | null)?.status;
+  const ours = meta.origin === 'panel_custom' && !!meta.custom_id;
+  return { handled: true, custom: true, retry: status === 'unknown_link' && ours, result };
+}
 
 export async function handleEvent(event: Stripe.Event, rpc: Rpc): Promise<HandleResult> {
   switch (event.type) {
@@ -30,6 +53,9 @@ export async function handleEvent(event: Stripe.Event, rpc: Rpc): Promise<Handle
       const s = event.data.object as Stripe.Checkout.Session;
       // Pagos diferidos (p. ej. SEPA) llegan «completed» sin cobrar: se confirma al llegar el cobro.
       if (s.payment_status !== 'paid') return { handled: false };
+      // Enlace de pago de un custom (señal o pago final): no es un pedido de la tienda.
+      const link = typeof s.payment_link === 'string' ? s.payment_link : (s.payment_link?.id ?? null);
+      if (link) return customPayment(event.id, s, link, rpc);
       const result = await rpc('checkout_confirm_paid', {
         p_event_id: event.id,
         p_session: s.id,
