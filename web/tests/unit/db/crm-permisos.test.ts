@@ -40,6 +40,9 @@ const CONTENT = ['admin_content', 'admin_content_history', 'admin_content_save',
 const SETTINGS = ['admin_settings', 'admin_settings_save', 'admin_settings_company_save', 'admin_team', 'admin_team_set_role',
   'admin_team_set_active', 'admin_invite_create', 'admin_invite_revoke'];
 
+// Customs, bloque 3 (presupuesto y enlaces de pago de la señal): dueño y tienda, como el resto de customs.
+const CUSTOMS_B3 = ['admin_crm_quote_company'];
+
 describe('permisos de las funciones admin_*', () => {
   it('encuentra todas las funciones del panel', () => {
     const names = fns.map((f) => f.name);
@@ -61,7 +64,9 @@ describe('permisos de las funciones admin_*', () => {
       // Contenido web (20261218100000_panel_contenido.sql)
       ...CONTENT,
       // Ajustes y equipo (20261219090000_panel_ajustes.sql)
-      ...SETTINGS]) expect(names).toContain(n);
+      ...SETTINGS,
+      // Customs, bloque 3: presupuesto y enlaces de pago (20261219100000_panel_customs_pagos.sql)
+      ...CUSTOMS_B3]) expect(names).toContain(n);
   });
 
   // Lo único que el taller puede usar: ver pedidos y su Taller (spec general, «Roles»). Si llega otra, añádela aquí a propósito.
@@ -171,6 +176,16 @@ describe('permisos de las funciones admin_*', () => {
       has_function_privilege('authenticated', 'public.site_texts_published()', 'execute') as auth,
       has_function_privilege('service_role', 'public.site_texts_published()', 'execute') as svc`)).rows[0]!;
     expect(r).toEqual({ anon: true, auth: false, svc: false });
+  });
+
+  it('customs, bloque 3: dueño y tienda sí (con argumentos nulos falla por datos, nunca por permiso)', async () => {
+    for (const n of CUSTOMS_B3) {
+      const f = fns.find((x) => x.name === n)!;
+      for (const who of [ids.owner!, ids.shop!]) {
+        const r = await asUser(db, who, `select ${f.call}`).then(() => 'ok', (e: Error) => e.message);
+        expect(r, n).not.toMatch(/forbidden|permission denied/);
+      }
+    }
   });
 
   it('anónimo: ni siquiera puede ejecutarlas', async () => {
