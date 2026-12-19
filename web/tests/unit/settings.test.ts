@@ -197,7 +197,9 @@ describe('cobros · Stripe Checkout (sin enseñar la clave)', () => {
     expect(stripeMode('  ')).toBe('none');
     expect(stripeMode('sk_live_abc')).toBe('live');
     expect(stripeMode('rk_live_abc')).toBe('live');
-    expect(stripeMode('rk_test_abc')).toBe('other');
+    // Restringida de prueba: también es modo test.
+    expect(stripeMode('rk_test_abc')).toBe('test');
+    expect(stripeMode('pk_test_abc')).toBe('other');
     expect(stripeMode('cualquier-cosa')).toBe('other');
   });
 
@@ -205,6 +207,8 @@ describe('cobros · Stripe Checkout (sin enseñar la clave)', () => {
     expect(STRIPE_CHIP.test.label).toBe('Modo test');
     expect(STRIPE_CHIP.none.label).toBe('Sin configurar');
     expect(STRIPE_CHIP.live.alert).toBe('Clave real detectada: el panel no la usa');
+    // Otra cosa (una clave pública, un texto suelto): no se sabe qué es; no se dice que «no es de prueba».
+    expect(STRIPE_CHIP.other).toMatchObject({ label: 'Clave no reconocida', alert: 'Clave no reconocida: el panel no la usa' });
     for (const c of Object.values(STRIPE_CHIP)) expect(JSON.stringify(c)).not.toMatch(/sk_|rk_/);
   });
 

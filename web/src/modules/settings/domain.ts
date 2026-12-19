@@ -217,7 +217,7 @@ export type StripeMode = 'test' | 'none' | 'live' | 'other';
 export function stripeMode(key: string | undefined): StripeMode {
   const k = (key ?? '').trim();
   if (!k) return 'none';
-  if (k.startsWith('sk_test_')) return 'test';
+  if (k.startsWith('sk_test_') || k.startsWith('rk_test_')) return 'test'; // rk_test_: restringida, también de prueba
   if (k.startsWith('sk_live_') || k.startsWith('rk_live_')) return 'live';
   return 'other';
 }
@@ -226,7 +226,7 @@ export const STRIPE_CHIP: Record<StripeMode, { label: string; tone: 'warn' | 'ho
   test: { label: 'Modo test', tone: 'warn' },
   none: { label: 'Sin configurar', tone: 'plain' },
   live: { label: 'Clave real', tone: 'hot', alert: 'Clave real detectada: el panel no la usa' },
-  other: { label: 'Clave no válida', tone: 'hot', alert: 'La clave no es de prueba: el panel no la usa' },
+  other: { label: 'Clave no reconocida', tone: 'hot', alert: 'Clave no reconocida: el panel no la usa' },
 };
 
 /** Métodos del checkout (PAYMENT_METHODS) con el nombre del canvas. Solo los conocidos: nunca Bizum. */
