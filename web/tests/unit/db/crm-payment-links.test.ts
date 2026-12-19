@@ -1,0 +1,221 @@
+/*
+ * Enlaces de pago de un custom (20261219100000_panel_customs_pagos.sql), en PGlite:
+ * guardar, reutilizar y desactivar (dueño y tienda, aal2, auditado) y el cobro que
+ * apunta el webhook (solo service_role, idempotente por evento, el importe de Stripe manda).
+ */
+import { beforeEach, describe, expect, it } from 'vitest';
+import type { PGlite } from '@electric-sql/pglite';
+import { addStaff, as, asUser, freshDb } from './pg';
+
+let db: PGlite;
+let owner: string, shop: string, workshop: string, inactive: string;
+let custom: string, customer: string;
+
+const one = async <T = Record<string, unknown>>(user: string, sql: string, params: unknown[] = [], aal = 'aal2') =>
+  (await asUser<{ r: T }>(db, user, `select ${sql} as r`, params, aal))[0]!.r;
+const save = (user: string, kind: string, amount: number, id = 'plink_test_1', url = 'https://buy.stripe.com/test_1', c = custom) =>
+  one<{ status: string; link: Record<string, unknown> }>(user, 'public.admin_crm_payment_link_save($1::uuid, $2, $3::int, $4, $5)', [c, kind, amount, id, url]);
+const links = (user: string, c = custom) => one<{ due: { kind: string; amount_cents: number } | null; links: Record<string, unknown>[] }>(user, 'public.admin_crm_payment_links($1::uuid)', [c]);
+const pay = async (event: string, link: string, amount: number, extra: { custom?: string; kind?: string } = {}) =>
+  (await as<{ r: Record<string, unknown> }>(db, 'service_role',
+    `select public.customs_payment_from_stripe(p_event_id => $1, p_payment_link => $2, p_session => $3, p_amount_total => $4::int,
+       p_payment_intent => $5, p_custom => $6::uuid, p_kind => $7) as r`,
+    [event, link, `cs_test_${event}`, amount, `pi_test_${event}`, extra.custom ?? custom, extra.kind ?? 'senal']))[0]!.r;
+const customRow = async () => (await db.query<Record<string, unknown>>('select stage, deposit_cents, deposit_paid_at, paid_at from public.customs where id = $1', [custom])).rows[0]!;
+const audit = async (action: string) => (await db.query<{ user_id: string | null; origin: string; target: string; detail: Record<string, unknown> }>(
+  'select user_id, origin, target, detail from private.audit where action = $1 order by id', [action])).rows;
+const events = async (kind: string) => (await db.query<{ body: string }>('select body from public.custom_events where custom_id = $1 and kind = $2 order by created_at, body', [custom, kind])).rows.map((r) => r.body);
+
+beforeEach(async () => {
+  db = await freshDb();
+  owner = await addStaff(db, 'dueno', 'Albert');
+  shop = await addStaff(db, 'tienda', 'Tienda');
+  workshop = await addStaff(db, 'taller', 'Taller');
+  inactive = await addStaff(db, 'tienda', 'Antigua');
+  await db.query('update public.staff set active = false where user_id = $1', [inactive]);
+  custom = await one<string>(shop, 'public.admin_crm_custom_create($1::jsonb)', [JSON.stringify({ email: 'cliente@correo.es', name: 'Cliente', title: 'Chaqueta' })]);
+  customer = (await db.query<{ customer_id: string }>('select customer_id from public.customs where id = $1', [custom])).rows[0]!.customer_id;
+  await one(shop, 'public.admin_crm_custom_save($1::uuid, $2::jsonb)', [custom, JSON.stringify({ quote_lines: [{ concept: 'Todo', cents: 145_000 }] })]);
+  await one(shop, 'public.admin_crm_custom_move($1::uuid, $2, $3)', [custom, 'presupuesto', null]);
+}, 60_000);
+
+describe('guardar, reutilizar y desactivar', () => {
+  it('lo que toca cobrar: la señal (mitad del presupuesto) y ningún enlace todavía', async () => {
+    expect(await links(shop)).toEqual({ due: { kind: 'senal', amount_cents: 72_500 }, links: [] });
+  });
+
+  it('guarda el enlace con fecha y quién lo creó, lo apunta en el historial y en el registro (antes/después)', async () => {
+    const r = await save(shop, 'senal', 72_500);
+    expect(r.status).toBe('created');
+    const list = (await links(owner)).links;
+    expect(list).toEqual([expect.objectContaining({ kind: 'senal', amount_cents: 72_500, url: 'https://buy.stripe.com/test_1', stripe_link_id: 'plink_test_1',
+      active: true, created_by: 'Tienda', paid_at: null })]);
+    expect(list[0]!.created_at).toBeTruthy();
+    expect(await events('pago')).toEqual(['Enlace de pago creado (señal): 725 €. No se ha enviado ningún correo.']);
+    expect(await audit('payment_link_create')).toEqual([expect.objectContaining({ user_id: shop, origin: 'panel', target: custom,
+      detail: expect.objectContaining({ kind: { antes: null, despues: 'senal' }, amount_cents: { antes: null, despues: 72_500 }, active: { antes: null, despues: true } }) })]);
+  });
+
+  it('una vez por importe: si ya hay uno vigente, devuelve ese y no crea otro', async () => {
+    await save(shop, 'senal', 72_500);
+    const again = await save(owner, 'senal', 72_500, 'plink_test_2', 'https://buy.stripe.com/test_2');
+    expect(again).toMatchObject({ status: 'existing', link: { stripe_link_id: 'plink_test_1' } });
+    const same = await save(owner, 'senal', 72_500);
+    expect(same.status).toBe('existing');
+    expect((await links(shop)).links).toHaveLength(1);
+  });
+
+  it('el importe y el tipo tienen que ser los que tocan; sin precio no hay enlace; id y URL de Stripe con su forma', async () => {
+    await expect(save(shop, 'senal', 70_000)).rejects.toThrow(/amount_mismatch/);
+    await expect(save(shop, 'final', 72_500)).rejects.toThrow(/amount_mismatch/);
+    await expect(save(shop, 'senal', 72_500, 'nada')).rejects.toThrow(/invalid_link/);
+    await expect(save(shop, 'senal', 72_500, 'plink_x', 'http://inseguro.example')).rejects.toThrow(/invalid_link/);
+    const bare = await one<string>(shop, 'public.admin_crm_custom_create($1::jsonb)', [JSON.stringify({ customer_id: customer, title: 'Sin precio' })]);
+    await expect(save(shop, 'senal', 72_500, 'plink_y', 'https://buy.stripe.com/test_y', bare)).rejects.toThrow(/nothing_due/);
+  });
+
+  it('desactivar: queda inactivo con quién y cuándo, auditado; luego se puede crear otro del mismo importe', async () => {
+    const { link } = await save(shop, 'senal', 72_500);
+    const r = await one<{ status: string }>(owner, 'public.admin_crm_payment_link_deactivate($1::uuid)', [link.id]);
+    expect(r.status).toBe('deactivated');
+    expect((await links(shop)).links[0]).toMatchObject({ active: false, deactivated_by: 'Albert' });
+    expect(await audit('payment_link_deactivate')).toEqual([expect.objectContaining({ user_id: owner, target: custom,
+      detail: expect.objectContaining({ active: { antes: true, despues: false } }) })]);
+    expect((await one<{ status: string }>(owner, 'public.admin_crm_payment_link_deactivate($1::uuid)', [link.id])).status).toBe('already_inactive');
+    expect((await save(shop, 'senal', 72_500, 'plink_test_2', 'https://buy.stripe.com/test_2')).status).toBe('created');
+    expect((await links(shop)).links).toHaveLength(2);
+  });
+
+  it('cliente suprimido: no se crean enlaces nuevos, pero se puede desactivar uno que ya estaba', async () => {
+    const { link } = await save(shop, 'senal', 72_500);
+    await one(owner, 'public.admin_crm_customer_forget($1::uuid)', [customer]);
+    await expect(save(shop, 'senal', 72_500, 'plink_test_2', 'https://buy.stripe.com/test_2')).rejects.toThrow(/unknown_customer/);
+    expect((await one<{ status: string }>(shop, 'public.admin_crm_payment_link_deactivate($1::uuid)', [link.id])).status).toBe('deactivated');
+  });
+});
+
+describe('permisos y RLS', () => {
+  it('taller, sin segundo factor, inactivo y anónimo: las tres funciones fallan', async () => {
+    const { link } = await save(shop, 'senal', 72_500);
+    const calls: [string, unknown[]][] = [
+      ['public.admin_crm_payment_links($1::uuid)', [custom]],
+      ['public.admin_crm_payment_link_save($1::uuid, $2, $3::int, $4, $5)', [custom, 'senal', 72_500, 'plink_z', 'https://buy.stripe.com/test_z']],
+      ['public.admin_crm_payment_link_deactivate($1::uuid)', [link.id]],
+    ];
+    for (const [sql, params] of calls) {
+      await expect(one(workshop, sql, params), `taller ${sql}`).rejects.toThrow(/forbidden/);
+      await expect(one(owner, sql, params, 'aal1'), `aal1 ${sql}`).rejects.toThrow(/forbidden/);
+      await expect(one(inactive, sql, params), `inactivo ${sql}`).rejects.toThrow(/forbidden/);
+      await expect(as(db, 'anon', `select ${sql}`, params), `anon ${sql}`).rejects.toThrow(/permission denied/);
+    }
+  });
+
+  it('la tabla no se lee ni se escribe directamente (anon ni authenticated)', async () => {
+    await expect(as(db, 'anon', 'select * from public.custom_payment_links')).rejects.toThrow(/permission denied/);
+    await expect(asUser(db, owner, 'select * from public.custom_payment_links')).rejects.toThrow(/permission denied/);
+    await expect(asUser(db, owner, `update public.custom_payment_links set active = false`)).rejects.toThrow(/permission denied/);
+    const rls = (await db.query<{ r: boolean }>(`select relrowsecurity as r from pg_class where oid = 'public.custom_payment_links'::regclass`)).rows[0]!.r;
+    expect(rls).toBe(true);
+  });
+
+  it('la función del webhook: solo service_role', async () => {
+    const r = (await db.query<{ anon: boolean; auth: boolean; svc: boolean }>(`select
+      has_function_privilege('anon', 'public.customs_payment_from_stripe(text, text, text, integer, text, uuid, text)', 'execute') as anon,
+      has_function_privilege('authenticated', 'public.customs_payment_from_stripe(text, text, text, integer, text, uuid, text)', 'execute') as auth,
+      has_function_privilege('service_role', 'public.customs_payment_from_stripe(text, text, text, integer, text, uuid, text)', 'execute') as svc`)).rows[0]!;
+    expect(r).toEqual({ anon: false, auth: false, svc: true });
+  });
+});
+
+describe('cobro por el webhook', () => {
+  it('señal pagada: la apunta con el importe de Stripe, pasa a «Aceptado · señal» por la regla de la base y queda auditado', async () => {
+    await save(shop, 'senal', 72_500);
+    const r = await pay('evt_1', 'plink_test_1', 70_000);
+    expect(r).toMatchObject({ status: 'recorded', custom_id: custom, kind: 'senal', amount_cents: 70_000, moved: true });
+    const c = await customRow();
+    expect(c).toMatchObject({ stage: 'senal', deposit_cents: 70_000 });
+    expect(c.deposit_paid_at).toBeTruthy();
+    expect((await links(shop)).links[0]).toMatchObject({ active: false, paid_cents: 70_000 });
+    expect(await events('fase')).toContain('Pasa a «senal»');
+    expect(await events('pago')).toContain('Señal cobrada por enlace de pago: 700 € (lo dice Stripe; el enlace era de 725 €).');
+    const a = await audit('custom_payment');
+    expect(a).toEqual([expect.objectContaining({ user_id: null, origin: 'trigger', target: custom,
+      detail: expect.objectContaining({ stage: { antes: 'presupuesto', despues: 'senal' }, deposit_cents: { antes: null, despues: 70_000 } }) })]);
+    expect((await db.query<{ custom_id: string }>(`select custom_id from public.stripe_events where id = 'evt_1'`)).rows[0]!.custom_id).toBe(custom);
+    // Pendiente que toca después: el presupuesto menos lo cobrado de verdad.
+    expect((await links(shop)).due).toEqual({ kind: 'final', amount_cents: 75_000 });
+  });
+
+  it('idempotente: el mismo evento dos veces no cobra dos veces', async () => {
+    await save(shop, 'senal', 72_500);
+    await pay('evt_1', 'plink_test_1', 72_500);
+    expect(await pay('evt_1', 'plink_test_1', 72_500)).toMatchObject({ status: 'duplicate' });
+    expect(await audit('custom_payment')).toHaveLength(1);
+    expect((await events('pago')).filter((b) => b.startsWith('Señal cobrada'))).toHaveLength(1);
+  });
+
+  it('otro evento por un enlace ya pagado: no cambia el encargo y queda para revisar', async () => {
+    await save(shop, 'senal', 72_500);
+    await pay('evt_1', 'plink_test_1', 72_500);
+    const before = await customRow();
+    expect(await pay('evt_2', 'plink_test_1', 72_500)).toMatchObject({ status: 'already_paid' });
+    expect(await customRow()).toEqual(before);
+    expect(await events('pago')).toContain('Otro pago por un enlace ya cobrado: 725 €. Revísalo en Stripe.');
+  });
+
+  it('enlace que la base aún no conoce: unknown_link y el evento no se marca (Stripe lo reintenta)', async () => {
+    expect(await pay('evt_x', 'plink_desconocido', 72_500)).toMatchObject({ status: 'unknown_link' });
+    expect((await db.query(`select 1 from public.stripe_events where id = 'evt_x'`)).rows).toHaveLength(0);
+  });
+
+  it('cliente suprimido: el cobro se apunta sin romper y sin datos personales; la fase no cambia', async () => {
+    await save(shop, 'senal', 72_500);
+    await one(owner, 'public.admin_crm_customer_forget($1::uuid)', [customer]);
+    const r = await pay('evt_1', 'plink_test_1', 72_500);
+    expect(r).toMatchObject({ status: 'recorded', moved: false });
+    expect(await customRow()).toMatchObject({ stage: 'presupuesto', deposit_cents: 72_500 });
+    const bodies = (await db.query<{ body: string }>('select body from public.custom_events where custom_id = $1', [custom])).rows.map((x) => x.body).join(' ');
+    expect(bodies).not.toContain('cliente@correo.es');
+  });
+
+  it('solo pasa a «Aceptado · señal» desde «Presupuesto enviado»', async () => {
+    await one(shop, 'public.admin_crm_custom_move($1::uuid, $2, $3)', [custom, 'briefing', null]);
+    await save(shop, 'senal', 72_500);
+    expect(await pay('evt_1', 'plink_test_1', 72_500)).toMatchObject({ status: 'recorded', moved: false });
+    expect((await customRow()).stage).toBe('briefing');
+  });
+
+  it('pago final de un encargo entregado: lo apunta y pasa a «Cobrado» por la misma regla', async () => {
+    await save(shop, 'senal', 72_500);
+    await pay('evt_1', 'plink_test_1', 72_500);
+    await one(shop, 'public.admin_crm_custom_move($1::uuid, $2, $3)', [custom, 'entregado', null]);
+    await save(shop, 'final', 72_500, 'plink_test_f', 'https://buy.stripe.com/test_f');
+    expect(await pay('evt_2', 'plink_test_f', 72_500, { kind: 'final' })).toMatchObject({ status: 'recorded', kind: 'final', moved: true });
+    const c = await customRow();
+    expect(c.stage).toBe('cobrado');
+    expect(c.paid_at).toBeTruthy();
+    expect((await links(shop)).due).toBeNull();
+  });
+
+  it('pago final antes de entregar: queda cobrado (nada más que cobrar) sin cambiar de fase', async () => {
+    await save(shop, 'senal', 72_500);
+    await pay('evt_1', 'plink_test_1', 72_500);
+    await one(shop, 'public.admin_crm_custom_move($1::uuid, $2, $3)', [custom, 'produccion', null]);
+    await save(shop, 'final', 72_500, 'plink_test_f', 'https://buy.stripe.com/test_f');
+    expect(await pay('evt_2', 'plink_test_f', 72_500, { kind: 'final' })).toMatchObject({ status: 'recorded', moved: false });
+    expect(await customRow()).toMatchObject({ stage: 'produccion' });
+    expect((await customRow()).paid_at).toBeTruthy();
+    expect((await links(shop)).due).toBeNull();
+  });
+});
+
+describe('importes en el historial', () => {
+  it('como euros() del panel: punto de miles y coma decimal solo si hay céntimos', async () => {
+    const q = async (c: number) => (await db.query<{ r: string }>('select private.euros_text($1) as r', [c])).rows[0]!.r;
+    expect(await q(72_500)).toBe('725 €');
+    expect(await q(145_000)).toBe('1.450 €');
+    expect(await q(119_835)).toBe('1.198,35 €');
+    expect(await q(123_456_789)).toBe('1.234.567,89 €');
+    expect(await q(5)).toBe('0,05 €');
+  });
+});

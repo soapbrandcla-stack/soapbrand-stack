@@ -4,6 +4,13 @@
 --     del custom, que pueden imprimir dueño y tienda. Sin NIF salvo que el
 --     dueño lo active (ajuste «quote_show_tax_id»; hoy no hay interruptor en el
 --     panel y no está activado).
+--   - Enlaces de pago del custom (Stripe Payment Link, solo modo test): la señal
+--     o, con la señal cobrada, el pendiente. Uno vigente por importe. Escritura
+--     solo por admin_crm_payment_link_* (dueño y tienda, aal2, auditadas) y el
+--     cobro, por customs_payment_from_stripe (webhook, solo service_role,
+--     idempotente por stripe_events; el importe cobrado lo dice Stripe).
+--   - Las reglas de paso de fase pasan a private.custom_move para que el
+--     webhook use la misma regla que el panel (admin_crm_custom_move la llama).
 -- Diseño: canvas Custom.dc.html (botones «Presupuesto PDF» y «Enviar enlace de pago»).
 -- =============================================================================
 
@@ -25,7 +32,333 @@ end;
 $$;
 
 -- -----------------------------------------------------------------------------
--- Permisos
+-- Importes en texto («1.450 €», «1.198,35 €»), como euros() de src/modules/crm/domain.ts
 -- -----------------------------------------------------------------------------
-revoke all on function public.admin_crm_quote_company() from public, anon, authenticated;
-grant execute on function public.admin_crm_quote_company() to authenticated;
+create or replace function private.euros_text(p_cents integer)
+returns text language sql immutable set search_path = '' as $$
+  select case when p_cents < 0 then '−' else '' end
+    || regexp_replace((abs(p_cents) / 100)::text, '(\d)(?=(?:\d{3})+$)', '\1.', 'g')
+    || case when abs(p_cents) % 100 <> 0 then ',' || lpad((abs(p_cents) % 100)::text, 2, '0') else '' end
+    || ' €'
+$$;
+
+-- -----------------------------------------------------------------------------
+-- Reglas de paso de fase (las de admin_crm_custom_move de 20261216090000_panel_crm.sql,
+-- sin cambios) en una función privada: la usan el panel (con rol) y el webhook.
+-- Mismas reglas que canMove() en src/modules/crm/domain.ts.
+-- -----------------------------------------------------------------------------
+create or replace function private.custom_move(p_id uuid, p_stage text, p_reason text, p_origin text)
+returns jsonb language plpgsql security definer set search_path = '' as $$
+declare
+  v_c public.customs;
+  v_order text[] := array['solicitud', 'briefing', 'presupuesto', 'senal', 'produccion', 'entregado', 'cobrado'];
+  v_from text;
+begin
+  select * into v_c from public.customs where id = p_id for update;
+  if not found then
+    raise exception 'unknown_custom' using errcode = '22023';
+  end if;
+  if p_stage = v_c.stage then
+    return private.custom_summary(v_c);
+  end if;
+  v_from := v_c.stage;
+  if v_c.stage = 'cobrado' then
+    raise exception 'custom_closed' using errcode = '22023';
+  end if;
+  -- Con la ficha borrada solo se cierra la cuenta (cobrado o perdido), sin texto nuevo.
+  if not exists (select 1 from public.customers where id = v_c.customer_id and anonymized_at is null) then
+    if p_stage not in ('cobrado', 'perdido') then
+      raise exception 'unknown_customer' using errcode = '22023';
+    end if;
+    p_reason := 'Datos borrados';
+  end if;
+  if p_stage = 'perdido' then
+    if char_length(btrim(coalesce(p_reason, ''))) = 0 then
+      raise exception 'reason_required' using errcode = '22023';
+    end if;
+  elsif not (p_stage = any (v_order)) then
+    raise exception 'invalid_stage' using errcode = '22023';
+  elsif v_c.stage = 'perdido' and p_stage <> 'solicitud' then
+    raise exception 'reopen_to_solicitud' using errcode = '22023';
+  elsif array_position(v_order, p_stage) >= array_position(v_order, 'senal') and v_c.quote_cents is null then
+    raise exception 'quote_required' using errcode = '22023';
+  end if;
+
+  update public.customs set
+    stage = p_stage,
+    lost_reason = case when p_stage = 'perdido' then left(btrim(p_reason), 300) else null end,
+    deposit_paid_at = case when p_stage = 'senal' and deposit_paid_at is null then now() else deposit_paid_at end,
+    delivered_at = case when p_stage = 'entregado' and delivered_at is null then now() else delivered_at end,
+    paid_at = case when p_stage = 'cobrado' then now() else paid_at end,
+    stage_changed_at = now(), updated_at = now()
+  where id = p_id
+  returning * into v_c;
+  insert into public.custom_events (custom_id, kind, body, author)
+  values (p_id, 'fase', 'Pasa a «' || p_stage || '»' || case when p_stage = 'perdido' then ': ' || btrim(p_reason) else '' end, auth.uid());
+  perform private.log('custom_move', p_id, jsonb_build_object('stage', jsonb_build_object('antes', v_from, 'despues', p_stage)), p_origin);
+  return private.custom_summary(v_c);
+end;
+$$;
+
+-- Mover de fase desde el panel (el tablero arrastra; la ficha tiene su formulario).
+create or replace function public.admin_crm_custom_move(p_id uuid, p_stage text, p_reason text default null)
+returns jsonb language plpgsql security definer set search_path = '' as $$
+begin
+  perform private.require_role(array['dueno', 'tienda']);
+  return private.custom_move(p_id, p_stage, p_reason, 'panel');
+end;
+$$;
+
+-- -----------------------------------------------------------------------------
+-- Enlaces de pago
+-- -----------------------------------------------------------------------------
+create table public.custom_payment_links (
+  id uuid primary key default gen_random_uuid(),
+  custom_id uuid not null references public.customs (id) on delete cascade,
+  kind text not null check (kind in ('senal', 'final')),
+  -- Stripe no cobra menos de 0,50 € en euros.
+  amount_cents integer not null check (amount_cents between 50 and 10000000),
+  stripe_link_id text not null unique check (stripe_link_id ~ '^plink_[A-Za-z0-9_]{1,200}$'),
+  url text not null check (url ~ '^https://[^[:space:]]+$' and char_length(url) <= 500),
+  active boolean not null default true,
+  created_by uuid,
+  created_at timestamptz not null default now(),
+  deactivated_at timestamptz,
+  deactivated_by uuid,
+  -- El cobro, tal y como lo dice Stripe (webhook).
+  paid_at timestamptz,
+  paid_cents integer check (paid_cents >= 0),
+  stripe_session_id text check (char_length(stripe_session_id) <= 255),
+  stripe_payment_intent text check (char_length(stripe_payment_intent) <= 255),
+  stripe_event_id text check (char_length(stripe_event_id) <= 255)
+);
+-- Uno vigente (activo y sin pagar) por custom, tipo e importe.
+create unique index custom_payment_links_live_idx on public.custom_payment_links (custom_id, kind, amount_cents) where active and paid_at is null;
+create index custom_payment_links_custom_idx on public.custom_payment_links (custom_id, created_at desc);
+
+-- El evento de Stripe dice también a qué custom se apuntó (como order_id para los pedidos).
+alter table public.stripe_events add column custom_id uuid references public.customs (id) on delete set null;
+
+-- Qué toca cobrar: la señal (la pactada o la mitad) o, con la señal cobrada, el
+-- pendiente. Mismo cálculo que paymentDue() en src/modules/crm/payment-link.ts.
+create or replace function private.custom_due(p_c public.customs)
+returns jsonb language sql stable set search_path = '' as $$
+  select case
+    when p_c.quote_cents is null or p_c.quote_cents <= 0 or p_c.stage in ('perdido', 'cobrado') or p_c.paid_at is not null then null
+    when d.kind = 'senal' and d.deposit >= 50 then jsonb_build_object('kind', 'senal', 'amount_cents', d.deposit)
+    when d.kind = 'final' and p_c.quote_cents - d.deposit >= 50 then jsonb_build_object('kind', 'final', 'amount_cents', p_c.quote_cents - d.deposit)
+  end
+  from (select coalesce(p_c.deposit_cents, round(p_c.quote_cents / 2.0)::integer) as deposit,
+               case when p_c.deposit_paid_at is null then 'senal' else 'final' end as kind) d
+$$;
+
+-- Lo que se ve en el panel (con el nombre de quien lo creó o desactivó).
+create or replace function private.payment_link_row(p_l public.custom_payment_links)
+returns jsonb language sql stable security definer set search_path = '' as $$
+  select jsonb_build_object('id', p_l.id, 'kind', p_l.kind, 'amount_cents', p_l.amount_cents, 'url', p_l.url,
+    'stripe_link_id', p_l.stripe_link_id, 'active', p_l.active, 'created_at', p_l.created_at,
+    'created_by', (select s.name from public.staff s where s.user_id = p_l.created_by),
+    'deactivated_at', p_l.deactivated_at,
+    'deactivated_by', (select s.name from public.staff s where s.user_id = p_l.deactivated_by),
+    'paid_at', p_l.paid_at, 'paid_cents', p_l.paid_cents)
+$$;
+
+-- Lo que se compara en el registro (antes/después).
+create or replace function private.payment_link_audit(p_l public.custom_payment_links)
+returns jsonb language sql immutable set search_path = '' as $$
+  select case when p_l.id is null then null else jsonb_build_object('enlace', p_l.id, 'kind', p_l.kind, 'amount_cents', p_l.amount_cents,
+    'stripe_link_id', p_l.stripe_link_id, 'active', p_l.active, 'paid_at', p_l.paid_at, 'paid_cents', p_l.paid_cents) end
+$$;
+
+-- Lo que el cobro cambia en el custom (antes/después en el registro).
+create or replace function private.custom_payment_view(p_id uuid)
+returns jsonb language sql stable security definer set search_path = '' as $$
+  select jsonb_build_object('stage', c.stage, 'deposit_cents', c.deposit_cents, 'deposit_paid_at', c.deposit_paid_at, 'paid_at', c.paid_at)
+  from public.customs c where c.id = p_id
+$$;
+
+create or replace function public.admin_crm_payment_links(p_id uuid)
+returns jsonb language plpgsql stable security definer set search_path = '' as $$
+declare
+  v_c public.customs;
+begin
+  perform private.require_role(array['dueno', 'tienda']);
+  select * into v_c from public.customs where id = p_id;
+  if not found then
+    return null;
+  end if;
+  return jsonb_build_object(
+    'due', private.custom_due(v_c),
+    'links', coalesce((select jsonb_agg(private.payment_link_row(l) order by l.created_at desc, l.id)
+                       from public.custom_payment_links l where l.custom_id = v_c.id), '[]'::jsonb));
+end;
+$$;
+
+-- Guarda el enlace que acaba de crear el panel en Stripe. Una vez por importe:
+-- si ya hay uno vigente para ese tipo e importe (o es el mismo de Stripe), lo devuelve.
+create or replace function public.admin_crm_payment_link_save(p_custom uuid, p_kind text, p_amount integer, p_stripe_id text, p_url text)
+returns jsonb language plpgsql security definer set search_path = '' as $$
+declare
+  v_c public.customs;
+  v_due jsonb;
+  v_l public.custom_payment_links;
+begin
+  perform private.require_role(array['dueno', 'tienda']);
+  select * into v_c from public.customs where id = p_custom for update;
+  if not found then
+    raise exception 'unknown_custom' using errcode = '22023';
+  end if;
+  perform private.assert_customer_live(v_c.customer_id);
+  v_due := private.custom_due(v_c);
+  if v_due is null then
+    raise exception 'nothing_due' using errcode = '22023';
+  end if;
+  if p_kind is distinct from v_due ->> 'kind' or p_amount is distinct from (v_due ->> 'amount_cents')::integer then
+    raise exception 'amount_mismatch' using errcode = '22023';
+  end if;
+  if coalesce(p_stripe_id, '') !~ '^plink_[A-Za-z0-9_]{1,200}$' or coalesce(p_url, '') !~ '^https://[^[:space:]]+$' or char_length(p_url) > 500 then
+    raise exception 'invalid_link' using errcode = '22023';
+  end if;
+  select * into v_l from public.custom_payment_links
+  where (custom_id = p_custom and kind = p_kind and amount_cents = p_amount and active and paid_at is null) or stripe_link_id = p_stripe_id
+  order by (stripe_link_id = p_stripe_id) desc limit 1;
+  if found then
+    return jsonb_build_object('status', 'existing', 'link', private.payment_link_row(v_l));
+  end if;
+  insert into public.custom_payment_links (custom_id, kind, amount_cents, stripe_link_id, url, created_by)
+  values (p_custom, p_kind, p_amount, p_stripe_id, p_url, auth.uid())
+  returning * into v_l;
+  insert into public.custom_events (custom_id, kind, body, author)
+  values (p_custom, 'pago', 'Enlace de pago creado (' || case p_kind when 'senal' then 'señal' else 'pago final' end || '): '
+          || private.euros_text(p_amount) || '. No se ha enviado ningún correo.', auth.uid());
+  update public.customs set updated_at = now() where id = p_custom;
+  perform private.log('payment_link_create', p_custom, private.diff(null, private.payment_link_audit(v_l)));
+  return jsonb_build_object('status', 'created', 'link', private.payment_link_row(v_l));
+end;
+$$;
+
+-- Desactivar (el panel ya lo ha desactivado en Stripe). También con la ficha borrada.
+create or replace function public.admin_crm_payment_link_deactivate(p_id uuid)
+returns jsonb language plpgsql security definer set search_path = '' as $$
+declare
+  v_old public.custom_payment_links;
+  v_new public.custom_payment_links;
+begin
+  perform private.require_role(array['dueno', 'tienda']);
+  select * into v_old from public.custom_payment_links where id = p_id for update;
+  if not found then
+    raise exception 'unknown_link' using errcode = '22023';
+  end if;
+  if not v_old.active then
+    return jsonb_build_object('status', 'already_inactive', 'link', private.payment_link_row(v_old));
+  end if;
+  update public.custom_payment_links set active = false, deactivated_at = now(), deactivated_by = auth.uid()
+  where id = p_id returning * into v_new;
+  insert into public.custom_events (custom_id, kind, body, author)
+  values (v_new.custom_id, 'pago', 'Enlace de pago de ' || private.euros_text(v_new.amount_cents) || ' desactivado.', auth.uid());
+  perform private.log('payment_link_deactivate', v_new.custom_id,
+    private.diff(private.payment_link_audit(v_old), private.payment_link_audit(v_new)) || jsonb_build_object('enlace', v_new.id));
+  return jsonb_build_object('status', 'deactivated', 'link', private.payment_link_row(v_new));
+end;
+$$;
+
+-- checkout.session.completed de un Payment Link del panel (webhook, clave de servicio).
+-- Idempotente por evento (stripe_events). El importe cobrado es el de Stripe.
+-- 'unknown_link': el enlace aún no está guardado (no se marca el evento: Stripe reintenta).
+-- 'duplicate', 'already_paid' (otro pago por un enlace ya cobrado: a revisar) o 'recorded'.
+-- Señal: apunta la señal cobrada y, si estaba en «presupuesto», pasa a «senal» por la misma
+-- regla que el panel. Pago final: queda cobrado y, si estaba «entregado», pasa a «cobrado».
+-- Con la ficha del cliente borrada se apunta el dinero y la fase no cambia (salvo cerrar la cuenta).
+create or replace function public.customs_payment_from_stripe(
+  p_event_id text, p_payment_link text, p_session text, p_amount_total integer, p_payment_intent text,
+  p_custom uuid default null, p_kind text default null
+)
+returns jsonb language plpgsql security definer set search_path = '' as $$
+declare
+  v_l public.custom_payment_links;
+  v_c public.customs;
+  v_before jsonb;
+  v_live boolean;
+  v_moved boolean := false;
+  v_body text;
+begin
+  if p_event_id is null or p_payment_link is null or p_amount_total is null or p_amount_total < 0 then
+    return jsonb_build_object('status', 'ignored');
+  end if;
+  select * into v_l from public.custom_payment_links where stripe_link_id = p_payment_link for update;
+  if not found then
+    return jsonb_build_object('status', 'unknown_link');
+  end if;
+  insert into public.stripe_events (id, type, custom_id) values (p_event_id, 'checkout.session.completed', v_l.custom_id)
+  on conflict (id) do nothing;
+  if not found then
+    return jsonb_build_object('status', 'duplicate');
+  end if;
+  if v_l.paid_at is not null then
+    insert into public.custom_events (custom_id, kind, body)
+    values (v_l.custom_id, 'pago', 'Otro pago por un enlace ya cobrado: ' || private.euros_text(p_amount_total) || '. Revísalo en Stripe.');
+    perform private.log('custom_payment_extra', v_l.custom_id,
+      jsonb_build_object('enlace', v_l.id, 'importe_stripe', p_amount_total, 'evento', p_event_id), 'trigger');
+    return jsonb_build_object('status', 'already_paid', 'custom_id', v_l.custom_id);
+  end if;
+
+  select * into v_c from public.customs where id = v_l.custom_id for update;
+  v_before := private.custom_payment_view(v_c.id);
+  v_live := exists (select 1 from public.customers where id = v_c.customer_id and anonymized_at is null);
+  update public.custom_payment_links set paid_at = now(), paid_cents = p_amount_total, active = false,
+    stripe_session_id = left(p_session, 255), stripe_payment_intent = left(p_payment_intent, 255), stripe_event_id = left(p_event_id, 255)
+  where id = v_l.id;
+
+  if v_l.kind = 'senal' then
+    if v_c.deposit_paid_at is null then
+      update public.customs set deposit_paid_at = now(), deposit_cents = p_amount_total, updated_at = now() where id = v_c.id;
+    end if;
+    if v_c.stage = 'presupuesto' and v_live then
+      perform private.custom_move(v_c.id, 'senal', null, 'trigger');
+      v_moved := true;
+    end if;
+    v_body := 'Señal cobrada por enlace de pago: ';
+  else
+    if v_c.paid_at is null then
+      update public.customs set paid_at = now(), updated_at = now() where id = v_c.id;
+    end if;
+    if v_c.stage = 'entregado' then
+      perform private.custom_move(v_c.id, 'cobrado', null, 'trigger');
+      v_moved := true;
+    end if;
+    v_body := 'Pago final cobrado por enlace de pago: ';
+  end if;
+  insert into public.custom_events (custom_id, kind, body)
+  values (v_c.id, 'pago', v_body || private.euros_text(p_amount_total)
+          || case when p_amount_total <> v_l.amount_cents
+               then ' (lo dice Stripe; el enlace era de ' || private.euros_text(v_l.amount_cents) || ').' else '.' end);
+  perform private.log('custom_payment', v_c.id,
+    private.diff(v_before, private.custom_payment_view(v_c.id))
+      || jsonb_build_object('enlace', v_l.id, 'tipo', v_l.kind, 'importe_stripe', p_amount_total, 'evento', p_event_id), 'trigger');
+  return jsonb_build_object('status', 'recorded', 'custom_id', v_c.id, 'kind', v_l.kind, 'amount_cents', p_amount_total, 'moved', v_moved);
+end;
+$$;
+
+-- -----------------------------------------------------------------------------
+-- Permisos y RLS: la tabla no se lee ni se escribe directamente.
+-- -----------------------------------------------------------------------------
+alter table public.custom_payment_links enable row level security;
+revoke all on public.custom_payment_links from public, anon, authenticated;
+
+revoke all on function public.admin_crm_quote_company(), public.admin_crm_payment_links(uuid),
+  public.admin_crm_payment_link_save(uuid, text, integer, text, text), public.admin_crm_payment_link_deactivate(uuid)
+  from public, anon, authenticated;
+grant execute on function public.admin_crm_quote_company(), public.admin_crm_payment_links(uuid),
+  public.admin_crm_payment_link_save(uuid, text, integer, text, text), public.admin_crm_payment_link_deactivate(uuid)
+  to authenticated;
+-- admin_crm_custom_move se ha vuelto a crear: mismos permisos que antes.
+revoke all on function public.admin_crm_custom_move(uuid, text, text) from public, anon;
+grant execute on function public.admin_crm_custom_move(uuid, text, text) to authenticated;
+-- El cobro lo apunta el webhook con la clave de servicio, y nadie más.
+revoke all on function public.customs_payment_from_stripe(text, text, text, integer, text, uuid, text) from public, anon, authenticated;
+grant execute on function public.customs_payment_from_stripe(text, text, text, integer, text, uuid, text) to service_role;
+
+revoke all on function private.euros_text(integer), private.custom_move(uuid, text, text, text), private.custom_due(public.customs),
+  private.payment_link_row(public.custom_payment_links), private.payment_link_audit(public.custom_payment_links),
+  private.custom_payment_view(uuid)
+  from public, anon, authenticated;

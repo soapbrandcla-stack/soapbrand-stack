@@ -41,7 +41,7 @@ const SETTINGS = ['admin_settings', 'admin_settings_save', 'admin_settings_compa
   'admin_team_set_active', 'admin_invite_create', 'admin_invite_revoke'];
 
 // Customs, bloque 3 (presupuesto y enlaces de pago de la señal): dueño y tienda, como el resto de customs.
-const CUSTOMS_B3 = ['admin_crm_quote_company'];
+const CUSTOMS_B3 = ['admin_crm_quote_company', 'admin_crm_payment_links', 'admin_crm_payment_link_save', 'admin_crm_payment_link_deactivate'];
 
 describe('permisos de las funciones admin_*', () => {
   it('encuentra todas las funciones del panel', () => {
@@ -197,7 +197,9 @@ describe('permisos de las funciones admin_*', () => {
     for (const fn of ['drop_key_redeem', 'drop_key_grant_drops', 'waitlist_join', 'waitlist_confirm', 'waitlist_withdraw', 'drops_purge', 'checkout_create',
       'orders_payment_method_from_stripe',
       // Cuenta de acceso de la invitación (Ajustes): la prepara y la limpia el servidor con la clave de servicio.
-      'invite_account_set', 'invite_accounts_stale']) {
+      'invite_account_set', 'invite_accounts_stale',
+      // Cobro de un enlace de pago de un custom: lo apunta el webhook con la clave de servicio.
+      'customs_payment_from_stripe']) {
       const r = (await db.query<{ anon: boolean; auth: boolean; svc: boolean }>(`select bool_or(has_function_privilege('anon', p.oid, 'execute')) as anon,
         bool_or(has_function_privilege('authenticated', p.oid, 'execute')) as auth, bool_and(has_function_privilege('service_role', p.oid, 'execute')) as svc
         from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname = $1`, [fn])).rows[0]!;
