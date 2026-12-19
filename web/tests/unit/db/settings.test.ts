@@ -207,6 +207,22 @@ describe('equipo', () => {
     expect(await audit('team_role')).toHaveLength(1);
   });
 
+  it('una sola entrada en el registro por cambio hecho desde el panel; por SQL directo, la del trigger', async () => {
+    const before = (await audit('staff_update')).length; // la del montaje (desactivar a «Antiguo» por SQL)
+    await setRole(shop, 'taller');
+    await setActive(workshop, false);
+    expect(await audit('team_role')).toHaveLength(1);
+    expect(await audit('team_active')).toHaveLength(1);
+    expect(await audit('staff_update')).toHaveLength(before);
+    // En la misma transacción, después del panel, un cambio por SQL sí queda (el aviso no se queda puesto).
+    await db.exec('begin');
+    await setRole(shop, 'tienda');
+    await db.query(`update public.staff set name = 'Marta R.' where user_id = $1`, [workshop]);
+    await db.exec('commit');
+    expect(await audit('team_role')).toHaveLength(2);
+    expect((await audit('staff_update')).slice(before).map((r) => r.target)).toEqual([workshop]);
+  });
+
   it('nadie se cambia el rol ni se desactiva a sí mismo', async () => {
     const second = await addStaff(db, 'dueno', 'Segunda');
     await expect(setRole(owner, 'tienda')).rejects.toThrow(/self_change/);
@@ -328,7 +344,8 @@ describe('invitaciones (no se manda ningún correo)', () => {
     expect(row.accepted_by).toBe(ana);
     expect((await audit('invite_claim'))[0]).toMatchObject({ user_id: ana, origin: 'panel', target: i.id,
       detail: { estado: { antes: 'pendiente', despues: 'aceptada' }, correo: 'ana@ejemplo.es', rol: 'taller' } });
-    expect((await audit('staff_insert')).at(-1)).toMatchObject({ target: ana });
+    // Una sola entrada por cambio: la del canje (el trigger de staff no repite la suya).
+    expect((await audit('staff_insert')).filter((r) => r.target === ana)).toEqual([]);
   });
 
   it('no se canjea una caducada, una revocada, una de otro correo ni con el correo sin confirmar', async () => {

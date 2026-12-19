@@ -230,6 +230,30 @@ $$;
 create trigger staff_keep_owner before update or delete on public.staff
   for each row execute function private.staff_keep_owner();
 
+-- Registro de staff: una sola entrada por cambio. Las funciones del panel
+-- (team_role, team_active, invite_claim) ya apuntan el suyo con más contexto y
+-- encienden app.staff_audited solo alrededor de su escritura; el trigger de
+-- siempre (20261216090000_panel_crm.sql) queda para lo que llega por SQL directo.
+create or replace function private.staff_audit()
+returns trigger language plpgsql security definer set search_path = '' as $$
+declare
+  v_old jsonb := case when tg_op <> 'INSERT' then jsonb_build_object('role', old.role, 'active', old.active, 'name', old.name) end;
+  v_new jsonb := case when tg_op <> 'DELETE' then jsonb_build_object('role', new.role, 'active', new.active, 'name', new.name) end;
+  v_diff jsonb := private.diff(v_old, v_new);
+begin
+  if v_diff <> '{}'::jsonb and coalesce(current_setting('app.staff_audited', true), '') <> 'on' then
+    perform private.log('staff_' || lower(tg_op), coalesce(new.user_id, old.user_id), v_diff, 'trigger');
+  end if;
+  return null;
+end;
+$$;
+
+-- Escritura de staff desde una función del panel que deja su propia entrada.
+create or replace function private.staff_audited(p_on boolean)
+returns void language sql security definer set search_path = '' as $$
+  select set_config('app.staff_audited', case when p_on then 'on' else 'off' end, true)
+$$;
+
 -- Una persona del equipo para la tabla. «Código 2 pasos»: app TOTP verificada.
 -- De auth.mfa_factors solo se mira si existe; ni el secreto ni el correo salen.
 create or replace function private.member_row(p_s public.staff)
@@ -293,7 +317,9 @@ begin
   v_t := private.team_target(p_user, p_role <> 'dueno');
   v_before := v_t.role;
   if v_before <> p_role then
+    perform private.staff_audited(true);
     update public.staff set role = p_role where user_id = p_user returning * into v_t;
+    perform private.staff_audited(false);
     perform private.log('team_role', p_user,
       private.diff(jsonb_build_object('rol', v_before), jsonb_build_object('rol', p_role)) || jsonb_build_object('nombre', v_t.name));
   end if;
@@ -315,7 +341,9 @@ begin
   v_t := private.team_target(p_user, not p_active);
   v_before := v_t.active;
   if v_before <> p_active then
+    perform private.staff_audited(true);
     update public.staff set active = p_active where user_id = p_user returning * into v_t;
+    perform private.staff_audited(false);
     perform private.log('team_active', p_user,
       private.diff(jsonb_build_object('activo', v_before), jsonb_build_object('activo', p_active)) || jsonb_build_object('nombre', v_t.name));
   end if;
@@ -416,7 +444,9 @@ begin
   if not found then
     raise exception 'no_invite' using errcode = '42501';
   end if;
+  perform private.staff_audited(true);
   insert into public.staff (user_id, name, role) values (v_uid, v_i.name, v_i.role);
+  perform private.staff_audited(false);
   update public.staff_invites set accepted_at = now(), accepted_by = v_uid where id = v_i.id;
   perform private.log('invite_claim', v_i.id,
     private.diff(jsonb_build_object('estado', 'pendiente'), jsonb_build_object('estado', 'aceptada'))
@@ -448,6 +478,6 @@ revoke all on function public.shipping_rates_public() from service_role;
 grant execute on function public.shipping_rates_public() to anon;
 
 revoke all on function private.settings_spec(), private.setting_cents(text, integer), private.settings_view(), private.company(),
-  private.staff_owner_lock(), private.staff_keep_owner(), private.member_row(public.staff), private.team_target(uuid, boolean), private.invite_row(public.staff_invites),
+  private.staff_owner_lock(), private.staff_keep_owner(), private.staff_audited(boolean), private.member_row(public.staff), private.team_target(uuid, boolean), private.invite_row(public.staff_invites),
   private.my_confirmed_email()
   from public, anon, authenticated;
