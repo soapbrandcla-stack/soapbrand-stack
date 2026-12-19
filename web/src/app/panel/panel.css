@@ -330,6 +330,14 @@ a.pn-piece:hover .pn-piece-name { color: var(--pn-neon); }
 .pn-mail-link { text-decoration: underline; }
 @media (min-width: 900px) { .pn .pn-drop-title { font-size: 64px; } .pn .pn-drop-title.is-small { font-size: 40px; } }
 
+/* ---------- clientes: correo a un segmento (solo vista previa) ---------- */
+.pn-compose > :first-child { flex: 1 1 420px; }
+.pn-compose > aside { flex: 1 1 380px; }
+.pn-mail-body { min-height: 220px; }
+.pn-mail p { overflow-wrap: anywhere; }
+.pn-mail-foot { display: flex; flex-direction: column; gap: 4px; padding-top: 10px; border-top: 1px solid var(--pn-line2); }
+ul.pn-chips { list-style: none; margin: 0; padding: 0; }
+
 /* ---------- inicio: ventas ---------- */
 .pn-ok { color: var(--pn-ok); }
 .pn-hot { color: var(--pn-neon) !important; }

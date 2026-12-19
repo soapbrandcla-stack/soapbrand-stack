@@ -53,6 +53,8 @@ export const audienceText = (a: Audience) =>
 const SPACES = new RegExp(`${SPACE_CLASS}+`, 'g');
 const HTML = /<[A-Za-z/!?]|&(#[0-9]+|#x[0-9A-Fa-f]+|[A-Za-z][A-Za-z0-9]*);/;
 const CONTROL = /[\u0001-\u0008\u000b-\u001f\u007f]/;
+/** ¿Lleva etiquetas HTML o entidades? (aviso en vivo del formulario; la regla está en readCampaign y en la base). */
+export const hasHtml = (s: string) => HTML.test(s);
 
 export const cleanSubject = (raw: string) => raw.replace(/\r\n?/g, '\n').replace(SPACES, ' ').trim();
 export const cleanBody = (raw: string) => raw.replace(/\r\n?/g, '\n').replace(/[ \t\f\v\u00a0]+/g, ' ').replace(/ *\n */g, '\n')
