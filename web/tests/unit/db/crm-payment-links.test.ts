@@ -71,6 +71,12 @@ describe('guardar, reutilizar y desactivar', () => {
     await expect(save(shop, 'final', 72_500)).rejects.toThrow(/amount_mismatch/);
     await expect(save(shop, 'senal', 72_500, 'nada')).rejects.toThrow(/invalid_link/);
     await expect(save(shop, 'senal', 72_500, 'plink_x', 'http://inseguro.example')).rejects.toThrow(/invalid_link/);
+    // Solo enlaces de Stripe (buy.stripe.com), aunque alguien llame a la función sin pasar por el panel.
+    await expect(save(shop, 'senal', 72_500, 'plink_x', 'https://otro-sitio.example/pagar')).rejects.toThrow(/invalid_link/);
+    await expect(save(shop, 'senal', 72_500, 'plink_x', 'https://buy.stripe.com.otro-sitio.example/test_1')).rejects.toThrow(/invalid_link/);
+    await expect(save(shop, 'senal', 72_500, 'plink_x', 'https://buy.stripe.com/test_1?x=<script>')).rejects.toThrow(/invalid_link/);
+    await expect(db.query(`insert into public.custom_payment_links (custom_id, kind, amount_cents, stripe_link_id, url)
+      values ($1, 'senal', 100, 'plink_directo', 'https://otro-sitio.example/x')`, [custom])).rejects.toThrow(/check constraint/);
     const bare = await one<string>(shop, 'public.admin_crm_custom_create($1::jsonb)', [JSON.stringify({ customer_id: customer, title: 'Sin precio' })]);
     await expect(save(shop, 'senal', 72_500, 'plink_y', 'https://buy.stripe.com/test_y', bare)).rejects.toThrow(/nothing_due/);
   });

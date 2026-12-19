@@ -119,7 +119,8 @@ create table public.custom_payment_links (
   -- Stripe no cobra menos de 0,50 € en euros.
   amount_cents integer not null check (amount_cents between 50 and 10000000),
   stripe_link_id text not null unique check (stripe_link_id ~ '^plink_[A-Za-z0-9_]{1,200}$'),
-  url text not null check (url ~ '^https://[^[:space:]]+$' and char_length(url) <= 500),
+  -- Solo enlaces de Stripe: el panel enseña esta URL para pasársela al cliente.
+  url text not null check (url ~ '^https://buy\.stripe\.com/[A-Za-z0-9_-]{1,200}$'),
   active boolean not null default true,
   created_by uuid,
   created_at timestamptz not null default now(),
@@ -227,7 +228,7 @@ begin
   if p_kind is distinct from v_due ->> 'kind' or p_amount is distinct from (v_due ->> 'amount_cents')::integer then
     raise exception 'amount_mismatch' using errcode = '22023';
   end if;
-  if coalesce(p_stripe_id, '') !~ '^plink_[A-Za-z0-9_]{1,200}$' or coalesce(p_url, '') !~ '^https://[^[:space:]]+$' or char_length(p_url) > 500 then
+  if coalesce(p_stripe_id, '') !~ '^plink_[A-Za-z0-9_]{1,200}$' or coalesce(p_url, '') !~ '^https://buy\.stripe\.com/[A-Za-z0-9_-]{1,200}$' then
     raise exception 'invalid_link' using errcode = '22023';
   end if;
   select * into v_l from public.custom_payment_links
