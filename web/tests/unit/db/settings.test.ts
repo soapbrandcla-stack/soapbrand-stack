@@ -393,6 +393,101 @@ describe('invitaciones (no se manda ningún correo)', () => {
   });
 });
 
+describe('cuenta de acceso preparada (clave de servicio, solo en el servidor)', () => {
+  const bind = (inv: string, user: string | null, created = true) =>
+    as(db, 'service_role', 'select public.invite_account_set($1::uuid, $2::uuid, $3)', [inv, user, created]);
+  const stale = async () => (await as<{ id: string }>(db, 'service_role', 'select id from public.invite_accounts_stale() as id')).map((r) => r.id).sort();
+  const bound = async (inv: string) => (await db.query<{ auth_user_id: string | null; auth_user_created: boolean }>(
+    'select auth_user_id, auth_user_created from public.staff_invites where id = $1', [inv])).rows[0]!;
+
+  it('la invitación guarda el id de la cuenta creada (comprobando que el correo es el suyo); queda en el registro', async () => {
+    const i = await invite('ana@ejemplo.es');
+    const ana = await addUser(db, 'ana@ejemplo.es');
+    await bind(i.id, ana);
+    expect(await bound(i.id)).toEqual({ auth_user_id: ana, auth_user_created: true });
+    expect((await audit('invite_account'))[0]).toMatchObject({ target: i.id, detail: { cuenta: { antes: null, despues: 'preparada' } } });
+    // Si ya existía (sin id de createUser), se busca por el correo guardado y no cuenta como creada por el panel.
+    const j = await invite('luis@ejemplo.es');
+    const luis = await addUser(db, 'luis@ejemplo.es');
+    await bind(j.id, null, true);
+    expect(await bound(j.id)).toEqual({ auth_user_id: luis, auth_user_created: false });
+  });
+
+  it('otra cuenta, una invitación cerrada, alguien del equipo o una invitación que no existe: no', async () => {
+    const i = await invite('ana@ejemplo.es');
+    const other = await addUser(db, 'otra@ejemplo.es');
+    await expect(bind(i.id, other)).rejects.toThrow(/account_mismatch/);
+    await expect(bind(i.id, null)).rejects.toThrow(/account_mismatch/);
+    await expect(bind(randomUUID(), other)).rejects.toThrow(/unknown_invite/);
+    await db.query(`update auth.users set email = 'ana@ejemplo.es' where id = $1`, [shop]);
+    await expect(bind(i.id, shop)).rejects.toThrow(/already_staff/);
+    await revoke(i.id);
+    const ana = await addUser(db, 'ana@ejemplo.es');
+    await expect(bind(i.id, ana)).rejects.toThrow(/invite_closed/);
+    expect(await audit('invite_account')).toEqual([]);
+  });
+
+  it('con cuenta guardada, solo esa cuenta canjea la invitación (aunque otra llegue a tener el mismo correo)', async () => {
+    const i = await invite('ana@ejemplo.es', 'Ana', 'dueno');
+    const ana = await addUser(db, 'ana@ejemplo.es');
+    await bind(i.id, ana);
+    // Alguien que cambió su correo al de la invitación (con «Confirm email» desactivado, por ejemplo).
+    const impostor = await addUser(db, 'ana@ejemplo.es');
+    expect(await mine(impostor)).toBe(false);
+    await expect(claim(impostor)).rejects.toThrow(/no_invite/);
+    expect(await whoami(impostor)).toBeNull();
+    expect(await mine(ana)).toBe(true);
+    expect(await claim(ana)).toEqual({ name: 'Ana', role: 'dueno' });
+  });
+
+  it('revocada o caducada sin canjear: su cuenta (creada por el panel, sin staff ni otra invitación vigente) se puede borrar', async () => {
+    const a = await invite('ana@ejemplo.es');
+    const ana = await addUser(db, 'ana@ejemplo.es');
+    await bind(a.id, ana);
+    const b = await invite('bea@ejemplo.es');
+    const bea = await addUser(db, 'bea@ejemplo.es');
+    await bind(b.id, bea);
+    const c = await invite('cris@ejemplo.es');
+    const cris = await addUser(db, 'cris@ejemplo.es');
+    await bind(c.id, cris, false); // ya existía: no es del panel, no se borra
+    expect(await stale()).toEqual([]); // vigentes: nada
+    await revoke(a.id);
+    await revoke(c.id);
+    await db.query(`update public.staff_invites set created_at = now() - interval '8 days', expires_at = now() - interval '1 day' where id = $1`, [b.id]);
+    expect(await stale()).toEqual([ana, bea].sort());
+    // Otra invitación vigente para el mismo correo (la cuenta se reutiliza): no se borra.
+    await invite('bea@ejemplo.es');
+    expect(await stale()).toEqual([ana]);
+    // Si ya tiene fila en staff (por lo que sea), tampoco.
+    await db.query(`insert into public.staff (user_id, name, role) values ($1, 'Ana', 'tienda')`, [ana]);
+    expect(await stale()).toEqual([]);
+    await db.query('delete from public.staff where user_id = $1', [ana]);
+    // Borrada la cuenta, la invitación se queda sin ella y ya no sale.
+    await db.query('delete from auth.users where id = $1', [ana]);
+    expect((await bound(a.id)).auth_user_id).toBeNull();
+    expect(await stale()).toEqual([]);
+  });
+
+  it('una canjeada nunca: su cuenta es del equipo', async () => {
+    const i = await invite('ana@ejemplo.es');
+    const ana = await addUser(db, 'ana@ejemplo.es');
+    await bind(i.id, ana);
+    await claim(ana);
+    await db.query(`update public.staff_invites set expires_at = now() - interval '1 second', created_at = now() - interval '8 days' where id = $1`, [i.id]);
+    await db.query(`update public.staff set active = false where user_id = $1`, [ana]);
+    expect(await stale()).toEqual([]);
+  });
+
+  it('solo la clave de servicio: ni el dueño con su sesión ni anon', async () => {
+    const i = await invite('ana@ejemplo.es');
+    const ana = await addUser(db, 'ana@ejemplo.es');
+    for (const [sql, args] of [['public.invite_account_set($1::uuid, $2::uuid, true)', [i.id, ana]], ['public.invite_accounts_stale()', []]] as const) {
+      await expect(asUser(db, owner, `select ${sql}`, [...args]), sql).rejects.toThrow(/permission denied/);
+      await expect(as(db, 'anon', `select ${sql}`, [...args]), sql).rejects.toThrow(/permission denied/);
+    }
+  });
+});
+
 describe('solo el dueño: tienda, taller, anónimo, aal1 e inactivo fallan en cada función', () => {
   const CALLS: [string, () => unknown[]][] = [
     ['public.admin_settings()', () => []],

@@ -180,7 +180,9 @@ describe('permisos de las funciones admin_*', () => {
 
   it('tienda pública (llaves, lista de espera, checkout): solo service_role', async () => {
     for (const fn of ['drop_key_redeem', 'drop_key_grant_drops', 'waitlist_join', 'waitlist_confirm', 'waitlist_withdraw', 'drops_purge', 'checkout_create',
-      'orders_payment_method_from_stripe']) {
+      'orders_payment_method_from_stripe',
+      // Cuenta de acceso de la invitación (Ajustes): la prepara y la limpia el servidor con la clave de servicio.
+      'invite_account_set', 'invite_accounts_stale']) {
       const r = (await db.query<{ anon: boolean; auth: boolean; svc: boolean }>(`select bool_or(has_function_privilege('anon', p.oid, 'execute')) as anon,
         bool_or(has_function_privilege('authenticated', p.oid, 'execute')) as auth, bool_and(has_function_privilege('service_role', p.oid, 'execute')) as svc
         from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname = $1`, [fn])).rows[0]!;

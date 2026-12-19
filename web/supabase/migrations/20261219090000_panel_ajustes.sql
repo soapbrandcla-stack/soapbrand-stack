@@ -15,9 +15,14 @@
 --     con el antes y el después en private.audit.
 --   - panel_invite_mine / panel_invite_claim: para quien acaba de entrar con el
 --     código del correo. Solo dicen o canjean una invitación vigente de SU PROPIO
---     correo; el canje exige el segundo factor (aal2) y crea su fila en staff.
+--     correo (y de su cuenta, si la invitación la tiene guardada); el canje
+--     exige el segundo factor (aal2) y crea su fila en staff.
+--   - invite_account_set / invite_accounts_stale (solo service_role): el servidor
+--     ata a la invitación la cuenta de Auth que preparó y, si la invitación se
+--     revoca o caduca sin canjear, sabe qué cuentas ya no sirven para borrarlas.
 -- Reglas del equipo (repetidas en TS): nadie se cambia el rol ni se desactiva a
--- sí mismo y nunca queda la tienda sin un dueño activo (también por SQL: trigger).
+-- sí mismo y nunca queda la tienda sin un dueño activo (también por SQL: trigger
+-- a prueba de carreras). Una sola entrada en el registro por cambio de staff.
 -- Datos de empresa: solo para documentos internos; no salen en la tienda.
 -- =============================================================================
 
@@ -182,6 +187,11 @@ create table public.staff_invites (
   revoked_by uuid references auth.users (id) on delete set null,
   accepted_at timestamptz,
   accepted_by uuid references auth.users (id) on delete set null,
+  -- La cuenta de acceso preparada para esta invitación (invite_account_set). Con
+  -- ella, solo esa cuenta canjea; auth_user_created dice si la creó el panel
+  -- (solo esas se borran al revocar o caducar: invite_accounts_stale).
+  auth_user_id uuid references auth.users (id) on delete set null,
+  auth_user_created boolean not null default false,
   check (revoked_at is null or accepted_at is null)
 );
 create index staff_invites_email_idx on public.staff_invites (email, created_at desc);
@@ -418,11 +428,14 @@ returns boolean language sql stable security definer set search_path = '' as $$
   select auth.uid() is not null
     and not exists (select 1 from public.staff s where s.user_id = auth.uid())
     and exists (select 1 from public.staff_invites i
-                where i.email = private.my_confirmed_email() and i.revoked_at is null and i.accepted_at is null and i.expires_at > now())
+                where i.email = private.my_confirmed_email() and (i.auth_user_id is null or i.auth_user_id = auth.uid())
+                  and i.revoked_at is null and i.accepted_at is null and i.expires_at > now())
 $$;
 
 -- Tras el segundo factor (aal2): canjea la invitación vigente de su propio correo
--- y crea su fila en staff con el nombre y el rol de la invitación.
+-- y crea su fila en staff con el nombre y el rol de la invitación. Si la
+-- invitación tiene guardada su cuenta de acceso, solo esa cuenta la canjea
+-- (aunque otra llegara a tener el mismo correo).
 create or replace function public.panel_invite_claim()
 returns jsonb language plpgsql security definer set search_path = '' as $$
 declare
@@ -438,7 +451,8 @@ begin
   end if;
   v_email := private.my_confirmed_email();
   select * into v_i from public.staff_invites i
-  where v_email is not null and i.email = v_email and i.revoked_at is null and i.accepted_at is null and i.expires_at > now()
+  where v_email is not null and i.email = v_email and (i.auth_user_id is null or i.auth_user_id = v_uid)
+    and i.revoked_at is null and i.accepted_at is null and i.expires_at > now()
   order by i.created_at desc limit 1
   for update;
   if not found then
@@ -453,6 +467,65 @@ begin
     || jsonb_build_object('correo', v_email, 'rol', v_i.role));
   return jsonb_build_object('name', v_i.name, 'role', v_i.role);
 end;
+$$;
+
+-- -----------------------------------------------------------------------------
+-- Cuenta de acceso de la invitación (solo la clave de servicio, desde el servidor:
+-- src/modules/settings/provision.ts, después de que admin_invite_create o
+-- admin_invite_revoke hayan aceptado al dueño).
+-- -----------------------------------------------------------------------------
+-- Guarda en la invitación la cuenta preparada: la que devolvió createUser
+-- (p_created) o, si ya existía, la que tiene el correo guardado. El correo de la
+-- cuenta tiene que ser el de la invitación y la invitación seguir vigente.
+create or replace function public.invite_account_set(p_invite uuid, p_user uuid, p_created boolean)
+returns void language plpgsql security definer set search_path = '' as $$
+declare
+  v_i public.staff_invites;
+  v_uid uuid;
+  v_email text;
+begin
+  select * into v_i from public.staff_invites i where i.id = p_invite for update;
+  if not found then
+    raise exception 'unknown_invite' using errcode = '22023';
+  end if;
+  if v_i.revoked_at is not null or v_i.accepted_at is not null or v_i.expires_at <= now() then
+    raise exception 'invite_closed' using errcode = '22023';
+  end if;
+  select u.id, lower(btrim(u.email)) into v_uid, v_email from auth.users u
+  where (p_user is not null and u.id = p_user) or (p_user is null and lower(btrim(u.email)) = v_i.email)
+  order by u.id limit 1;
+  if v_uid is null or v_email is distinct from v_i.email then
+    raise exception 'account_mismatch' using errcode = '22023';
+  end if;
+  if exists (select 1 from public.staff s where s.user_id = v_uid) then
+    raise exception 'already_staff' using errcode = '22023';
+  end if;
+  update public.staff_invites
+  set auth_user_id = v_uid, auth_user_created = coalesce(p_created, false) and p_user is not null
+  where id = p_invite;
+  perform private.log('invite_account', p_invite,
+    private.diff(jsonb_build_object('cuenta', null), jsonb_build_object('cuenta', 'preparada'))
+    || jsonb_build_object('creada', coalesce(p_created, false) and p_user is not null));
+end;
+$$;
+
+-- Cuentas que el panel preparó para invitaciones revocadas o caducadas sin
+-- canjear y que ya no sirven: sin fila en staff, sin ninguna invitación
+-- aceptada y sin otra invitación vigente para esa cuenta o su correo. El
+-- servidor las borra con la API de administración (deleteUser); al borrarlas,
+-- la invitación se queda sin cuenta (on delete set null). Como mucho 20 por vez.
+create or replace function public.invite_accounts_stale()
+returns setof uuid language sql stable security definer set search_path = '' as $$
+  select distinct i.auth_user_id from public.staff_invites i
+  join auth.users u on u.id = i.auth_user_id
+  where i.auth_user_created and i.accepted_at is null and (i.revoked_at is not null or i.expires_at <= now())
+    and not exists (select 1 from public.staff s where s.user_id = i.auth_user_id)
+    and not exists (select 1 from public.staff_invites j
+                    where j.accepted_at is not null and (j.accepted_by = i.auth_user_id or j.auth_user_id = i.auth_user_id))
+    and not exists (select 1 from public.staff_invites j
+                    where (j.auth_user_id = i.auth_user_id or j.email = lower(btrim(u.email)))
+                      and j.revoked_at is null and j.accepted_at is null and j.expires_at > now())
+  limit 20
 $$;
 
 -- -----------------------------------------------------------------------------
@@ -472,6 +545,9 @@ grant execute on function public.admin_settings(), public.admin_settings_save(js
   public.admin_invite_create(text, text, text), public.admin_invite_revoke(uuid),
   public.panel_invite_mine(), public.panel_invite_claim()
   to authenticated;
+-- La cuenta de acceso de la invitación: solo la clave de servicio (servidor).
+revoke all on function public.invite_account_set(uuid, uuid, boolean), public.invite_accounts_stale() from public, anon, authenticated;
+grant execute on function public.invite_account_set(uuid, uuid, boolean), public.invite_accounts_stale() to service_role;
 -- La tienda lee las tarifas en el servidor con la clave pública (rol anon), como
 -- los textos publicados: solo anon (ni authenticated ni service_role, que no la usan).
 revoke all on function public.shipping_rates_public() from service_role;
