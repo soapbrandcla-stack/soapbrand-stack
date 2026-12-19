@@ -1,13 +1,15 @@
 import { GRAFICO } from '@/data/expediente';
+import { siteTexts } from '@/modules/content/site';
 
 export const metadata = { title: 'Diseño gráfico', description: 'Logos, lettering, carteles y publicidad hechos cobrando poco y durmiendo menos.', alternates: { canonical: '/grafico' } };
 
-export default function Grafico() {
+export default async function Grafico() {
+  const t = await siteTexts();
   return (
     <>
       <p className="x-mono">03 DISEÑO GRÁFICO · EL ORDENADOR DE LA OFICINA</p>
       <h1>Diseño gráfico</h1>
-      <p className="x-lede" style={{ marginBottom: 32 }}>Logos, lettering, carteles, vídeos y publicidad. Hechos cobrando poco y durmiendo menos.</p>
+      {t['grafico.intro'] && <p className="x-lede" style={{ marginBottom: 32 }}>{t['grafico.intro']}</p>}
       <div className="x-grid">
         <article className="x-card">
           <div className="x-card-top x-mono"><span>G-001</span><span>IDENTIDAD</span></div>

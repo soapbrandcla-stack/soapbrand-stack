@@ -1,3 +1,4 @@
+import { CONTENT_ERROR_TEXT } from '@/modules/content/domain';
 import { MOVE_ERROR_TEXT } from '@/modules/crm/domain';
 
 const AVISOS: Record<string, string> = {
@@ -43,6 +44,11 @@ const AVISOS: Record<string, string> = {
   gasto_creado: 'Gasto apuntado. Ya cuenta en las cuentas del periodo.',
   gasto_guardado: 'Gasto guardado.',
   gasto_borrado: 'Gasto borrado. Queda en el registro quién lo borró y qué tenía.',
+  borrador_guardado: 'Borrador guardado. La web no cambia hasta que pulses «Publicar cambios».',
+  sin_cambios: 'No había ningún texto cambiado: no se ha guardado nada.',
+  contenido_publicado: 'Cambios publicados: ya salen en la web.',
+  ya_publicado: 'La web ya tenía esos textos: no había nada que publicar.',
+  version_borrador: 'Esa versión es ahora el borrador. Revísala y publica para que salga en la web.',
 };
 
 const ERRORES: Record<string, string> = {
@@ -159,6 +165,8 @@ const ERRORES: Record<string, string> = {
   expense_amount: 'El importe no se entiende: con IVA, mayor que 0, por ejemplo 60,50.',
   expense_vat: 'El IVA no cuadra: un importe como 10,50, nunca mayor que el total (vacío = 21 % incluido).',
   confirmar_borrar_gasto: 'Para borrar el gasto, marca la casilla de confirmación.',
+  // Contenido web
+  ...CONTENT_ERROR_TEXT,
   error: 'No se ha podido guardar. Inténtalo otra vez; si sigue, avisa.',
 };
 

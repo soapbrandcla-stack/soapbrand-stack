@@ -1,5 +1,6 @@
 import Link from 'next/link';
 import { CONTACTO } from '@/data/expediente';
+import { siteTexts } from '@/modules/content/site';
 import { sendCustom } from '@/modules/customs/actions';
 import { TIPOS_CUSTOM } from '@/modules/customs/form';
 
@@ -16,14 +17,14 @@ const ERRORES: Record<string, string> = {
 };
 
 export default async function Customs({ searchParams }: { searchParams: Promise<{ enviado?: string; error?: string; tema?: string }> }) {
-  const { enviado, error, tema } = await searchParams;
+  const [{ enviado, error, tema }, t] = await Promise.all([searchParams, siteTexts()]);
   const tipo = tema === 'newsletter' ? 'Newsletter / contraseña de drops' : '';
   return (
     <>
       <p className="x-mono">06 CUSTOMS · SOLICITUD DE TRABAJO NO DESEADO</p>
       <h1>¿Quieres algo <span className="x-script x-red" style={{ fontSize: '1.4em' }}>solo tuyo?</span></h1>
-      <p className="x-lede">Prendas a medida, piezas para eventos, arreglos y diseño gráfico. Cuéntame qué quieres y te contesto con precio y plazo. Si es para ayer, la respuesta es no.</p>
-      {enviado && <p className="x-note" role="status">Recibido. Lo leeré cuando me recupere. Te escribo a tu email.</p>}
+      {t['customs.llamada'] && <p className="x-lede">{t['customs.llamada']}</p>}
+      {enviado && <p className="x-note" role="status">{t['customs.enviado']}</p>}
       {error && <p className="x-note is-bad" role="alert">{ERRORES[error] ?? ERRORES.correo}</p>}
       <form action={sendCustom} className="x-form" style={{ marginTop: 24 }}>
         <label>Nombre<input name="nombre" autoComplete="name" maxLength={120} /></label>

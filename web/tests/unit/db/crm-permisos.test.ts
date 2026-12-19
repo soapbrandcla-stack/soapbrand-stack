@@ -34,6 +34,8 @@ const WORKSHOP = ['admin_workshop', 'admin_work_order', 'admin_workshop_options'
   'admin_work_order_move', 'admin_time_log', 'admin_material_save', 'admin_material_adjust'];
 // Finanzas es solo del dueño (spec general): ni la tienda ni el taller.
 const FINANCE = ['admin_finance', 'admin_expenses', 'admin_expense_save', 'admin_expense_delete', 'admin_finance_export'];
+// Contenido web es del dueño y de la tienda (spec general); el taller no.
+const CONTENT = ['admin_content', 'admin_content_history', 'admin_content_save', 'admin_content_save_section', 'admin_content_publish', 'admin_content_revert'];
 
 describe('permisos de las funciones admin_*', () => {
   it('encuentra todas las funciones del panel', () => {
@@ -52,7 +54,9 @@ describe('permisos de las funciones admin_*', () => {
       // Taller (20261217090000_panel_taller.sql)
       ...WORKSHOP,
       // Finanzas (20261218090000_panel_finanzas.sql)
-      ...FINANCE]) expect(names).toContain(n);
+      ...FINANCE,
+      // Contenido web (20261218100000_panel_contenido.sql)
+      ...CONTENT]) expect(names).toContain(n);
   });
 
   // Lo único que el taller puede usar: ver pedidos y su Taller (spec general, «Roles»). Si llega otra, añádela aquí a propósito.
@@ -116,6 +120,30 @@ describe('permisos de las funciones admin_*', () => {
       const r = await asUser(db, ids.owner!, `select ${f.call}`).then(() => 'ok', (e: Error) => e.message);
       expect(r, n).not.toMatch(/forbidden|permission denied/);
     }
+  });
+
+  it('dueño y tienda: Contenido web sí (con argumentos nulos falla por datos, nunca por permiso)', async () => {
+    for (const who of [ids.owner!, ids.shop!]) {
+      for (const n of CONTENT) {
+        const f = fns.find((x) => x.name === n)!;
+        const r = await asUser(db, who, `select ${f.call}`).then(() => 'ok', (e: Error) => e.message);
+        expect(r, n).not.toMatch(/forbidden|permission denied/);
+      }
+    }
+  });
+
+  it('taller: ninguna función de Contenido web', async () => {
+    for (const n of CONTENT) {
+      const f = fns.find((x) => x.name === n)!;
+      await expect(asUser(db, ids.workshop!, `select ${f.call}`), n).rejects.toThrow(/forbidden/);
+    }
+  });
+
+  it('textos publicados de la tienda: solo anon (clave pública, como el catálogo); ni authenticated ni service_role', async () => {
+    const r = (await db.query<{ anon: boolean; auth: boolean; svc: boolean }>(`select has_function_privilege('anon', 'public.site_texts_published()', 'execute') as anon,
+      has_function_privilege('authenticated', 'public.site_texts_published()', 'execute') as auth,
+      has_function_privilege('service_role', 'public.site_texts_published()', 'execute') as svc`)).rows[0]!;
+    expect(r).toEqual({ anon: true, auth: false, svc: false });
   });
 
   it('anónimo: ni siquiera puede ejecutarlas', async () => {

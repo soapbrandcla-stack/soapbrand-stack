@@ -6,6 +6,7 @@ import { getCatalog } from '@/modules/catalog/source';
 import { setBagQuantity } from '@/modules/checkout/actions';
 import { SHIPPING_RATES } from '@/modules/checkout/quote';
 import { bagView, readCart } from '@/modules/checkout/server';
+import { siteTexts } from '@/modules/content/site';
 import { unlockedDrops } from '@/modules/drops/unlocked';
 
 export const dynamic = 'force-dynamic';
@@ -23,7 +24,7 @@ export default async function Bolsa({ searchParams }: { searchParams: Promise<{ 
       {error === 'full' && <p className="tk-alert">La bolsa está llena. Quita algo para añadir más.</p>}
       {!bag.lines.length ? (
         <>
-          <p className="tk-lede">Todavía no hay nada dentro.</p>
+          <p className="tk-lede">{(await siteTexts())['micro.bolsa-vacia']}</p>
           <p><Link className="tk-btn" href="/drops">Ver los drops</Link></p>
         </>
       ) : (

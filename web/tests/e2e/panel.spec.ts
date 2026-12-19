@@ -12,7 +12,12 @@ const PAGES = ['/panel', '/panel/clientes', '/panel/clientes/c-lucia', '/panel/c
   '/panel/taller', '/panel/taller/orden/ot-1', '/panel/taller/orden/ot-6', '/panel/taller/orden/nueva',
   '/panel/taller/orden/nueva?origen=pedido:o-1045', '/panel/taller/fichar', '/panel/taller/pedir', '/panel/taller/material/m-algodon',
   '/panel/finanzas', '/panel/finanzas?periodo=trimestre&ref=2026-12', '/panel/finanzas?periodo=mes&ref=2026-10', '/panel/finanzas/gastos',
-  '/panel/finanzas/gastos?aviso=gasto_creado', '/panel/finanzas/gastos?error=expense_amount'];
+  '/panel/finanzas/gastos?aviso=gasto_creado', '/panel/finanzas/gastos?error=expense_amount',
+  '/panel/contenido', '/panel/contenido?seccion=colecciones', '/panel/contenido?seccion=bio', '/panel/contenido?seccion=customs',
+  '/panel/contenido?seccion=micro', '/panel/contenido?seccion=legal', '/panel/contenido?seccion=micro&error=content_required&campo=micro.pago',
+  '/panel/contenido?seccion=portada&aviso=borrador_guardado', '/panel/contenido/historial', '/panel/contenido/historial?seccion=legal',
+  '/panel/contenido/vista-previa', '/panel/contenido/vista-previa?seccion=micro', '/panel/contenido/vista-previa?seccion=colecciones',
+  '/panel/contenido/vista-previa?seccion=customs', '/panel/contenido/vista-previa?seccion=bio'];
 
 for (const path of PAGES) {
   test(`panel ${path}: carga sin la cabecera de la tienda y sin fallos graves de accesibilidad`, async ({ page }) => {
@@ -477,4 +482,102 @@ test('finanzas en móvil: nada se sale de la pantalla', async ({ page, isMobile 
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
     expect(overflow, path).toBeLessThanOrEqual(0);
   }
+});
+
+test('contenido web: secciones con su estado, legales sin editar y escrituras de la demo que avisan', async ({ page }) => {
+  await page.goto('/panel/contenido');
+  await expect(page.getByRole('heading', { level: 1, name: 'Contenido web' })).toBeVisible();
+  await expect(page.getByText('Cambia textos sin tocar código. Los legales van aparte y sin bromas.')).toBeVisible();
+  const secciones = page.getByRole('navigation', { name: 'Secciones de la web' });
+  for (const s of ['Portada', 'Colecciones', 'Biografía', 'Diseño gráfico', 'Archivo', 'Customs', 'Botones y errores', 'Legales']) {
+    await expect(secciones.getByRole('link', { name: new RegExp(`^${s}`) })).toBeVisible();
+  }
+  await expect(page.getByText('Publicado', { exact: true })).toBeVisible();
+  // El neón no se edita: no hay caja para él.
+  await expect(page.getByText('Es un SVG: cambiarlo pide un neón nuevo.')).toBeVisible();
+  await expect(page.getByRole('textbox', { name: /Eslogan/ })).toHaveCount(0);
+  await expect(page.getByRole('textbox', { name: /Texto de entrada/ })).toHaveValue(/Sin reposición, sin ganas/);
+  await expect(page.getByRole('textbox', { name: /Botón principal/ })).toHaveValue('Ver lo que queda');
+
+  await secciones.getByRole('link', { name: /^Botones y errores/ }).click();
+  await expect(page.getByRole('heading', { level: 2, name: 'Botones, errores y vacíos' })).toBeVisible();
+  await expect(page.getByText('Pago: siempre claro y sin bromas', { exact: true })).toBeVisible();
+  await expect(page.getByRole('textbox', { name: 'Error de pago' })).toHaveAttribute('required', '');
+  await page.getByRole('textbox', { name: /Bolsa vacía/ }).fill('Nada por aquí.');
+  await page.getByRole('button', { name: 'Guardar borrador' }).click();
+  await expect(page.getByText('Modo demo: no se guarda nada.')).toBeVisible();
+  await page.getByRole('button', { name: 'Publicar cambios' }).click();
+  await expect(page.getByText('Modo demo: no se guarda nada.')).toBeVisible();
+  await expect(page.getByRole('textbox', { name: /Bolsa vacía/ })).toHaveValue('Todavía no hay nada dentro.');
+
+  await page.goto('/panel/contenido?seccion=legal');
+  await expect(page.getByText('Sin bromas', { exact: true })).toBeVisible();
+  await expect(page.getByText(/Sin bromas · revisado fuera del panel/)).toBeVisible();
+  await expect(page.getByRole('textbox')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Publicar cambios' })).toHaveCount(0);
+  await expect(page.getByRole('link', { name: /Condiciones de venta/ })).toHaveAttribute('href', '/legal/condiciones');
+});
+
+test('contenido web: «Publicar cambios» es del formulario de los textos y envía lo escrito para guardarlo y publicar (demo: avisa)', async ({ page, browser }) => {
+  await page.goto('/panel/contenido?seccion=micro');
+  const publicar = page.getByRole('button', { name: 'Publicar cambios' });
+  await expect(publicar).toHaveAttribute('form', 'textos');
+  expect(await publicar.evaluate((b) => (b as HTMLButtonElement).form?.id)).toBe('textos');
+  await page.getByRole('textbox', { name: /Bolsa vacía/ }).fill('Nada por aquí.');
+  // Lo que se envía al pulsarlo: lo escrito, lo que había en la caja y que hay que publicar.
+  const sent = await page.evaluate(() => {
+    const b = document.querySelector<HTMLButtonElement>('button[value="publicar"]')!;
+    const f = new FormData(b.form!, b);
+    return [f.get('accion'), f.get('seccion'), f.get('micro.bolsa-vacia'), f.get('antes:micro.bolsa-vacia')];
+  });
+  expect(sent).toEqual(['publicar', 'micro', 'Nada por aquí.', 'Todavía no hay nada dentro.']);
+  await publicar.click();
+  await expect(page.getByText('Modo demo: no se guarda nada.')).toBeVisible();
+  await expect(page.getByRole('heading', { level: 2, name: 'Botones, errores y vacíos' })).toBeVisible();
+
+  // Sin JavaScript (el panel funciona con formularios normales), lo mismo.
+  const ctx = await browser.newContext({ javaScriptEnabled: false, baseURL: 'http://localhost:3100' });
+  const plain = await ctx.newPage();
+  await plain.goto('/panel/contenido?seccion=micro');
+  await plain.getByRole('textbox', { name: /Bolsa vacía/ }).fill('Nada por aquí.');
+  await plain.getByRole('button', { name: 'Publicar cambios' }).click();
+  await expect(plain.getByText('Modo demo: no se guarda nada.')).toBeVisible();
+  await expect(plain).toHaveURL(/seccion=micro/);
+  await ctx.close();
+});
+
+test('contenido web: historial vacío en la demo y vista previa con los textos de la tienda', async ({ page }) => {
+  await page.goto('/panel/contenido?seccion=micro');
+  await page.getByRole('link', { name: 'Historial de cambios' }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Historial de cambios' })).toBeVisible();
+  await expect(page.getByText('Ni un cambio')).toBeVisible();
+  await page.goto('/panel/contenido?seccion=micro');
+  await page.getByRole('link', { name: 'Vista previa' }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Vista previa' })).toBeVisible();
+  await expect(page.getByText('Todavía no hay nada dentro.')).toBeVisible();
+  await expect(page.getByText('No hemos podido empezar el pago. Inténtalo de nuevo en un momento.')).toBeVisible();
+  const robots = await page.locator('meta[name="robots"]').getAttribute('content');
+  expect(robots).toContain('noindex');
+});
+
+test('la tienda sigue mostrando sus textos de siempre en la demo', async ({ page }) => {
+  await page.goto('/');
+  await expect(page.getByRole('link', { name: 'Ver lo que queda' })).toBeVisible();
+  await expect(page.getByText('Piezas únicas o de pocas unidades. Sin reposición, sin ganas. Cuando se acaban, se archivan.')).toBeVisible();
+  await page.goto('/bolsa');
+  await expect(page.getByText('Todavía no hay nada dentro.')).toBeVisible();
+  await page.goto('/customs');
+  await expect(page.getByText(/^Prendas a medida, piezas para eventos/)).toBeVisible();
+  await page.goto('/biografia');
+  await expect(page.getByText(/^SOAPBRXND es una marca de ropa hecha a mano/)).toBeVisible();
+  await expect(page.getByText(/^\[BIOGRAFÍA PENDIENTE/)).toBeVisible();
+  await page.goto('/grafico');
+  await expect(page.getByText('Logos, lettering, carteles, vídeos y publicidad. Hechos cobrando poco y durmiendo menos.')).toBeVisible();
+  await page.goto('/archivo');
+  await expect(page.getByText(/^Todo lo que hice, lo que vendí/)).toBeVisible();
+  await page.goto('/colecciones/sweet-temptation');
+  await expect(page.getByText(/^Chaqueta rosa con capucha/)).toBeVisible();
+  const r = await page.goto('/no-existe-esta-pagina');
+  expect(r?.status()).toBe(404);
+  await expect(page.getByText('Esa página no existe o su drop todavía no se ha anunciado.')).toBeVisible();
 });

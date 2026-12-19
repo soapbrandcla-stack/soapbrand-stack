@@ -7,6 +7,7 @@ import { getCatalog } from '@/modules/catalog/source';
 import { grantTokens, unlockedDrops } from '@/modules/drops/unlocked';
 import { paymentsEnabled, siteUrl } from '@/lib/env';
 import { serviceRpc } from '@/lib/supabase-service';
+import { siteTexts } from '@/modules/content/site';
 import { checkoutSessionParams } from '@/modules/payments/stripe';
 import { addToCart, isVariantId, PENDING_COOKIE, safeBack, setLineQuantity } from './cart';
 import { prepareOrder } from './flow';
@@ -96,7 +97,8 @@ export async function startCheckout(_prev: CheckoutState, formData: FormData): P
     const code = e instanceof Error ? e.message : '';
     const key = Object.keys(MESSAGES).find((k) => code.includes(k));
     if (!key) console.error('checkout', e);
-    return { error: key ? MESSAGES[key]! : 'No hemos podido empezar el pago. Inténtalo de nuevo en un momento.' };
+    // Error de pago genérico: el texto de «Contenido web» (siempre claro y sin bromas; el del código si no hay).
+    return { error: key ? MESSAGES[key]! : (await siteTexts())['micro.pago']! };
   }
   if (doneId) redirect(`/pedido?id=${doneId}`);
   if (!url) return { error: 'La sesión de pago ha caducado. Vuelve a intentarlo.' };
