@@ -168,3 +168,22 @@ describe('desactivar el enlace', () => {
     expect(rpc).not.toHaveBeenCalled();
   });
 });
+
+describe('errores de la base y del panel → texto', () => {
+  it('todos los que lanza la migración de enlaces llegan a la URL y tienen su texto', async () => {
+    const { readFileSync } = await import('node:fs');
+    const { errorCode } = await import('@/modules/crm/errors');
+    const { PAYMENT_LINK_ERROR_TEXT, LINK_URL_ERROR } = await import('@/modules/crm/payment-link');
+    const sql = readFileSync(new URL('../../supabase/migrations/20261219100000_panel_customs_pagos.sql', import.meta.url), 'utf8');
+    // Los de private.custom_move ya tenían texto (MOVE_ERROR_TEXT y Flash); los nuevos, aquí.
+    const old = ['forbidden', 'unknown_custom', 'custom_closed', 'unknown_customer', 'reason_required', 'invalid_stage', 'reopen_to_solicitud', 'quote_required'];
+    const codes = [...new Set([...sql.matchAll(/raise exception '([a-z_]+)'/g)].map((m) => m[1]!))].filter((c) => !old.includes(c));
+    expect(codes.sort()).toEqual(['amount_mismatch', 'invalid_link', 'nothing_due', 'unknown_link']);
+    for (const c of codes) {
+      expect(errorCode(c), c).toBe(c);
+      expect(PAYMENT_LINK_ERROR_TEXT[c], c).toBeTruthy();
+    }
+    for (const c of Object.values(LINK_URL_ERROR)) expect(PAYMENT_LINK_ERROR_TEXT[c], c).toBeTruthy();
+    expect(JSON.stringify(PAYMENT_LINK_ERROR_TEXT)).not.toMatch(/sk_test_[A-Za-z0-9]/);
+  });
+});

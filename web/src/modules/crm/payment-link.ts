@@ -141,3 +141,27 @@ export async function deactivatePaymentLink(link: PaymentLinkRow, deps: Deps): P
   }
   return { ok: true };
 }
+
+/** Errores de crear o desactivar un enlace → código de la URL (?error=…). stripe_missing es un aviso. */
+export const LINK_URL_ERROR: Record<string, string> = {
+  stripe_live: 'enlace_live', stripe_error: 'enlace_stripe', record_error: 'enlace_guardar', link_inactive: 'enlace_inactivo',
+};
+
+/** Textos del panel: dinero, claros y sin bromas. */
+export const PAYMENT_LINK_ERROR_TEXT: Record<string, string> = {
+  nothing_due: 'No hay nada que cobrar por enlace: falta el precio, ya está cobrado o el importe es menor de 0,50 €.',
+  amount_mismatch: 'El importe a cobrar ha cambiado mientras tanto. Recarga la ficha y vuelve a pulsar «Enviar enlace de pago».',
+  invalid_link: 'Stripe ha devuelto un enlace que no se entiende. No se ha guardado nada.',
+  unknown_link: 'Ese enlace de pago no existe.',
+  enlace_live: 'El panel solo crea y desactiva enlaces de pago con la clave de prueba de Stripe (sk_test_). No se ha hecho nada.',
+  enlace_stripe: 'Stripe no ha respondido bien. No se ha cambiado nada: inténtalo otra vez en un momento.',
+  enlace_guardar: 'Stripe tiene el enlace pero no se ha podido guardar en el encargo. Vuelve a pulsar el botón: saldrá el mismo enlace.',
+  enlace_inactivo: 'Ese enlace ya no está activo (desactivado o pagado).',
+};
+
+export const PAYMENT_LINK_AVISO_TEXT: Record<string, string> = {
+  enlace_creado: 'Enlace de pago creado en Stripe (modo prueba). No se ha enviado ningún correo: cópialo y pásaselo al cliente.',
+  enlace_existente: 'Ya había un enlace vigente para este importe: es el mismo de antes. No se ha creado otro.',
+  enlace_desactivado: 'Enlace desactivado: ya no se puede pagar con él.',
+  sin_stripe: 'Stripe no está configurado: no se ha creado ningún enlace.',
+};
