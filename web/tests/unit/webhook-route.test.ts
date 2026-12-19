@@ -27,7 +27,7 @@ function request(id: string, type: string, object: object, created = Math.floor(
   });
 }
 
-const refund = (pi: string) => ({ id: 're_1', object: 'refund', amount: 100, status: 'succeeded', payment_intent: pi });
+const refund = (pi: string) => ({ id: 're_1', object: 'refund', amount: 100, status: 'succeeded', currency: 'eur', payment_intent: pi });
 
 let warn: ReturnType<typeof vi.spyOn>;
 beforeEach(() => {
@@ -60,7 +60,7 @@ describe('webhook de Stripe: reembolsos', () => {
     expect(res.status).toBe(200);
     expect(state.rpc.mock.calls.map((c) => c[0])).toEqual(['orders_refund_from_stripe', 'customs_refund_from_stripe']);
     expect(state.rpc.mock.calls[1]![1]).toEqual({ p_event_id: 'evt_cu', p_type: 'refund.updated', p_payment_intent: 'pi_link',
-      p_refunds: [{ id: 're_1', amount: 100, status: 'succeeded' }] });
+      p_refunds: [{ id: 're_1', amount: 100, status: 'succeeded', currency: 'eur' }] });
     expect(state.notify).not.toHaveBeenCalled();
   });
 
@@ -101,6 +101,23 @@ describe('webhook de Stripe: reembolsos', () => {
     const line = warn.mock.calls[0]!.join(' ');
     expect(line).toMatch(/evt_3d.*pedido aún sin confirmar.*reenvíalo desde Stripe/);
     expect(line).not.toMatch(/no es de un pedido ni de un custom|@|pi_123/);
+  });
+
+  it('reembolso en otra divisa de un enlace de custom: 200 y aviso de revisar', async () => {
+    state.rpc.mockImplementation(async (fn) => (fn === 'orders_refund_from_stripe'
+      ? { status: 'unknown_payment' }
+      : { status: 'refund_seen', custom_id: 'c1', refunded_cents: 0, review: 'divisa', refunds: [{ id: 're_1', result: 'needs_review' }] }));
+    const res = await POST(request('evt_usd', 'refund.updated', { ...refund('pi_link'), currency: 'usd' }));
+    expect(res.status).toBe(200);
+    expect(state.rpc.mock.calls[1]![1]).toMatchObject({ p_refunds: [{ id: 're_1', amount: 100, status: 'succeeded', currency: 'usd' }] });
+    expect(warn.mock.calls[0]!.join(' ')).toMatch(/evt_usd.*a revisar: divisa/);
+  });
+
+  it('charge.refunded: la divisa de cada reembolso (o la del cargo) llega a la base', async () => {
+    state.rpc.mockResolvedValue({ status: 'refund_seen', order_status: 'paid', order_id: 'o1', refunds: [] });
+    await POST(request('evt_ch', 'charge.refunded', { id: 'ch_1', object: 'charge', currency: 'usd', payment_intent: 'pi_1',
+      refunds: { object: 'list', data: [{ id: 're_a', object: 'refund', amount: 100, status: 'succeeded', currency: 'gbp' }, { id: 're_b', object: 'refund', amount: 50, status: 'succeeded' }] } }));
+    expect(state.rpc.mock.calls[0]![1]).toMatchObject({ p_refunds: [{ id: 're_a', amount: 100, currency: 'gbp' }, { id: 're_b', amount: 50, currency: 'usd' }] });
   });
 
   it('reembolso apuntado: 200 y ningún correo', async () => {

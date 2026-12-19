@@ -410,6 +410,9 @@ create table public.custom_refunds (
   link_id uuid not null references public.custom_payment_links (id) on delete cascade,
   custom_id uuid not null references public.customs (id) on delete cascade,
   amount_cents integer not null check (amount_cents > 0),
+  -- Divisa del reembolso (la del payment intent): con Adaptive Pricing puede no ser el euro, y
+  -- entonces amount_cents va en esa divisa y no se suma a refunded_cents (queda a revisar).
+  currency text not null default 'eur' check (currency ~ '^[a-z]{3}$'),
   status text not null check (status in ('succeeded', 'pending', 'requires_action', 'failed', 'canceled')),
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
@@ -417,7 +420,9 @@ create table public.custom_refunds (
 create index custom_refunds_link_idx on public.custom_refunds (link_id);
 
 -- El dinero devuelto se apunta (importe de Stripe) en el enlace y en el historial; la
--- señal, lo pendiente y la fase no cambian solos (lo decide el equipo).
+-- señal, lo pendiente y la fase no cambian solos (lo decide el equipo). Un reembolso en
+-- otra divisa (Adaptive Pricing) no se suma como euros: se guarda con su divisa, queda en
+-- el historial «a revisar» ('needs_review') y el resultado lleva review = 'divisa'.
 -- 'unknown_payment': el pago no es de ningún enlace, pero puede ser de un cobro que aún
 -- no ha llegado; reason dice por qué: 'pending_order' (hay un pedido de la tienda esperando
 -- el cobro: el webhook pide el reintento con el plazo largo de Stripe, como antes) o
@@ -434,6 +439,9 @@ declare
   v_status text;
   v_old text;
   v_res text;
+  v_cur text;
+  v_old_cur text;
+  v_foreign boolean := false;
   v_delta integer := 0;
   v_done jsonb := '[]'::jsonb;
 begin
@@ -460,45 +468,59 @@ begin
     v_id := nullif(v_r ->> 'id', '');
     v_status := coalesce(v_r ->> 'status', 'succeeded');
     v_amount := case when (v_r ->> 'amount') ~ '^[0-9]{1,9}$' then (v_r ->> 'amount')::integer end;
-    if v_id is null or char_length(v_id) > 255 or coalesce(v_amount, 0) <= 0
+    -- Sin divisa (eventos viejos o de prueba), euros.
+    v_cur := lower(coalesce(nullif(v_r ->> 'currency', ''), 'eur'));
+    if v_id is null or char_length(v_id) > 255 or coalesce(v_amount, 0) <= 0 or v_cur !~ '^[a-z]{3}$'
        or v_status not in ('succeeded', 'pending', 'requires_action', 'failed', 'canceled') then
       v_res := 'invalid_refund';
     else
-      v_old := (select f.status from public.custom_refunds f where f.stripe_refund_id = v_id);
+      select f.status, f.currency into v_old, v_old_cur from public.custom_refunds f where f.stripe_refund_id = v_id;
       if v_old = v_status or v_old in ('failed', 'canceled')
          or (v_old = 'succeeded' and v_status in ('pending', 'requires_action'))
          or (v_old in ('pending', 'requires_action') and v_status in ('pending', 'requires_action')) then
         -- Ya visto, o llega tarde: un reembolso fallido no resucita y uno hecho no vuelve a «en curso».
         v_res := 'duplicate';
       else
-        insert into public.custom_refunds (stripe_refund_id, link_id, custom_id, amount_cents, status)
-        values (v_id, v_l.id, v_l.custom_id, v_amount, v_status)
+        insert into public.custom_refunds (stripe_refund_id, link_id, custom_id, amount_cents, currency, status)
+        values (v_id, v_l.id, v_l.custom_id, v_amount, v_cur, v_status)
         on conflict (stripe_refund_id) do update set status = excluded.status, updated_at = now();
-        if v_status = 'succeeded' then
+        -- La divisa con la que se apuntó manda (un reembolso no cambia de divisa).
+        v_cur := coalesce(v_old_cur, v_cur);
+        if v_status = 'succeeded' and v_cur <> 'eur' then
+          -- Otra divisa: no se suma como euros; lo revisa el equipo en Stripe.
+          v_foreign := true;
+          v_res := 'needs_review';
+          insert into public.custom_events (custom_id, kind, body)
+          values (v_l.custom_id, 'pago', 'Reembolso en Stripe en otra divisa (' || private.money_text(v_cur, v_amount)
+                  || '): revísalo en Stripe. No se suma a lo reembolsado en euros.');
+        elsif v_status = 'succeeded' then
           v_delta := v_delta + v_amount;
           v_res := 'recorded';
           insert into public.custom_events (custom_id, kind, body)
           values (v_l.custom_id, 'pago', 'Reembolso en Stripe: ' || private.euros_text(v_amount) || '. Revisa la señal y lo pendiente: el panel no los cambia solo.');
         elsif v_status in ('failed', 'canceled') then
-          if v_old = 'succeeded' then
+          if v_old = 'succeeded' and v_cur = 'eur' then
             v_delta := v_delta - v_amount;
           end if;
           v_res := 'failed';
           insert into public.custom_events (custom_id, kind, body)
-          values (v_l.custom_id, 'pago', 'Reembolso de ' || private.euros_text(v_amount) || ' fallido o cancelado en Stripe: revísalo en Stripe.');
+          values (v_l.custom_id, 'pago', 'Reembolso de ' || case when v_cur = 'eur' then private.euros_text(v_amount) else private.money_text(v_cur, v_amount) end
+                  || ' fallido o cancelado en Stripe: revísalo en Stripe.');
         else
           v_res := 'pending';
         end if;
       end if;
     end if;
-    v_done := v_done || jsonb_build_object('id', v_id, 'result', v_res);
+    v_done := v_done || (jsonb_build_object('id', v_id, 'result', v_res)
+                         || case when v_res <> 'invalid_refund' and v_cur <> 'eur' then jsonb_build_object('divisa', v_cur) else '{}'::jsonb end);
   end loop;
   update public.custom_payment_links set refunded_cents = greatest(0, refunded_cents + v_delta) where id = v_l.id returning * into v_new;
   update public.customs set updated_at = now() where id = v_l.custom_id and v_delta <> 0;
   perform private.log('custom_refund', v_l.custom_id,
     private.diff(private.payment_link_audit(v_l), private.payment_link_audit(v_new))
       || jsonb_build_object('enlace', v_l.id, 'evento', p_event_id, 'reembolsos', v_done), 'trigger');
-  return jsonb_build_object('status', 'refund_seen', 'custom_id', v_l.custom_id, 'refunded_cents', v_new.refunded_cents, 'refunds', v_done);
+  return jsonb_build_object('status', 'refund_seen', 'custom_id', v_l.custom_id, 'refunded_cents', v_new.refunded_cents, 'refunds', v_done,
+                            'review', case when v_foreign then 'divisa' end);
 end;
 $$;
 

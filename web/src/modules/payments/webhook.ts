@@ -129,13 +129,15 @@ export async function handleEvent(event: Stripe.Event, rpc: Rpc, now: number = D
       const pi = typeof r.payment_intent === 'string' ? r.payment_intent : (r.payment_intent?.id ?? null);
       const status = event.type === 'refund.failed' ? 'failed' : r.status;
       if (!pi || !status || !REFUND_STATUSES.includes(status)) return { handled: false };
-      return refund(event, pi, [{ id: r.id, amount: r.amount, status }], rpc, now);
+      return refund(event, pi, [{ id: r.id, amount: r.amount, status, currency: r.currency ?? null }], rpc, now);
     }
     case 'charge.refunded': {
       const c = event.data.object as Stripe.Charge;
       const pi = typeof c.payment_intent === 'string' ? c.payment_intent : (c.payment_intent?.id ?? null);
       // Stripe ya no manda la lista de reembolsos en el cargo salvo que se pida: sin ella, llegan por refund.updated.
-      const refunds = (c.refunds?.data ?? []).filter((r) => r.status === 'succeeded').map((r) => ({ id: r.id, amount: r.amount }));
+      // Con la divisa de cada reembolso (con Adaptive Pricing puede no ser el euro).
+      const refunds = (c.refunds?.data ?? []).filter((r) => r.status === 'succeeded')
+        .map((r) => ({ id: r.id, amount: r.amount, currency: r.currency ?? c.currency ?? null }));
       if (!pi || !refunds.length) return { handled: false };
       return refund(event, pi, refunds, rpc, now);
     }

@@ -272,7 +272,7 @@ describe('importes en el historial', () => {
 });
 
 describe('reembolsos de un cobro por enlace (hechos en el Dashboard de Stripe)', () => {
-  const refund = async (event: string, refunds: { id: string; amount: number; status?: string }[], pi = 'pi_test_evt_1', type = 'refund.updated') =>
+  const refund = async (event: string, refunds: { id: string; amount: number; status?: string; currency?: string }[], pi = 'pi_test_evt_1', type = 'refund.updated') =>
     (await as<{ r: Record<string, unknown> }>(db, 'service_role', 'select public.customs_refund_from_stripe($1, $2, $3, $4::jsonb) as r',
       [event, type, pi, JSON.stringify(refunds)]))[0]!.r;
   const paidLink = async () => { await save(shop, 'senal', 72_500); await pay('evt_1', 'plink_test_1', 72_500); };
@@ -333,6 +333,26 @@ describe('reembolsos de un cobro por enlace (hechos en el Dashboard de Stripe)',
     const o = await createOrder(db, [{ variant_id: variantId('gorro-espuma', 'ÚNICA'), quantity: 1 }]);
     await as(db, 'service_role', 'select public.checkout_attach_session($1::uuid, $2)', [o.order_id, 'cs_pendiente']);
     expect(await refund('evt_n4', [{ id: 're_n', amount: 100 }], 'pi_de_otro_sitio')).toEqual({ status: 'unknown_payment', reason: 'pending_order' });
+  });
+
+  it('reembolso en otra divisa (Adaptive Pricing): queda a revisar, no se suma como euros a lo reembolsado', async () => {
+    await save(shop, 'senal', 72_500);
+    await pay('evt_1', 'plink_test_1', 78_000, { currency: 'usd', eur: 72_500 });
+    const r = await refund('evt_usd', [{ id: 're_usd', amount: 78_000, status: 'succeeded', currency: 'usd' }]);
+    expect(r).toMatchObject({ status: 'refund_seen', refunded_cents: 0, review: 'divisa', refunds: [{ id: 're_usd', result: 'needs_review' }] });
+    expect((await links(shop)).links[0]).toMatchObject({ paid_cents: 72_500, refunded_cents: 0 });
+    expect(await events('pago')).toContain('Reembolso en Stripe en otra divisa (USD 780.00): revísalo en Stripe. No se suma a lo reembolsado en euros.');
+    expect((await events('pago')).some((b) => b.includes('780 €'))).toBe(false);
+    expect(await audit('custom_refund')).toEqual([expect.objectContaining({ origin: 'trigger', target: custom,
+      detail: expect.objectContaining({ evento: 'evt_usd', reembolsos: [{ id: 're_usd', result: 'needs_review', divisa: 'usd' }] }) })]);
+    // Idempotente; y si luego falla, tampoco descuenta euros que nunca sumó.
+    expect(await refund('evt_usd2', [{ id: 're_usd', amount: 78_000, status: 'succeeded', currency: 'usd' }]))
+      .toMatchObject({ refunded_cents: 0, refunds: [{ result: 'duplicate' }] });
+    expect(await refund('evt_eur', [{ id: 're_eur', amount: 10_000, status: 'succeeded', currency: 'eur' }])).toMatchObject({ refunded_cents: 10_000, review: null });
+    expect(await refund('evt_usdf', [{ id: 're_usd', amount: 78_000, status: 'failed', currency: 'usd' }], undefined, 'refund.failed'))
+      .toMatchObject({ refunded_cents: 10_000, refunds: [{ result: 'failed' }] });
+    expect(await events('pago')).toContain('Reembolso de USD 780.00 fallido o cancelado en Stripe: revísalo en Stripe.');
+    expect((await db.query<{ currency: string }>(`select currency from public.custom_refunds where stripe_refund_id = 're_usd'`)).rows[0]!.currency).toBe('usd');
   });
 
   it('cliente suprimido: el reembolso se apunta igual y sin datos personales', async () => {
