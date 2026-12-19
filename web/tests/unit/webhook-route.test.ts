@@ -142,7 +142,6 @@ describe('webhook de Stripe: enlace de pago de un custom (checkout.session.compl
     expect(state.rpc).toHaveBeenCalledTimes(1);
     expect(state.rpc).toHaveBeenCalledWith('customs_payment_from_stripe', {
       p_event_id: 'evt_link', p_payment_link: 'plink_1', p_session: 'cs_link', p_amount_total: 72_500, p_payment_intent: 'pi_link',
-      p_custom: '11111111-1111-4111-8111-111111111111', p_kind: 'senal',
     });
     expect(state.notify).not.toHaveBeenCalled();
   });

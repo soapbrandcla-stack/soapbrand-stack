@@ -198,8 +198,8 @@ describe('permisos de las funciones admin_*', () => {
       'orders_payment_method_from_stripe',
       // Cuenta de acceso de la invitación (Ajustes): la prepara y la limpia el servidor con la clave de servicio.
       'invite_account_set', 'invite_accounts_stale',
-      // Cobro de un enlace de pago de un custom: lo apunta el webhook con la clave de servicio.
-      'customs_payment_from_stripe']) {
+      // Cobro y reembolsos de un enlace de pago de un custom: los apunta el webhook con la clave de servicio.
+      'customs_payment_from_stripe', 'customs_refund_from_stripe']) {
       const r = (await db.query<{ anon: boolean; auth: boolean; svc: boolean }>(`select bool_or(has_function_privilege('anon', p.oid, 'execute')) as anon,
         bool_or(has_function_privilege('authenticated', p.oid, 'execute')) as auth, bool_and(has_function_privilege('service_role', p.oid, 'execute')) as svc
         from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname = $1`, [fn])).rows[0]!;

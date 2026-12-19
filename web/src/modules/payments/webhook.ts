@@ -60,8 +60,6 @@ async function customPayment(eventId: string, s: Stripe.Checkout.Session, link: 
     p_session: s.id,
     p_amount_total: s.amount_total,
     p_payment_intent: typeof s.payment_intent === 'string' ? s.payment_intent : (s.payment_intent?.id ?? null),
-    p_custom: /^[0-9a-f-]{36}$/.test(meta.custom_id ?? '') ? meta.custom_id : null,
-    p_kind: meta.kind === 'senal' || meta.kind === 'final' ? meta.kind : null,
   });
   const status = (result as { status?: string } | null)?.status;
   const ours = meta.origin === 'panel_custom' && !!meta.custom_id;

@@ -16,11 +16,11 @@ const one = async <T = Record<string, unknown>>(user: string, sql: string, param
 const save = (user: string, kind: string, amount: number, id = 'plink_test_1', url = 'https://buy.stripe.com/test_1', c = custom) =>
   one<{ status: string; link: Record<string, unknown> }>(user, 'public.admin_crm_payment_link_save($1::uuid, $2, $3::int, $4, $5)', [c, kind, amount, id, url]);
 const links = (user: string, c = custom) => one<{ due: { kind: string; amount_cents: number } | null; links: Record<string, unknown>[] }>(user, 'public.admin_crm_payment_links($1::uuid)', [c]);
-const pay = async (event: string, link: string, amount: number, extra: { custom?: string; kind?: string } = {}) =>
+const pay = async (event: string, link: string, amount: number) =>
   (await as<{ r: Record<string, unknown> }>(db, 'service_role',
     `select public.customs_payment_from_stripe(p_event_id => $1, p_payment_link => $2, p_session => $3, p_amount_total => $4::int,
-       p_payment_intent => $5, p_custom => $6::uuid, p_kind => $7) as r`,
-    [event, link, `cs_test_${event}`, amount, `pi_test_${event}`, extra.custom ?? custom, extra.kind ?? 'senal']))[0]!.r;
+       p_payment_intent => $5) as r`,
+    [event, link, `cs_test_${event}`, amount, `pi_test_${event}`]))[0]!.r;
 const customRow = async () => (await db.query<Record<string, unknown>>('select stage, deposit_cents, deposit_paid_at, paid_at from public.customs where id = $1', [custom])).rows[0]!;
 const audit = async (action: string) => (await db.query<{ user_id: string | null; origin: string; target: string; detail: Record<string, unknown> }>(
   'select user_id, origin, target, detail from private.audit where action = $1 order by id', [action])).rows;
@@ -120,9 +120,9 @@ describe('permisos y RLS', () => {
 
   it('la función del webhook: solo service_role', async () => {
     const r = (await db.query<{ anon: boolean; auth: boolean; svc: boolean }>(`select
-      has_function_privilege('anon', 'public.customs_payment_from_stripe(text, text, text, integer, text, uuid, text)', 'execute') as anon,
-      has_function_privilege('authenticated', 'public.customs_payment_from_stripe(text, text, text, integer, text, uuid, text)', 'execute') as auth,
-      has_function_privilege('service_role', 'public.customs_payment_from_stripe(text, text, text, integer, text, uuid, text)', 'execute') as svc`)).rows[0]!;
+      has_function_privilege('anon', 'public.customs_payment_from_stripe(text, text, text, integer, text)', 'execute') as anon,
+      has_function_privilege('authenticated', 'public.customs_payment_from_stripe(text, text, text, integer, text)', 'execute') as auth,
+      has_function_privilege('service_role', 'public.customs_payment_from_stripe(text, text, text, integer, text)', 'execute') as svc`)).rows[0]!;
     expect(r).toEqual({ anon: false, auth: false, svc: true });
   });
 });
@@ -190,7 +190,7 @@ describe('cobro por el webhook', () => {
     await pay('evt_1', 'plink_test_1', 72_500);
     await one(shop, 'public.admin_crm_custom_move($1::uuid, $2, $3)', [custom, 'entregado', null]);
     await save(shop, 'final', 72_500, 'plink_test_f', 'https://buy.stripe.com/test_f');
-    expect(await pay('evt_2', 'plink_test_f', 72_500, { kind: 'final' })).toMatchObject({ status: 'recorded', kind: 'final', moved: true });
+    expect(await pay('evt_2', 'plink_test_f', 72_500)).toMatchObject({ status: 'recorded', kind: 'final', moved: true });
     const c = await customRow();
     expect(c.stage).toBe('cobrado');
     expect(c.paid_at).toBeTruthy();
@@ -202,7 +202,7 @@ describe('cobro por el webhook', () => {
     await pay('evt_1', 'plink_test_1', 72_500);
     await one(shop, 'public.admin_crm_custom_move($1::uuid, $2, $3)', [custom, 'produccion', null]);
     await save(shop, 'final', 72_500, 'plink_test_f', 'https://buy.stripe.com/test_f');
-    expect(await pay('evt_2', 'plink_test_f', 72_500, { kind: 'final' })).toMatchObject({ status: 'recorded', moved: false });
+    expect(await pay('evt_2', 'plink_test_f', 72_500)).toMatchObject({ status: 'recorded', moved: false });
     expect(await customRow()).toMatchObject({ stage: 'produccion' });
     expect((await customRow()).paid_at).toBeTruthy();
     expect((await links(shop)).due).toBeNull();

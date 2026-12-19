@@ -273,8 +273,7 @@ $$;
 -- regla que el panel. Pago final: queda cobrado y, si estaba «entregado», pasa a «cobrado».
 -- Con la ficha del cliente borrada se apunta el dinero y la fase no cambia (salvo cerrar la cuenta).
 create or replace function public.customs_payment_from_stripe(
-  p_event_id text, p_payment_link text, p_session text, p_amount_total integer, p_payment_intent text,
-  p_custom uuid default null, p_kind text default null
+  p_event_id text, p_payment_link text, p_session text, p_amount_total integer, p_payment_intent text
 )
 returns jsonb language plpgsql security definer set search_path = '' as $$
 declare
@@ -458,8 +457,8 @@ grant execute on function public.admin_crm_quote_company(), public.admin_crm_pay
 revoke all on function public.admin_crm_custom_move(uuid, text, text) from public, anon;
 grant execute on function public.admin_crm_custom_move(uuid, text, text) to authenticated;
 -- El cobro lo apunta el webhook con la clave de servicio, y nadie más.
-revoke all on function public.customs_payment_from_stripe(text, text, text, integer, text, uuid, text) from public, anon, authenticated;
-grant execute on function public.customs_payment_from_stripe(text, text, text, integer, text, uuid, text) to service_role;
+revoke all on function public.customs_payment_from_stripe(text, text, text, integer, text) from public, anon, authenticated;
+grant execute on function public.customs_payment_from_stripe(text, text, text, integer, text) to service_role;
 revoke all on function public.customs_refund_from_stripe(text, text, text, jsonb) from public, anon, authenticated;
 grant execute on function public.customs_refund_from_stripe(text, text, text, jsonb) to service_role;
 
