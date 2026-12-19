@@ -59,7 +59,7 @@ export default async function CorreoSegmento({ searchParams }: { searchParams: P
               : (
                 <div className="pn-stack">
                   <span className="pn-m">{audience!.consent > audience!.sample.length ? `Los ${audience!.sample.length} primeros con permiso` : 'Con permiso'} (enmascarados)</span>
-                  <ul className="pn-chips pn-flush" aria-label="Correos con permiso, enmascarados">
+                  <ul className="pn-chips pn-flush pn-mail-sample" aria-label="Correos con permiso, enmascarados">
                     {audience!.sample.map((e) => <li key={e} className="pn-chip pn-mono">{e}</li>)}
                   </ul>
                 </div>

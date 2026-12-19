@@ -14,7 +14,7 @@ export function CampaignPreview({ subject, body, sender, segment, consent }: {
       <div className="pn-mail-head">
         <span className="pn-mono">SOAPBRXND</span>
         <span className="pn-dim pn-xsmall">De: SOAPBRXND · {sender.email}</span>
-        <span className="pn-dim pn-xsmall pn-break">Para: cada persona por separado ({consent} con permiso de «{segment}»)</span>
+        <span className="pn-dim pn-xsmall">Para: cada persona por separado ({consent} con permiso de «{segment}»)</span>
       </div>
       <p className="pn-mail-subject">{subject.trim() || 'Sin asunto'}</p>
       {paras.length
