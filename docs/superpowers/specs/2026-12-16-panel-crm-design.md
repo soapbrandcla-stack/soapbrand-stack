@@ -267,6 +267,41 @@ Migración `20261218100000_panel_contenido.sql`. Reglas puras en `src/modules/co
 - El historial enseña los 100 últimos cambios por sección.
 - Los textos de la maqueta que no se editan (titulares) están copiados de la tienda en la vista previa: si cambian en el código, hay que cambiarlos también allí.
 
+## Ajustes y equipo (14)
+
+Migración `20261219090000_panel_ajustes.sql`. Reglas puras en `src/modules/settings/domain.ts` (importes y límites, datos de empresa, invitaciones, quién puede cambiar a quién, modo de Stripe, «Qué ve cada rol»); lecturas del panel en `source.ts` (Supabase o demo), escrituras en `actions.ts`, cuenta de acceso de la persona invitada en `provision.ts` y tarifas de la tienda en `shop.ts`. Pantalla: `/panel/ajustes` (con `?invitar=1` para el formulario de invitar y `?persona=<id>` para cambiar rol o acceso).
+
+### Decisiones
+
+1. **Solo el dueño** (`require_role(['dueno'])`, aal2 y staff activo) en `admin_settings`, `admin_settings_save`, `admin_settings_company_save`, `admin_team`, `admin_team_set_role`, `admin_team_set_active`, `admin_invite_create` y `admin_invite_revoke`; tienda, taller, anónimo, aal1 e inactivo fallan en cada una (test propio y test parametrizado de permisos). Cada escritura deja en `private.audit` el antes y el después (`settings_save`, `company_save`, `team_role`, `team_active`, `invite_create`, `invite_revoke`, `invite_claim`); guardar lo mismo no deja rastro. El trigger `staff_audit` sigue apuntando también los cambios de `staff` (origen «trigger»).
+2. **Equipo**: nadie se cambia el rol ni se desactiva a sí mismo (`self_change`) y nunca queda la tienda sin un dueño activo (`last_owner`): lo comprueban TS, la función (bloquea las filas de los dueños activos y vuelve a mirar que quien actúa sigue siendo dueño, para que dos dueños no se bajen a la vez) y un trigger (`staff_keep_owner`) que lo impide también por SQL. Mismo orden en TS y SQL: primero «último dueño», luego «a ti mismo». Desactivar corta el acceso aunque haya sesión (`require_role` mira `active`); reactivar lo devuelve.
+3. **«Código 2 pasos»**: «Activo» si la persona tiene una app TOTP verificada en `auth.mfa_factors` (leída desde una función `security definer`, que solo mira si existe: ni el secreto ni el correo salen), «Pendiente» si no.
+4. **Invitar sin correo**: correo normalizado, nombre y rol → invitación pendiente (`staff_invites`, RLS sin permisos para `anon`/`authenticated`) que caduca a los 7 días, con quién invitó. No se manda nada: el panel enseña el texto para pasarlo a mano («Entra en /panel/acceso con este correo y activa el código de app.», más la dirección completa y el correo) con «Copiar el texto». Se puede revocar una pendiente. Una sola invitación vigente por correo (`invite_exists`) y nunca para alguien que ya está en el equipo, activo o no (`already_staff`: se reactiva desde su fila).
+5. **Canje enganchado al acceso de siempre** (`src/modules/panel/access.ts`, sin otra vía de entrada): tras el código del correo, quien no es del equipo pregunta `panel_invite_mine()` (solo sí o no, solo de su propio correo confirmado y solo si aún no está en `staff`); si sí, sigue al alta de la app; tras el código de la app (aal2), `panel_invite_claim()` canjea la invitación vigente de su correo y crea su fila en `staff` con el nombre y el rol invitados. Sin aal2, caducada, revocada, de otro correo o con el correo sin confirmar: no se canjea.
+6. **Cuenta de acceso de la persona invitada**: el acceso no crea usuarios (`shouldCreateUser: false` y altas cerradas en Supabase). Tras crear la invitación, el servidor prepara la cuenta con la API de administración (`auth.admin.createUser` con el correo confirmado), que **no manda ningún correo**; la clave de servicio solo se usa ahí y después de que la base aceptara la invitación. Sin clave o si falla, el aviso explica cómo crearla a mano en Supabase.
+7. **Envíos y tarifa de taller** en `settings` (`shipping_peninsula_cents`, `shipping_free_from_cents`, `shipping_baleares_cents`, `workshop_rate_cents`), euros en pantalla («4,90 €», «100 €», «12 €/h») y céntimos en la base. **Límites** (TS y SQL, `private.settings_spec`; una prueba los compara): envíos de 0 a 50 € (0 = gratis), «Gratis desde» de 10 a 1.000 €, tarifa de 1 a 200 €/h. Los cuatro se guardan a la vez, todo o nada.
+8. **Lo que se cobra lo decide la base**: `private.shipping_cents` se redefine para leer `settings` (con 490 / 10000 / 790 si no hay fila o no se entiende) y la usan los checkouts de la tienda, del Market y de los drops; pruebas de que el checkout cobra lo configurado y, sin ajustes, lo de siempre. La tienda **enseña** las mismas tarifas (bolsa, ficha de pieza y legal de envíos) leyendo `shipping_rates_public()` con la clave pública (solo `anon`; solo los tres importes), con caché etiquetada `shipping-rates` que invalida el guardado, 0,7 s como mucho y un minuto sin preguntar tras un fallo. Sin Supabase (demo), las constantes de siempre (`SHIPPING_RATES`). `private.workshop_rate` lee igual, a prueba de filas rotas.
+9. **Datos de empresa** (razón social, NIF/NIE/CIF solo por formato, domicilio y correo de contacto), todos opcionales, en `settings.company`. **Solo para documentos internos** (presupuestos, facturas): no se muestran en la tienda (el dueño no quiere el NIF visible) y las páginas legales siguen con `[PENDIENTE]`. Decisión del dueño, apuntada aquí.
+10. **Cobros · Stripe Checkout**: chip «Modo test» si la clave del servidor empieza por `sk_test_`, «Sin configurar» si no hay, y aviso neón «Clave real detectada: el panel no la usa» si es `sk_live_`/`rk_live_` (otra cosa: «Clave no válida»). Solo se mira el principio, en el servidor; la clave no llega a la página. Métodos de `PAYMENT_METHODS` («Tarjeta y Link», «PayPal»), solo lectura. **Sin Bizum.**
+11. **«Qué ve cada rol»** se genera desde `roles.ts` (`ACCESS`, y dos añadidos ahí: `READ_ONLY` —el taller solo ve pedidos— y `REFUNDS` —dueño hace, tienda pide—), no está copiada a mano. «Sí» = ve y cambia todo; «Ver» = solo ve (todo o parte); «—» = nada. Debajo, una línea con Contenido web e Inicio, que el canvas no pone en la tabla.
+12. **Demo**: las filas del canvas («Albert · Dueño · Activo» y dos «[Persona]», sin nombres inventados), importes de siempre, empresa vacía con `TODO-MATERIAL`, sin invitaciones; todas las escrituras avisan «Modo demo: no se guarda nada.».
+
+### Desviaciones del canvas
+
+- **Bizum** no aparece (el canvas lo pinta; spec general y PR #16).
+- «Qué ve cada rol», fila Taller: el canvas dice Tienda «Ver»; la spec general y `roles.ts` dicen que la tienda no ve el Taller: sale «—» (manda la spec).
+- Métodos de cobro: en el canvas son casillas marcadas; aquí, solo lectura con «En el checkout» (cambiarlos es código y Stripe).
+- Chip de cobros en la demo: «Sin configurar» (sin clave de Stripe), no «Modo test» como el canvas.
+- El canvas no dibuja el formulario de invitar, el de cambiar rol, las invitaciones pendientes ni los datos de empresa: se hacen con los mismos bloques (tarjeta, campos, chips). Se añade «Cambiar» en cada fila del equipo, «(tú)» en la propia y «Desactivado» en las inactivas.
+
+### Supuestos que conviene confirmar
+
+- Límites de los importes (0–50 €, 10–1.000 €, 1–200 €/h).
+- El NIF se comprueba solo por formato (no la letra de control).
+- Revocar una invitación no borra la cuenta de Auth que se preparó (sin fila en `staff` no entra); se puede borrar a mano en Supabase.
+- Comprobar en un proyecto de prueba que el rol `postgres` lee `auth.mfa_factors` desde una función `security definer` (en Supabase, sí) y que `createUser` funciona con las altas cerradas.
+- La sala 3D (`src/room`) sigue con los importes de envío de siempre escritos en su texto.
+
 ## Supuestos que conviene confirmar
 
 - Acceso en **tres pasos** (código por correo y luego código de app). El canvas dibuja email → código de app; Supabase necesita un primer factor, y con código por correo no hay contraseñas que guardar.
@@ -276,11 +311,11 @@ Migración `20261218100000_panel_contenido.sql`. Reglas puras en `src/modules/co
 
 ## Puesta en marcha (cuando toque, en un proyecto de prueba)
 
-1. Ejecutar `web/supabase/migrations/20261216090000_panel_crm.sql` después de la de la tienda, y luego `20261216120000_panel_pedidos.sql`, `20261216130000_panel_market.sql`, `20261216140000_panel_drops.sql`, `20261217090000_panel_taller.sql`, `20261218090000_panel_finanzas.sql` y `20261218100000_panel_contenido.sql`. La de drops crea el bucket público `productos` (4 MB, solo WebP) y sus políticas si existe el esquema `storage` (en Supabase, siempre); si no, crear el bucket a mano con esos datos.
+1. Ejecutar `web/supabase/migrations/20261216090000_panel_crm.sql` después de la de la tienda, y luego `20261216120000_panel_pedidos.sql`, `20261216130000_panel_market.sql`, `20261216140000_panel_drops.sql`, `20261217090000_panel_taller.sql`, `20261218090000_panel_finanzas.sql`, `20261218100000_panel_contenido.sql` y `20261219090000_panel_ajustes.sql`. La de drops crea el bucket público `productos` (4 MB, solo WebP) y sus políticas si existe el esquema `storage` (en Supabase, siempre); si no, crear el bucket a mano con esos datos.
    En Stripe (modo prueba), añadir al endpoint del webhook los eventos `refund.created`, `refund.updated`, `refund.failed`, `charge.refunded` y `charge.succeeded` (este último guarda el método de pago para Finanzas).
 2. Supabase → *Auth → Providers → Email*: activar, desactivar «Allow new users to sign up» y poner en la plantilla del correo el código (`{{ .Token }}`).
 3. Supabase → *Auth → Multi-Factor*: activar TOTP. Opcional: time-box de sesión a 12 h.
-4. Crear los usuarios del equipo en *Auth → Users* y darles rol: `insert into public.staff (user_id, name, role) values ('<uuid>', 'Albert', 'dueno');`
+4. Crear el primer dueño en *Auth → Users* y darle rol: `insert into public.staff (user_id, name, role) values ('<uuid>', 'Albert', 'dueno');`. El resto del equipo, desde *Ajustes → Invitar* (con `SUPABASE_SERVICE_ROLE_KEY` configurada, la cuenta de Auth se prepara sola, sin correo).
 5. **Comprobar Storage de verdad antes de fusionar** (los tests usan un esquema `storage` simulado: prueban las políticas, no la API). Con `supabase start` y las migraciones:
    - dueño y tienda (aal2) suben una foto desde `/panel/market/<slug>`: sale en la ficha y, publicada, en la tienda con `/_next/image`; el archivo guardado es WebP y sin EXIF (`exiftool` o `sharp(...).metadata()`);
    - quitar la foto la borra también del bucket;
@@ -291,5 +326,5 @@ Migración `20261218100000_panel_contenido.sql`. Reglas puras en `src/modules/co
 ## Siguientes bloques (propuesta)
 
 1. **Operación**: ~~Pedidos~~ (hecho, ver «Pedidos (02–03)»), ~~Market y stock~~ (hecho, ver «Market y Pieza (04–05)»), ~~Colecciones y drops~~ (hecho, ver «Colecciones y drops (06)»). Siguiente: envío real del aviso a la lista de espera (Resend; la confirmación, la baja con un clic y el enlace firmado ya existen).
-2. **Control**: ~~Taller~~ (hecho, ver «Taller (11)»), ~~Finanzas~~ (hecho, ver «Finanzas (12)»; falta guardar la comisión real de Stripe). ~~Contenido web~~ (hecho, ver «Contenido web (13)»). Siguiente: Ajustes y equipo (invitar, roles, tarifas).
+2. **Control**: ~~Taller~~ (hecho, ver «Taller (11)»), ~~Finanzas~~ (hecho, ver «Finanzas (12)»; falta guardar la comisión real de Stripe). ~~Contenido web~~ (hecho, ver «Contenido web (13)»). ~~Ajustes y equipo~~ (hecho, ver «Ajustes y equipo (14)»).
 3. CRM, segunda vuelta: enlace de pago de la señal, PDF de presupuesto, correos a segmentos solo con consentimiento, arrastre en el tablero.
