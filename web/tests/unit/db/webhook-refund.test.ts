@@ -6,7 +6,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import Stripe from 'stripe';
 import type { PGlite } from '@electric-sql/pglite';
-import { handleEvent, RETRY_WINDOW_S, verifyEvent } from '@/modules/payments/webhook';
+import { handleEvent, RETRY_WINDOW_S, SHOP_RETRY_WINDOW_S, verifyEvent } from '@/modules/payments/webhook';
 import { as, createOrder, freshDb, variantId } from './pg';
 
 const SECRET = 'whsec_test_only'; // secreto de juguete: no es una clave real
@@ -69,11 +69,25 @@ describe('webhook de Stripe → reembolsos', () => {
     await as(db, 'service_role', 'select public.checkout_attach_session($1::uuid, $2)', [o.order_id, 'cs_pendiente']);
     const early = { id: 're_e', object: 'refund', amount: 100, status: 'succeeded', payment_intent: 'pi_otro' };
     const r = await handleEvent(signed('evt_early', 'refund.created', early), rpc);
-    expect(r).toEqual({ handled: true, retry: true, result: { status: 'unknown_payment' } });
+    expect(r).toEqual({ handled: true, retry: true, result: { status: 'unknown_payment', reason: 'pending_order' } });
     expect((await db.query(`select 1 from public.stripe_events where id = 'evt_early'`)).rows).toHaveLength(0);
-    // Pasado el plazo de reintento, ya no va a aparecer: 200 (se ignora) en lugar de fallar días.
-    const old = Math.floor(Date.now() / 1000) - RETRY_WINDOW_S - 60;
-    expect(await handleEvent(signed('evt_early', 'refund.created', early, old), rpc)).toEqual({ handled: false, ignored: true, result: { status: 'unknown_payment' } });
+    // Con un pedido de la tienda esperando el cobro, el plazo corto de los enlaces no vale: Stripe sigue reintentando, como antes.
+    const now = Math.floor(Date.now() / 1000);
+    expect(await handleEvent(signed('evt_early', 'refund.created', early, now - RETRY_WINDOW_S - 60), rpc))
+      .toEqual({ handled: true, retry: true, result: { status: 'unknown_payment', reason: 'pending_order' } });
+    // Al confirmarse el pedido, el reintento lo apunta.
+    await as(db, 'service_role', 'select public.checkout_confirm_paid($1, $2, $3, $4)', ['evt_paid2', 'cs_pendiente', o.total_cents, 'pi_otro']);
+    expect(await handleEvent(signed('evt_early', 'refund.created', early, now - RETRY_WINDOW_S - 60), rpc))
+      .toMatchObject({ handled: true, result: { status: 'refund_seen', order_status: 'paid' } });
+  });
+
+  it('pasado el horizonte de Stripe (~3 días) con el pedido aún sin confirmar: 200 (se ignora) y dice por qué', async () => {
+    const o = await createOrder(db, [{ variant_id: variantId('gorro-espuma', 'ÚNICA'), quantity: 1 }]);
+    await as(db, 'service_role', 'select public.checkout_attach_session($1::uuid, $2)', [o.order_id, 'cs_pendiente']);
+    const early = { id: 're_e', object: 'refund', amount: 100, status: 'succeeded', payment_intent: 'pi_otro' };
+    const old = Math.floor(Date.now() / 1000) - SHOP_RETRY_WINDOW_S - 60;
+    expect(await handleEvent(signed('evt_early', 'refund.created', early, old), rpc))
+      .toEqual({ handled: false, ignored: true, result: { status: 'unknown_payment', reason: 'pending_order' } });
   });
 
   it('un reembolso de un pago que no es de la tienda ni de un custom, sin nada esperando cobro: se ignora (200), nunca en bucle', async () => {

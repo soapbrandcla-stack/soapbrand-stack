@@ -419,9 +419,10 @@ create index custom_refunds_link_idx on public.custom_refunds (link_id);
 -- El dinero devuelto se apunta (importe de Stripe) en el enlace y en el historial; la
 -- señal, lo pendiente y la fase no cambian solos (lo decide el equipo).
 -- 'unknown_payment': el pago no es de ningún enlace, pero puede ser de un cobro que aún
--- no ha llegado (hay un pedido esperando el pago o un enlace vigente): el webhook pide
--- el reintento (con plazo). 'ignored': no es de la tienda ni de un custom (200).
--- 'duplicate' o 'refund_seen' con el resultado de cada reembolso.
+-- no ha llegado; reason dice por qué: 'pending_order' (hay un pedido de la tienda esperando
+-- el cobro: el webhook pide el reintento con el plazo largo de Stripe, como antes) o
+-- 'live_link' (solo un enlace vigente sin cobrar: plazo corto). 'ignored': no es de la
+-- tienda ni de un custom (200). 'duplicate' o 'refund_seen' con el resultado de cada reembolso.
 create or replace function public.customs_refund_from_stripe(p_event_id text, p_type text, p_payment_intent text, p_refunds jsonb)
 returns jsonb language plpgsql security definer set search_path = '' as $$
 declare
@@ -441,9 +442,12 @@ begin
   end if;
   select * into v_l from public.custom_payment_links where stripe_payment_intent = p_payment_intent for update;
   if not found then
-    if exists (select 1 from public.orders o where o.status = 'pending' and o.stripe_session_id is not null)
-       or exists (select 1 from public.custom_payment_links l where l.active and l.paid_at is null) then
-      return jsonb_build_object('status', 'unknown_payment');
+    -- Un pedido pendiente manda: su reembolso no se puede perder por el plazo corto de los enlaces.
+    if exists (select 1 from public.orders o where o.status = 'pending' and o.stripe_session_id is not null) then
+      return jsonb_build_object('status', 'unknown_payment', 'reason', 'pending_order');
+    end if;
+    if exists (select 1 from public.custom_payment_links l where l.active and l.paid_at is null) then
+      return jsonb_build_object('status', 'unknown_payment', 'reason', 'live_link');
     end if;
     return jsonb_build_object('status', 'ignored');
   end if;

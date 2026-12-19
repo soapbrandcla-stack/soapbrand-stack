@@ -72,11 +72,35 @@ describe('webhook de Stripe: reembolsos', () => {
     expect(warn.mock.calls[0]!.join(' ')).not.toMatch(/@|pi_999/);
   });
 
-  it('reembolso desconocido más viejo que el plazo de reintento: 200 (se ignora), no 500 durante días', async () => {
-    state.rpc.mockResolvedValue({ status: 'unknown_payment' });
+  it('reembolso desconocido con solo un enlace de custom vigente, más viejo que 6 h: 200 (se ignora) y el log dice por qué', async () => {
+    state.rpc.mockImplementation(async (fn) => (fn === 'orders_refund_from_stripe' ? { status: 'unknown_payment' } : { status: 'unknown_payment', reason: 'live_link' }));
     const res = await POST(request('evt_viejo', 'refund.created', refund('pi_123'), Math.floor(Date.now() / 1000) - 7 * 3600));
     expect(res.status).toBe(200);
-    expect(warn.mock.calls[0]!.join(' ')).toMatch(/evt_viejo.*se ignora/);
+    const line = warn.mock.calls[0]!.join(' ');
+    expect(line).toMatch(/evt_viejo.*enlace de pago de custom.*se ignora/);
+    expect(line).not.toMatch(/no es de un pedido ni de un custom|pi_123/);
+  });
+
+  it('reembolso desconocido con un pedido de la tienda aún sin confirmar: Stripe sigue reintentando pasadas las 6 h (como antes)', async () => {
+    state.rpc.mockImplementation(async (fn) => (fn === 'orders_refund_from_stripe' ? { status: 'unknown_payment' } : { status: 'unknown_payment', reason: 'pending_order' }));
+    const res = await POST(request('evt_tarde', 'refund.created', refund('pi_123'), Math.floor(Date.now() / 1000) - 7 * 3600));
+    expect(res.status).toBe(500);
+    expect(warn.mock.calls[0]!.join(' ')).toMatch(/evt_tarde.*Stripe lo reintentará/);
+  });
+
+  it('sin motivo (base vieja o respuesta rara): también el plazo largo, nunca se pierde antes de tiempo', async () => {
+    state.rpc.mockResolvedValue({ status: 'unknown_payment' });
+    const res = await POST(request('evt_sin', 'refund.created', refund('pi_123'), Math.floor(Date.now() / 1000) - 7 * 3600));
+    expect(res.status).toBe(500);
+  });
+
+  it('pedido aún sin confirmar pasados ~3 días: 200 y el log pide reenviarlo desde Stripe, sin datos personales', async () => {
+    state.rpc.mockImplementation(async (fn) => (fn === 'orders_refund_from_stripe' ? { status: 'unknown_payment' } : { status: 'unknown_payment', reason: 'pending_order' }));
+    const res = await POST(request('evt_3d', 'refund.created', refund('pi_123'), Math.floor(Date.now() / 1000) - 73 * 3600));
+    expect(res.status).toBe(200);
+    const line = warn.mock.calls[0]!.join(' ');
+    expect(line).toMatch(/evt_3d.*pedido aún sin confirmar.*reenvíalo desde Stripe/);
+    expect(line).not.toMatch(/no es de un pedido ni de un custom|@|pi_123/);
   });
 
   it('reembolso apuntado: 200 y ningún correo', async () => {

@@ -27,7 +27,13 @@ export async function POST(req: Request) {
   }
   if (r.ignored) {
     // Un pago que no es de la tienda ni de un custom, o que ya no va a aparecer: sin datos personales.
-    console.warn(`stripe: ${event.type} ${event.id} de un pago que no es de un pedido ni de un custom; se ignora (revísalo en el panel de Stripe si hace falta)`);
+    const reason = (r.result as { reason?: string } | undefined)?.reason;
+    const why = reason === 'pending_order'
+      ? 'de un pago que no está apuntado y puede ser de un pedido aún sin confirmar; se ignora: cuando el pedido esté pagado, reenvíalo desde Stripe'
+      : reason === 'live_link'
+        ? 'de un pago que no está apuntado y puede ser de un enlace de pago de custom aún sin cobrar; se ignora (revísalo en el panel de Stripe)'
+        : 'de un pago que no es de un pedido ni de un custom; se ignora (revísalo en el panel de Stripe si hace falta)';
+    console.warn(`stripe: ${event.type} ${event.id} ${why}`);
     return Response.json({ received: true, handled: false });
   }
   const status = (r.result as { status?: string; order_id?: string } | undefined)?.status;

@@ -12,22 +12,32 @@ const REFUND_STATUSES = ['succeeded', 'pending', 'requires_action', 'failed', 'c
 const PAYMENT_METHOD_TYPES: string[] = ['card', 'link', 'paypal'];
 
 /**
- * Plazo de reintento: un cobro que la base aún no conoce (el reembolso o el pago de un enlace
- * puede llegar antes que su cobro o que el enlace guardado) se pide a Stripe que lo reintente
- * solo mientras el evento tenga menos de 6 h. Pasado el plazo ya no va a aparecer: 200 y una
- * línea en el log, para no fallar durante días (Stripe acabaría desactivando el endpoint y
- * cortaría también los pedidos de la tienda).
+ * Plazo de reintento de los enlaces de pago de custom: un cobro que la base aún no conoce (el
+ * reembolso o el pago de un enlace puede llegar antes que su cobro o que el enlace guardado) se
+ * pide a Stripe que lo reintente solo mientras el evento tenga menos de 6 h. Pasado el plazo ya
+ * no va a aparecer: 200 y una línea en el log, para no fallar durante días (Stripe acabaría
+ * desactivando el endpoint y cortaría también los pedidos de la tienda).
  */
 export const RETRY_WINDOW_S = 6 * 3600;
-const recent = (event: Stripe.Event, now: number) => typeof event.created === 'number' && now / 1000 - event.created < RETRY_WINDOW_S;
+/**
+ * Plazo de un reembolso que puede ser de un pedido de la tienda aún sin confirmar: el horizonte
+ * de reintentos de Stripe (unos 3 días), como antes de los enlaces de pago. Si el pedido se
+ * confirma en ese tiempo, el reintento lo apunta; si no, nunca se pierde antes de que Stripe
+ * deje de reintentar por su cuenta.
+ */
+export const SHOP_RETRY_WINDOW_S = 72 * 3600;
+const recent = (event: Stripe.Event, now: number, window = RETRY_WINDOW_S) =>
+  typeof event.created === 'number' && now / 1000 - event.created < window;
 
 const statusOf = (result: unknown) => (result as { status?: string } | null)?.status;
 
 /**
  * Reembolso: primero el pedido de la tienda; si el pago no es de un pedido, el enlace de pago de
  * un custom (reembolsos hechos en el Dashboard de Stripe). Solo se pide el reintento si nadie lo
- * conoce y aún puede llegar (la base dice 'unknown_payment' y el evento es reciente); lo que no es
- * de la tienda ni de un custom se ignora (200).
+ * conoce y aún puede llegar (la base dice 'unknown_payment' y el evento está en plazo). El plazo
+ * depende de por qué puede llegar: con solo un enlace vigente ('live_link'), 6 h; si puede ser de
+ * un pedido de la tienda aún sin confirmar ('pending_order', o sin motivo), el de Stripe, ~3 días.
+ * Lo que no es de la tienda ni de un custom se ignora (200).
  */
 async function refund(event: Stripe.Event, pi: string, refunds: Record<string, unknown>[], rpc: Rpc, now: number): Promise<HandleResult> {
   const args = { p_event_id: event.id, p_type: event.type, p_payment_intent: pi, p_refunds: refunds };
@@ -35,7 +45,10 @@ async function refund(event: Stripe.Event, pi: string, refunds: Record<string, u
   if (statusOf(order) !== 'unknown_payment') return { handled: true, result: order };
   const custom = await rpc('customs_refund_from_stripe', args);
   const status = statusOf(custom);
-  if (status === 'unknown_payment') return recent(event, now) ? { handled: true, retry: true, result: custom } : { handled: false, ignored: true, result: custom };
+  if (status === 'unknown_payment') {
+    const window = (custom as { reason?: string }).reason === 'live_link' ? RETRY_WINDOW_S : SHOP_RETRY_WINDOW_S;
+    return recent(event, now, window) ? { handled: true, retry: true, result: custom } : { handled: false, ignored: true, result: custom };
+  }
   if (status === 'ignored' || !status) return { handled: false, ignored: true, result: custom };
   return { handled: true, custom: true, result: custom };
 }

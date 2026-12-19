@@ -5,7 +5,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import Stripe from 'stripe';
 import type { PGlite } from '@electric-sql/pglite';
-import { handleEvent, verifyEvent } from '@/modules/payments/webhook';
+import { handleEvent, RETRY_WINDOW_S, verifyEvent } from '@/modules/payments/webhook';
 import { addStaff, as, asUser, freshDb } from './pg';
 
 const SECRET = 'whsec_test_only'; // secreto de juguete: no es una clave real
@@ -56,5 +56,18 @@ describe('webhook de Stripe → enlace de pago del custom', () => {
     const r = await handleEvent(event, async (fn, args) => rpc(fn, fn.endsWith('_refund_from_stripe') ? { ...args, p_refunds: JSON.stringify(args.p_refunds) } : args));
     expect(r).toMatchObject({ handled: true, custom: true, result: { status: 'refund_seen', custom_id: custom, refunded_cents: 32_500 } });
     expect(r.retry).toBeFalsy();
+  });
+
+  it('un reembolso que no se casa, con solo un enlace vigente esperando cobro (ningún pedido pendiente): plazo corto de 6 h', async () => {
+    const refundEvent = (id: string, created: number) => {
+      const body = JSON.stringify({ id, object: 'event', type: 'refund.created', created,
+        data: { object: { id: 're_x', object: 'refund', amount: 100, status: 'succeeded', currency: 'eur', payment_intent: 'pi_otro' } } });
+      return verifyEvent(body, Stripe.webhooks.generateTestHeaderString({ payload: body, secret: SECRET }), SECRET);
+    };
+    const call = (fn: string, args: Record<string, unknown>) => rpc(fn, fn.endsWith('_refund_from_stripe') ? { ...args, p_refunds: JSON.stringify(args.p_refunds) } : args);
+    const now = Math.floor(Date.now() / 1000);
+    expect(await handleEvent(refundEvent('evt_x1', now), call)).toEqual({ handled: true, retry: true, result: { status: 'unknown_payment', reason: 'live_link' } });
+    expect(await handleEvent(refundEvent('evt_x2', now - RETRY_WINDOW_S - 60), call))
+      .toEqual({ handled: false, ignored: true, result: { status: 'unknown_payment', reason: 'live_link' } });
   });
 });

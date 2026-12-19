@@ -5,7 +5,7 @@
  */
 import { beforeEach, describe, expect, it } from 'vitest';
 import type { PGlite } from '@electric-sql/pglite';
-import { addStaff, as, asUser, freshDb } from './pg';
+import { addStaff, as, asUser, createOrder, freshDb, variantId } from './pg';
 
 let db: PGlite;
 let owner: string, shop: string, workshop: string, inactive: string;
@@ -318,11 +318,21 @@ describe('reembolsos de un cobro por enlace (hechos en el Dashboard de Stripe)',
       .toMatchObject({ refunded_cents: 0, refunds: [{ result: 'invalid_refund' }, { result: 'invalid_refund' }] });
   });
 
-  it('pago desconocido: «unknown_payment» solo si hay algo esperando cobro (pedido pendiente o enlace vigente); si no, «ignored»', async () => {
+  it('pago desconocido: «unknown_payment» solo si hay algo esperando cobro, y dice qué (enlace vigente o pedido pendiente); si no, «ignored»', async () => {
     expect(await refund('evt_n1', [{ id: 're_n', amount: 100 }], 'pi_de_otro_sitio')).toEqual({ status: 'ignored' });
     await save(shop, 'senal', 72_500);
-    expect(await refund('evt_n2', [{ id: 're_n', amount: 100 }], 'pi_de_otro_sitio')).toEqual({ status: 'unknown_payment' });
-    expect((await db.query(`select 1 from public.stripe_events where id in ('evt_n1', 'evt_n2')`)).rows).toHaveLength(0);
+    expect(await refund('evt_n2', [{ id: 're_n', amount: 100 }], 'pi_de_otro_sitio')).toEqual({ status: 'unknown_payment', reason: 'live_link' });
+    // Un pedido de la tienda esperando el cobro manda: el webhook le da el plazo largo de antes.
+    const o = await createOrder(db, [{ variant_id: variantId('gorro-espuma', 'ÚNICA'), quantity: 1 }]);
+    await as(db, 'service_role', 'select public.checkout_attach_session($1::uuid, $2)', [o.order_id, 'cs_pendiente']);
+    expect(await refund('evt_n3', [{ id: 're_n', amount: 100 }], 'pi_de_otro_sitio')).toEqual({ status: 'unknown_payment', reason: 'pending_order' });
+    expect((await db.query(`select 1 from public.stripe_events where id in ('evt_n1', 'evt_n2', 'evt_n3')`)).rows).toHaveLength(0);
+  });
+
+  it('pedido pendiente sin enlaces vigentes: «unknown_payment» por «pending_order»', async () => {
+    const o = await createOrder(db, [{ variant_id: variantId('gorro-espuma', 'ÚNICA'), quantity: 1 }]);
+    await as(db, 'service_role', 'select public.checkout_attach_session($1::uuid, $2)', [o.order_id, 'cs_pendiente']);
+    expect(await refund('evt_n4', [{ id: 're_n', amount: 100 }], 'pi_de_otro_sitio')).toEqual({ status: 'unknown_payment', reason: 'pending_order' });
   });
 
   it('cliente suprimido: el reembolso se apunta igual y sin datos personales', async () => {
