@@ -57,7 +57,7 @@ function Preview({ section, t }: { section: ContentSection; t: Record<string, st
         <Shot caption="Biografía · /biografia">
           <p className="x-mono">02 BIOGRAFÍA · FICHA DEL EMPLEADO</p>
           <p className="pn-ct-h1">Empleado del mes: <span className="x-red">nunca</span>.</p>
-          {paragraphs(t['bio.quienes'] ?? '').map((p) => <p key={p} className="x-lede">{p}</p>)}
+          {paragraphs(t['bio.quienes'] ?? '').map((p, i) => <p key={i} className="x-lede">{p}</p>)}
           <div className="pn-ct-ctas"><span className="x-cta">Encárgame algo (si te atreves)</span></div>
         </Shot>
       );

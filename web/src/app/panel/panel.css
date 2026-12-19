@@ -435,7 +435,7 @@ a.pn-piece:hover .pn-piece-name { color: var(--pn-neon); }
 .pn-ct-ro { margin: 0; padding: 10px 12px; border: 1px dashed var(--pn-line); border-radius: 2px; background: #0d0d0d; color: var(--pn-soft); }
 .pn-ct-live { margin: 0; color: var(--pn-soft); }
 .pn-ct-live q { color: var(--pn-ink); }
-.pn-ct-error { margin: 0; color: #ff6d64; }
+.pn-ct-error { margin: 0; color: var(--pn-neon); }
 .pn-ct-field [aria-invalid='true'] { border-color: var(--pn-neon); }
 .pn-ct-foot { display: flex; flex-wrap: wrap; gap: 10px; padding-top: 16px; border-top: 1px solid var(--pn-line2); }
 .pn-ct-legal { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; }

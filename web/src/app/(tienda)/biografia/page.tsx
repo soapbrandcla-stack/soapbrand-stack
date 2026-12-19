@@ -14,7 +14,7 @@ export default async function Biografia() {
       <h1>Empleado del mes: <span className="x-red">nunca</span>.</h1>
       <div className="x-hero" style={{ borderBottom: 0, paddingTop: 24 }}>
         <div className="x-hero-main">
-          {paragraphs(t['bio.quienes']!).map((p) => <p key={p} className="x-lede">{p}</p>)}
+          {paragraphs(t['bio.quienes']!).map((p, i) => <p key={i} className="x-lede">{p}</p>)}
           <div><Link className="x-cta" href="/customs">Encárgame algo (si te atreves)</Link></div>
         </div>
         <aside className="x-hours" aria-labelledby="horas-bio">
