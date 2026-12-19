@@ -88,6 +88,17 @@ export function rateTable(s: Pick<ShopSettings, 'peninsulaCents' | 'freeFromCent
   };
 }
 
+/** Lo que devuelve shipping_rates_public, comprobado: enteros dentro de los límites o nada. */
+export function ratesFromPublic(data: unknown): Pick<ShopSettings, 'peninsulaCents' | 'freeFromCents' | 'balearesCents'> | null {
+  if (!data || typeof data !== 'object' || Array.isArray(data)) return null;
+  const d = data as Record<string, unknown>;
+  const out = { peninsulaCents: d.peninsula_cents, freeFromCents: d.free_from_cents, balearesCents: d.baleares_cents };
+  for (const [k, v] of Object.entries(out) as [SettingsField, unknown][]) {
+    if (typeof v !== 'number' || !Number.isSafeInteger(v) || v < SETTINGS_LIMITS[k].min || v > SETTINGS_LIMITS[k].max) return null;
+  }
+  return out as Pick<ShopSettings, 'peninsulaCents' | 'freeFromCents' | 'balearesCents'>;
+}
+
 // --------------------------------------------------------------------------- datos de empresa
 export type Company = { legalName: string; taxId: string; address: string; email: string };
 export const EMPTY_COMPANY: Company = { legalName: '', taxId: '', address: '', email: '' };
@@ -151,13 +162,16 @@ export type TeamError = 'self_change' | 'last_owner' | 'unknown_member' | 'inval
 
 const activeOwners = (team: Member[]) => team.filter((m) => m.role === 'dueno' && m.active).length;
 
-/** ¿Puede quien actúa (ya comprobado que es dueño) dar ese rol a esa persona? */
+/**
+ * ¿Puede quien actúa (ya comprobado que es dueño) dar ese rol a esa persona?
+ * Mismo orden que la base: primero «último dueño», luego «a ti mismo».
+ */
 export function roleChangeError(team: Member[], actor: string, target: string, role: string): TeamError | null {
   if (!ROLES.includes(role as Role)) return 'invalid_role';
   const t = team.find((m) => m.id === target);
   if (!t) return 'unknown_member';
-  if (target === actor) return 'self_change';
   if (t.role === 'dueno' && t.active && role !== 'dueno' && activeOwners(team) <= 1) return 'last_owner';
+  if (target === actor) return 'self_change';
   return null;
 }
 
@@ -165,8 +179,8 @@ export function roleChangeError(team: Member[], actor: string, target: string, r
 export function activeChangeError(team: Member[], actor: string, target: string, active: boolean): TeamError | null {
   const t = team.find((m) => m.id === target);
   if (!t) return 'unknown_member';
-  if (target === actor) return 'self_change';
   if (!active && t.role === 'dueno' && t.active && activeOwners(team) <= 1) return 'last_owner';
+  if (target === actor) return 'self_change';
   return null;
 }
 

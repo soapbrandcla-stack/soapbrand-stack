@@ -6,6 +6,10 @@
  *   3. código de la app de autenticación (TOTP) → sesión aal2. La primera vez, alta del factor
  *      (solo para quien está en el equipo y aún no tiene app; se pide con un POST, nunca al pintar).
  * Mismo mensaje exista o no el email, para no revelar quién trabaja aquí.
+ * Invitaciones (Ajustes): quien aún no está en el equipo pero tiene una
+ * invitación vigente de SU correo (panel_invite_mine, solo sí o no) sigue por
+ * el mismo camino y, al terminar el segundo factor (aal2), la canjea
+ * (panel_invite_claim crea su fila en staff). No hay otra vía de entrada.
  */
 import { redirect } from 'next/navigation';
 import { isDemo } from '@/modules/catalog/source';
@@ -14,6 +18,15 @@ import { supabaseUser } from '@/lib/supabase-server';
 
 const CODE = /^\d{6}$/;
 const go = (q: string) => redirect(`/panel/acceso?${q}`);
+
+type Db = Awaited<ReturnType<typeof supabaseUser>>;
+/** ¿Es del equipo o tiene una invitación vigente de su propio correo? */
+async function teamOrInvited(db: Db): Promise<boolean> {
+  const { data: me } = await db.rpc('admin_whoami');
+  if (me) return true;
+  const { data: invited } = await db.rpc('panel_invite_mine');
+  return invited === true;
+}
 
 export async function requestCode(f: FormData): Promise<void> {
   if (isDemo()) redirect('/panel');
@@ -34,9 +47,8 @@ export async function verifyEmailCode(f: FormData): Promise<void> {
   const db = await supabaseUser();
   const { error } = await db.auth.verifyOtp({ email, token, type: 'email' });
   if (error) go(`${back}&error=codigo`);
-  // Antes de seguir (y de dar de alta ningún factor), ¿es del equipo?
-  const { data: me } = await db.rpc('admin_whoami');
-  if (!me) {
+  // Antes de seguir (y de dar de alta ningún factor), ¿es del equipo o está invitado?
+  if (!(await teamOrInvited(db))) {
     await db.auth.signOut();
     go('error=equipo');
   }
@@ -46,12 +58,11 @@ export async function verifyEmailCode(f: FormData): Promise<void> {
 
 export type EnrollState = { factor?: { id: string; qr: string; secret: string }; error?: 'sesion' | 'equipo' | 'ya' };
 
-/** Alta del TOTP (POST desde el paso «alta»): solo del equipo y sin otra app ya verificada. */
+/** Alta del TOTP (POST desde el paso «alta»): solo del equipo (o con invitación vigente) y sin otra app ya verificada. */
 export async function startEnrollment(): Promise<EnrollState> {
   if (isDemo()) redirect('/panel');
   const db = await supabaseUser();
-  const { data: me } = await db.rpc('admin_whoami');
-  if (!me) return { error: 'equipo' };
+  if (!(await teamOrInvited(db))) return { error: 'equipo' };
   const { data: list } = await db.auth.mfa.listFactors();
   if ((list?.totp ?? []).some((x) => x.status === 'verified')) return { error: 'ya' };
   for (const f of list?.all ?? []) if (f.factor_type === 'totp' && f.status === 'unverified') await db.auth.mfa.unenroll({ factorId: f.id });
@@ -72,7 +83,12 @@ export async function verifyAppCode(f: FormData): Promise<void> {
   if (!factorId) go('error=sesion');
   const { error } = await db.auth.mfa.challengeAndVerify({ factorId: factorId!, code });
   if (error) go(`${step}&error=codigo`);
-  const { data: me } = await db.rpc('admin_whoami');
+  let { data: me } = await db.rpc('admin_whoami');
+  if (!me) {
+    // Ya con aal2: si tiene una invitación vigente de su correo, se canjea aquí.
+    const { error: claim } = await db.rpc('panel_invite_claim');
+    if (!claim) ({ data: me } = await db.rpc('admin_whoami'));
+  }
   if (!me) {
     await db.auth.signOut();
     go('error=equipo');

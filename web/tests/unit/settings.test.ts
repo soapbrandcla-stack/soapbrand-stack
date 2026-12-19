@@ -11,7 +11,7 @@ import { PAYMENT_METHODS } from '@/modules/payments/stripe';
 import { ACCESS, READ_ONLY, REFUNDS } from '@/modules/panel/roles';
 import {
   activeChangeError, amountInput, amountText, checkSettings, COMPANY_MAX, DEFAULT_SETTINGS, INVITE_DAYS, INVITE_TEXT, inviteExpiry,
-  inviteMessage, inviteStatus, normalizeEmail, normalizeTaxId, paymentMethodLabels, rateTable, readCompany, readInvite, readSettings,
+  inviteMessage, inviteStatus, normalizeEmail, normalizeTaxId, paymentMethodLabels, rateTable, ratesFromPublic, readCompany, readInvite, readSettings,
   roleChangeError, roleMatrix, SETTINGS_LIMITS, STRIPE_CHIP, stripeMode, type Member,
 } from '@/modules/settings/domain';
 
@@ -76,6 +76,17 @@ describe('importes de Envíos y taller', () => {
     expect(rateTable(null)).toEqual(SHIPPING_RATES);
     expect(shippingCents('peninsula', 9999)).toBe(490);
     expect(shippingCents('peninsula', 10000)).toBe(0);
+  });
+});
+
+describe('lo que la tienda lee de la base (shipping_rates_public)', () => {
+  it('los tres importes si son enteros dentro de los límites; si no, nada (y la tienda usa los de siempre)', () => {
+    expect(ratesFromPublic({ peninsula_cents: 550, free_from_cents: 12000, baleares_cents: 890 }))
+      .toEqual({ peninsulaCents: 550, freeFromCents: 12000, balearesCents: 890 });
+    for (const bad of [null, [], 'x', { peninsula_cents: 550, free_from_cents: 12000 }, { peninsula_cents: 5.5, free_from_cents: 12000, baleares_cents: 890 },
+      { peninsula_cents: 550, free_from_cents: 12000, baleares_cents: 99999 }, { peninsula_cents: '550', free_from_cents: 12000, baleares_cents: 890 }]) {
+      expect(ratesFromPublic(bad), JSON.stringify(bad)).toBeNull();
+    }
   });
 });
 
@@ -159,6 +170,11 @@ describe('equipo: solo el dueño cambia roles, nunca a sí mismo ni deja la tien
     const one = [m('a', 'dueno'), m('b', 'dueno'), m('c', 'tienda')];
     expect(roleChangeError(one.filter((x) => x.id !== 'a'), 'z', 'b', 'tienda')).toBe('last_owner');
     expect(activeChangeError(one.filter((x) => x.id !== 'a'), 'z', 'b', false)).toBe('last_owner');
+    // El último dueño intentando bajarse a sí mismo: «último dueño» (como en la base).
+    const alone = [m('a', 'dueno'), m('c', 'tienda'), m('x', 'dueno', false)];
+    expect(roleChangeError(alone, 'a', 'a', 'tienda')).toBe('last_owner');
+    expect(activeChangeError(alone, 'a', 'a', false)).toBe('last_owner');
+    expect(roleChangeError(alone, 'a', 'a', 'dueno')).toBe('self_change');
     expect(activeChangeError(team, 'a', 'b', false)).toBeNull();
     expect(activeChangeError(team, 'a', 'x', true)).toBeNull();
   });
