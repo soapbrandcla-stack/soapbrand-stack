@@ -101,6 +101,8 @@ export async function handleEvent(event: Stripe.Event, rpc: Rpc, now: number = D
     case 'checkout.session.expired':
     case 'checkout.session.async_payment_failed': {
       const s = event.data.object as Stripe.Checkout.Session;
+      // Una visita a un enlace de pago de custom que caduca sin pagar no es un pedido: nada que hacer.
+      if (s.payment_link) return { handled: false };
       const result = await rpc('checkout_expire', { p_event_id: event.id, p_session: s.id });
       return { handled: true, result };
     }

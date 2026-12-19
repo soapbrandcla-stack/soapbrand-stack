@@ -196,6 +196,18 @@ describe('webhook de Stripe: enlace de pago de un custom (checkout.session.compl
     expect(state.notify).not.toHaveBeenCalled();
   });
 
+  it('una visita al enlace que caduca sin pagar (checkout.session.expired de un Payment Link): 200, sin tocar la base ni ensuciar el log', async () => {
+    const err = vi.spyOn(console, 'error').mockImplementation(() => {});
+    for (const type of ['checkout.session.expired', 'checkout.session.async_payment_failed']) {
+      const res = await POST(request(`evt_${type}`, type, session({ payment_status: 'unpaid', status: 'expired' })));
+      expect(res.status, type).toBe(200);
+    }
+    expect(state.rpc).not.toHaveBeenCalled();
+    expect(err).not.toHaveBeenCalled();
+    expect(warn).not.toHaveBeenCalled();
+    expect(state.notify).not.toHaveBeenCalled();
+  });
+
   it('sin cobrar todavía (payment_status distinto de paid): no se apunta nada', async () => {
     const res = await POST(request('evt_unpaid', 'checkout.session.completed', session({ payment_status: 'unpaid' })));
     expect(res.status).toBe(200);
