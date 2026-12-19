@@ -139,10 +139,11 @@ describe('permisos de las funciones admin_*', () => {
     }
   });
 
-  it('textos publicados de la tienda: anon (clave pública, como el catálogo) y service_role; nada más del panel', async () => {
-    const r = (await db.query<{ anon: boolean; svc: boolean }>(`select has_function_privilege('anon', 'public.site_texts_published()', 'execute') as anon,
+  it('textos publicados de la tienda: solo anon (clave pública, como el catálogo); ni authenticated ni service_role', async () => {
+    const r = (await db.query<{ anon: boolean; auth: boolean; svc: boolean }>(`select has_function_privilege('anon', 'public.site_texts_published()', 'execute') as anon,
+      has_function_privilege('authenticated', 'public.site_texts_published()', 'execute') as auth,
       has_function_privilege('service_role', 'public.site_texts_published()', 'execute') as svc`)).rows[0]!;
-    expect(r).toEqual({ anon: true, svc: true });
+    expect(r).toEqual({ anon: true, auth: false, svc: false });
   });
 
   it('anónimo: ni siquiera puede ejecutarlas', async () => {

@@ -266,8 +266,15 @@ describe('lectura de la tienda', () => {
     const r = await published();
     expect(r).toEqual({ 'micro.404': 'Aquí no hay nada.' });
     expect(JSON.stringify(r)).not.toMatch(new RegExp(`${shop}|Tienda`));
-    // También con la clave de servicio.
-    expect((await as<{ r: object }>(db, 'service_role', 'select public.site_texts_published() as r'))[0]!.r).toEqual(r);
+    // Solo anon: ni la sesión del panel ni la clave de servicio la necesitan.
+    for (const role of ['authenticated', 'service_role']) {
+      await expect(as(db, role, 'select public.site_texts_published() as r'), role).rejects.toThrow(/permission denied/);
+    }
+  });
+
+  it('el historial tiene su índice en el registro (que es de todos los módulos)', async () => {
+    const r = (await db.query<{ def: string }>(`select indexdef as def from pg_indexes where schemaname = 'private' and indexname = 'audit_content_idx'`)).rows;
+    expect(r[0]?.def).toMatch(/detail ->> 'clave'.*id DESC.*content_draft/);
   });
 
   it('la tabla no se lee ni se escribe directamente (RLS y sin permisos)', async () => {

@@ -190,6 +190,11 @@ begin
 end;
 $$;
 
+-- El registro es de todos los módulos y crece: índice solo para las entradas de
+-- contenido, por clave y de la última a la primera (historial y vuelta a versión).
+create index audit_content_idx on private.audit ((detail ->> 'clave'), id desc)
+  where action in ('content_draft', 'content_publish', 'content_revert');
+
 -- -----------------------------------------------------------------------------
 -- Escrituras (dueño y tienda, auditadas)
 -- -----------------------------------------------------------------------------
@@ -342,8 +347,10 @@ grant execute on function public.admin_content(), public.admin_content_history(t
 -- La tienda lee en el servidor con la clave pública (rol anon), como el catálogo
 -- (src/modules/catalog/supabase-source.ts). Basta con eso: lo que devuelve ya es
 -- público (está en la web) y no lleva datos personales. Así la tienda no
--- necesita la clave de servicio para pintar textos. service_role, para scripts.
-grant execute on function public.site_texts_published() to anon, service_role;
+-- necesita la clave de servicio para pintar textos. Solo anon (mínimo privilegio):
+-- ni authenticated ni service_role, que no la usan.
+revoke all on function public.site_texts_published() from service_role;
+grant execute on function public.site_texts_published() to anon;
 
 -- private.content_known la usa la restricción de la tabla (se evalúa con los
 -- permisos de quien escribe: siempre funciones security definer).
