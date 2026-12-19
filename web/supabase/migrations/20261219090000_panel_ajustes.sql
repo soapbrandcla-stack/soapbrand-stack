@@ -33,11 +33,16 @@ language sql immutable set search_path = '' as $$
          ('workshop_rate_cents', 'workshop_rate_cents', 100, 20000, 1200)
 $$;
 
--- Un importe guardado (entero no negativo) o, si no hay o no se entiende, el de siempre.
+-- Un importe guardado (entero no negativo dentro de los límites de settings_spec)
+-- o, si no hay, no se entiende o está fuera de límites (una fila escrita a mano),
+-- el de siempre. Lo mismo hace ratesFromPublic en TS: lo que se ve y lo que se
+-- cobra coinciden siempre.
 create or replace function private.setting_cents(p_key text, p_default integer)
 returns integer language sql stable security definer set search_path = '' as $$
-  select coalesce((select (s.value #>> '{}')::integer from public.settings s
-                   where s.key = p_key and jsonb_typeof(s.value) = 'number' and (s.value #>> '{}') ~ '^[0-9]{1,9}$'), p_default)
+  select coalesce((select x.v from (select (s.value #>> '{}')::integer as v from public.settings s
+                                    where s.key = p_key and jsonb_typeof(s.value) = 'number' and (s.value #>> '{}') ~ '^[0-9]{1,9}$') x
+                   where not exists (select 1 from private.settings_spec() sp
+                                     where sp.key = p_key and x.v not between sp.min_cents and sp.max_cents)), p_default)
 $$;
 
 create or replace function private.settings_view()

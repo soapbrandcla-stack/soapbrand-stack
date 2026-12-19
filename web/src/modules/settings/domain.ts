@@ -104,15 +104,25 @@ export function rateTable(s: Pick<ShopSettings, 'peninsulaCents' | 'freeFromCent
   };
 }
 
-/** Lo que devuelve shipping_rates_public, comprobado: enteros dentro de los límites o nada. */
+/**
+ * Lo que devuelve shipping_rates_public, comprobado: cada importe, si es un entero
+ * dentro de los límites; si no, el de siempre (igual que private.setting_cents en
+ * SQL, que es quien decide lo que se cobra). Sin objeto, nada.
+ */
 export function ratesFromPublic(data: unknown): Pick<ShopSettings, 'peninsulaCents' | 'freeFromCents' | 'balearesCents'> | null {
   if (!data || typeof data !== 'object' || Array.isArray(data)) return null;
   const d = data as Record<string, unknown>;
-  const out = { peninsulaCents: d.peninsula_cents, freeFromCents: d.free_from_cents, balearesCents: d.baleares_cents };
-  for (const [k, v] of Object.entries(out) as [SettingsField, unknown][]) {
-    if (typeof v !== 'number' || !Number.isSafeInteger(v) || v < SETTINGS_LIMITS[k].min || v > SETTINGS_LIMITS[k].max) return null;
-  }
-  return out as Pick<ShopSettings, 'peninsulaCents' | 'freeFromCents' | 'balearesCents'>;
+  return {
+    peninsulaCents: settingOrDefault('peninsulaCents', d.peninsula_cents),
+    freeFromCents: settingOrDefault('freeFromCents', d.free_from_cents),
+    balearesCents: settingOrDefault('balearesCents', d.baleares_cents),
+  };
+}
+
+/** Un importe leído (céntimos enteros dentro de los límites) o, si no vale, el de siempre. */
+export function settingOrDefault(field: SettingsField, v: unknown): Cents {
+  const { min, max } = SETTINGS_LIMITS[field];
+  return typeof v === 'number' && Number.isSafeInteger(v) && v >= min && v <= max ? v : DEFAULT_SETTINGS[field];
 }
 
 // --------------------------------------------------------------------------- datos de empresa

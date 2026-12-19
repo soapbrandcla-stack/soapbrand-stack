@@ -80,13 +80,17 @@ describe('importes de Envíos y taller', () => {
 });
 
 describe('lo que la tienda lee de la base (shipping_rates_public)', () => {
-  it('los tres importes si son enteros dentro de los límites; si no, nada (y la tienda usa los de siempre)', () => {
+  it('los tres importes si son enteros dentro de los límites; cada uno que no lo sea, el de siempre (como private.setting_cents)', () => {
     expect(ratesFromPublic({ peninsula_cents: 550, free_from_cents: 12000, baleares_cents: 890 }))
       .toEqual({ peninsulaCents: 550, freeFromCents: 12000, balearesCents: 890 });
-    for (const bad of [null, [], 'x', { peninsula_cents: 550, free_from_cents: 12000 }, { peninsula_cents: 5.5, free_from_cents: 12000, baleares_cents: 890 },
-      { peninsula_cents: 550, free_from_cents: 12000, baleares_cents: 99999 }, { peninsula_cents: '550', free_from_cents: 12000, baleares_cents: 890 }]) {
-      expect(ratesFromPublic(bad), JSON.stringify(bad)).toBeNull();
-    }
+    expect(ratesFromPublic({ peninsula_cents: 0, free_from_cents: 1000, baleares_cents: 5000 }))
+      .toEqual({ peninsulaCents: 0, freeFromCents: 1000, balearesCents: 5000 });
+    for (const bad of [null, [], 'x']) expect(ratesFromPublic(bad), JSON.stringify(bad)).toBeNull();
+    const D = { peninsulaCents: 490, freeFromCents: 10000, balearesCents: 790 };
+    expect(ratesFromPublic({ peninsula_cents: 550, free_from_cents: 12000 })).toEqual({ ...D, peninsulaCents: 550, freeFromCents: 12000 });
+    expect(ratesFromPublic({ peninsula_cents: 5.5, free_from_cents: 12000, baleares_cents: 890 })).toEqual({ ...D, freeFromCents: 12000, balearesCents: 890 });
+    expect(ratesFromPublic({ peninsula_cents: 550, free_from_cents: 0, baleares_cents: 99999 })).toEqual({ ...D, peninsulaCents: 550 });
+    expect(ratesFromPublic({ peninsula_cents: '550', free_from_cents: 999999999, baleares_cents: -1 })).toEqual(D);
   });
 });
 

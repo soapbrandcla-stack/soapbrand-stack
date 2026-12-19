@@ -133,6 +133,22 @@ describe('envíos y tarifa de taller', () => {
     expect((await order([{ variant_id: TEE_M, quantity: 1 }], { postal_code: '07001' })).shipping_cents).toBe(790);
   });
 
+  it('una fila fuera de límites (escrita a mano) se ignora al leer: se cobra, se enseña y se lee lo de siempre', async () => {
+    await db.exec(`insert into public.settings (key, value) values ('shipping_free_from_cents', '0'::jsonb), ('shipping_peninsula_cents', '999999999'::jsonb),
+      ('shipping_baleares_cents', '890'::jsonb) on conflict (key) do update set value = excluded.value`);
+    await db.exec(`update public.settings set value = '20001'::jsonb where key = 'workshop_rate_cents'`);
+    // Gratis desde 0 € no vale: se cobra la península de siempre (4,90 €, gratis desde 100 €). Baleares, dentro de límites, sí.
+    expect((await order([{ variant_id: TEE_M, quantity: 1 }])).shipping_cents).toBe(490);
+    expect((await order([{ variant_id: TEE_M, quantity: 1 }], { postal_code: '07001' })).shipping_cents).toBe(890);
+    const pub = (await as<{ r: object }>(db, 'anon', 'select public.shipping_rates_public() as r'))[0]!.r;
+    expect(pub).toEqual({ peninsula_cents: 490, free_from_cents: 10000, baleares_cents: 890 });
+    expect(await settings()).toMatchObject({ peninsula_cents: 490, free_from_cents: 10000, baleares_cents: 890, workshop_rate_cents: 1200 });
+    expect((await db.query<{ r: number }>('select private.workshop_rate() as r')).rows[0]!.r).toBe(1200);
+    // En el límite exacto, sí vale.
+    await db.exec(`update public.settings set value = '1000'::jsonb where key = 'shipping_free_from_cents'`);
+    expect((await settings()).free_from_cents).toBe(1000);
+  });
+
   it('la tienda lee las tarifas con la clave pública (anon): solo los tres importes de envío', async () => {
     const read = async () => (await as<{ r: object }>(db, 'anon', 'select public.shipping_rates_public() as r'))[0]!.r;
     expect(await read()).toEqual({ peninsula_cents: 490, free_from_cents: 10000, baleares_cents: 790 });
