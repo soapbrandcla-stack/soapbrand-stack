@@ -25,6 +25,11 @@ export async function POST(req: Request) {
     console.warn(`stripe: ${event.type} ${event.id} de un pago que aún no está apuntado; no se marca como procesado y Stripe lo reintentará`);
     return new Response('retry later', { status: 500 });
   }
+  if (r.ignored) {
+    // Un pago que no es de la tienda ni de un custom, o que ya no va a aparecer: sin datos personales.
+    console.warn(`stripe: ${event.type} ${event.id} de un pago que no es de un pedido ni de un custom; se ignora (revísalo en el panel de Stripe si hace falta)`);
+    return Response.json({ received: true, handled: false });
+  }
   const status = (r.result as { status?: string; order_id?: string } | undefined)?.status;
   if (r.custom) {
     // Enlace de pago de un custom: ningún correo. Sin datos personales en los logs.

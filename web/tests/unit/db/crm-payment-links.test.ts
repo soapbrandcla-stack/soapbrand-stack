@@ -219,3 +219,76 @@ describe('importes en el historial', () => {
     expect(await q(5)).toBe('0,05 €');
   });
 });
+
+describe('reembolsos de un cobro por enlace (hechos en el Dashboard de Stripe)', () => {
+  const refund = async (event: string, refunds: { id: string; amount: number; status?: string }[], pi = 'pi_test_evt_1', type = 'refund.updated') =>
+    (await as<{ r: Record<string, unknown> }>(db, 'service_role', 'select public.customs_refund_from_stripe($1, $2, $3, $4::jsonb) as r',
+      [event, type, pi, JSON.stringify(refunds)]))[0]!.r;
+  const paidLink = async () => { await save(shop, 'senal', 72_500); await pay('evt_1', 'plink_test_1', 72_500); };
+
+  it('lo apunta en el encargo con el importe de Stripe, auditado, sin tocar la señal ni la fase', async () => {
+    await paidLink();
+    const before = await customRow();
+    const r = await refund('evt_r1', [{ id: 're_1', amount: 20_000, status: 'succeeded' }]);
+    expect(r).toMatchObject({ status: 'refund_seen', custom_id: custom, refunded_cents: 20_000, refunds: [{ id: 're_1', result: 'recorded' }] });
+    expect(await customRow()).toEqual(before);
+    expect((await links(shop)).links[0]).toMatchObject({ paid_cents: 72_500, refunded_cents: 20_000 });
+    expect(await events('pago')).toContain('Reembolso en Stripe: 200 €. Revisa la señal y lo pendiente: el panel no los cambia solo.');
+    expect(await audit('custom_refund')).toEqual([expect.objectContaining({ user_id: null, origin: 'trigger', target: custom,
+      detail: expect.objectContaining({ refunded_cents: { antes: 0, despues: 20_000 }, evento: 'evt_r1' }) })]);
+    expect((await db.query<{ custom_id: string }>(`select custom_id from public.stripe_events where id = 'evt_r1'`)).rows[0]!.custom_id).toBe(custom);
+  });
+
+  it('idempotente: el mismo evento, y el mismo reembolso por otro evento (charge.refunded), cuentan una vez', async () => {
+    await paidLink();
+    await refund('evt_r1', [{ id: 're_1', amount: 20_000, status: 'succeeded' }]);
+    expect(await refund('evt_r1', [{ id: 're_1', amount: 20_000, status: 'succeeded' }])).toMatchObject({ status: 'duplicate' });
+    expect(await refund('evt_r2', [{ id: 're_1', amount: 20_000 }], undefined, 'charge.refunded'))
+      .toMatchObject({ status: 'refund_seen', refunded_cents: 20_000, refunds: [{ id: 're_1', result: 'duplicate' }] });
+    expect((await links(shop)).links[0]).toMatchObject({ refunded_cents: 20_000 });
+    expect((await events('pago')).filter((b) => b.startsWith('Reembolso en Stripe'))).toHaveLength(1);
+  });
+
+  it('en curso no cuenta; si luego sale bien, sí; si falla, queda para revisar y no cuenta', async () => {
+    await paidLink();
+    expect(await refund('evt_p', [{ id: 're_p', amount: 10_000, status: 'pending' }])).toMatchObject({ refunded_cents: 0, refunds: [{ result: 'pending' }] });
+    expect(await refund('evt_s', [{ id: 're_p', amount: 10_000, status: 'succeeded' }])).toMatchObject({ refunded_cents: 10_000, refunds: [{ result: 'recorded' }] });
+    // Un «pending» que llega tarde no deshace el reembolso hecho.
+    expect(await refund('evt_p2', [{ id: 're_p', amount: 10_000, status: 'pending' }])).toMatchObject({ refunded_cents: 10_000, refunds: [{ result: 'duplicate' }] });
+    expect(await refund('evt_f', [{ id: 're_p', amount: 10_000, status: 'failed' }], undefined, 'refund.failed'))
+      .toMatchObject({ refunded_cents: 0, refunds: [{ result: 'failed' }] });
+    expect(await events('pago')).toContain('Reembolso de 100 € fallido o cancelado en Stripe: revísalo en Stripe.');
+    expect(await refund('evt_s2', [{ id: 're_p', amount: 10_000, status: 'succeeded' }])).toMatchObject({ refunded_cents: 0, refunds: [{ result: 'duplicate' }] });
+  });
+
+  it('datos raros: reembolso sin id o sin importe no se apunta (queda en el resultado)', async () => {
+    await paidLink();
+    expect(await refund('evt_bad', [{ id: '', amount: 100 }, { id: 're_x', amount: -1 }]))
+      .toMatchObject({ refunded_cents: 0, refunds: [{ result: 'invalid_refund' }, { result: 'invalid_refund' }] });
+  });
+
+  it('pago desconocido: «unknown_payment» solo si hay algo esperando cobro (pedido pendiente o enlace vigente); si no, «ignored»', async () => {
+    expect(await refund('evt_n1', [{ id: 're_n', amount: 100 }], 'pi_de_otro_sitio')).toEqual({ status: 'ignored' });
+    await save(shop, 'senal', 72_500);
+    expect(await refund('evt_n2', [{ id: 're_n', amount: 100 }], 'pi_de_otro_sitio')).toEqual({ status: 'unknown_payment' });
+    expect((await db.query(`select 1 from public.stripe_events where id in ('evt_n1', 'evt_n2')`)).rows).toHaveLength(0);
+  });
+
+  it('cliente suprimido: el reembolso se apunta igual y sin datos personales', async () => {
+    await paidLink();
+    await one(owner, 'public.admin_crm_customer_forget($1::uuid)', [customer]);
+    expect(await refund('evt_r1', [{ id: 're_1', amount: 72_500 }])).toMatchObject({ status: 'refund_seen', refunded_cents: 72_500 });
+  });
+
+  it('solo service_role; la tabla de reembolsos no se lee ni se escribe directamente', async () => {
+    const r = (await db.query<{ anon: boolean; auth: boolean; svc: boolean }>(`select
+      has_function_privilege('anon', 'public.customs_refund_from_stripe(text, text, text, jsonb)', 'execute') as anon,
+      has_function_privilege('authenticated', 'public.customs_refund_from_stripe(text, text, text, jsonb)', 'execute') as auth,
+      has_function_privilege('service_role', 'public.customs_refund_from_stripe(text, text, text, jsonb)', 'execute') as svc`)).rows[0]!;
+    expect(r).toEqual({ anon: false, auth: false, svc: true });
+    await expect(as(db, 'anon', 'select * from public.custom_refunds')).rejects.toThrow(/permission denied/);
+    await expect(asUser(db, owner, 'select * from public.custom_refunds')).rejects.toThrow(/permission denied/);
+    const rls = (await db.query<{ r: boolean }>(`select relrowsecurity as r from pg_class where oid = 'public.custom_refunds'::regclass`)).rows[0]!.r;
+    expect(rls).toBe(true);
+  });
+});

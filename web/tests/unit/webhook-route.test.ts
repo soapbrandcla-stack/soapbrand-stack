@@ -19,8 +19,8 @@ vi.mock('@/modules/mail/send', () => ({ mailConfigured: () => true, sendMail: as
 
 const { POST } = await import('@/app/api/stripe/webhook/route');
 
-function request(id: string, type: string, object: object) {
-  const body = JSON.stringify({ id, object: 'event', type, data: { object } });
+function request(id: string, type: string, object: object, created = Math.floor(Date.now() / 1000)) {
+  const body = JSON.stringify({ id, object: 'event', type, created, data: { object } });
   return new Request('http://localhost/api/stripe/webhook', {
     method: 'POST', body,
     headers: { 'stripe-signature': Stripe.webhooks.generateTestHeaderString({ payload: body, secret: SECRET }) },
@@ -50,6 +50,33 @@ describe('webhook de Stripe: reembolsos', () => {
     expect(line).toContain('refund.created');
     expect(line).not.toMatch(/@|pi_123/);
     expect(state.notify).not.toHaveBeenCalled();
+  });
+
+  it('reembolso de un cobro por enlace de un custom (Dashboard de Stripe): se apunta en el custom, 200 y ningún correo', async () => {
+    state.rpc.mockImplementation(async (fn) => (fn === 'orders_refund_from_stripe'
+      ? { status: 'unknown_payment' }
+      : { status: 'refund_seen', custom_id: 'c1', refunded_cents: 100, refunds: [{ id: 're_1', result: 'recorded' }] }));
+    const res = await POST(request('evt_cu', 'refund.updated', refund('pi_link')));
+    expect(res.status).toBe(200);
+    expect(state.rpc.mock.calls.map((c) => c[0])).toEqual(['orders_refund_from_stripe', 'customs_refund_from_stripe']);
+    expect(state.rpc.mock.calls[1]![1]).toEqual({ p_event_id: 'evt_cu', p_type: 'refund.updated', p_payment_intent: 'pi_link',
+      p_refunds: [{ id: 're_1', amount: 100, status: 'succeeded' }] });
+    expect(state.notify).not.toHaveBeenCalled();
+  });
+
+  it('reembolso de un pago que no es ni de la tienda ni de un custom: 200 (se ignora) y una línea en el log, sin datos personales', async () => {
+    state.rpc.mockImplementation(async (fn) => (fn === 'orders_refund_from_stripe' ? { status: 'unknown_payment' } : { status: 'ignored' }));
+    const res = await POST(request('evt_ajeno', 'refund.created', refund('pi_999')));
+    expect(res.status).toBe(200);
+    expect(warn.mock.calls[0]!.join(' ')).toMatch(/evt_ajeno.*se ignora/);
+    expect(warn.mock.calls[0]!.join(' ')).not.toMatch(/@|pi_999/);
+  });
+
+  it('reembolso desconocido más viejo que el plazo de reintento: 200 (se ignora), no 500 durante días', async () => {
+    state.rpc.mockResolvedValue({ status: 'unknown_payment' });
+    const res = await POST(request('evt_viejo', 'refund.created', refund('pi_123'), Math.floor(Date.now() / 1000) - 7 * 3600));
+    expect(res.status).toBe(200);
+    expect(warn.mock.calls[0]!.join(' ')).toMatch(/evt_viejo.*se ignora/);
   });
 
   it('reembolso apuntado: 200 y ningún correo', async () => {

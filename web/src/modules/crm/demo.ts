@@ -133,6 +133,6 @@ export function demoPaymentLinks(id: string, now: Date = new Date()): PaymentLin
   if (id !== 'cu-alfombra') return [];
   return [{
     id: 'pl-ejemplo', kind: 'senal', amount_cents: 120000, url: 'https://buy.stripe.com/test_EJEMPLO', stripe_link_id: 'plink_EJEMPLO',
-    active: true, created_at: at(now, 2), created_by: 'Albert', deactivated_at: null, deactivated_by: null, paid_at: null, paid_cents: null,
+    active: true, created_at: at(now, 2), created_by: 'Albert', deactivated_at: null, deactivated_by: null, paid_at: null, paid_cents: null, refunded_cents: 0,
   }];
 }

@@ -30,6 +30,7 @@ const rpc = async (fn: string, args: Record<string, unknown>) => {
 function signedEvent(id: string) {
   const body = JSON.stringify({
     id, object: 'event', type: 'checkout.session.completed',
+    created: Math.floor(Date.now() / 1000),
     data: { object: { id: 'cs_test_e2e', object: 'checkout.session', payment_status: 'paid', amount_total: 32_500, payment_intent: 'pi_test_e2e',
       payment_link: 'plink_test_e2e', metadata: { custom_id: custom, kind: 'senal', origin: 'panel_custom' } } },
   });
@@ -45,5 +46,15 @@ describe('webhook de Stripe → enlace de pago del custom', () => {
     expect(await handleEvent(signedEvent('evt_test_link'), rpc)).toMatchObject({ result: { status: 'duplicate' } });
     // Un pedido de la tienda no se toca: la sesión de un enlace no es un pedido.
     expect((await db.query(`select 1 from public.stripe_events where id = 'evt_test_link' and order_id is not null`)).rows).toHaveLength(0);
+  });
+
+  it('un reembolso de esa señal hecho en el Dashboard de Stripe se apunta en el custom (no da error ni reintenta)', async () => {
+    await handleEvent(signedEvent('evt_test_link'), rpc);
+    const body = JSON.stringify({ id: 'evt_test_refund', object: 'event', type: 'refund.updated', created: Math.floor(Date.now() / 1000),
+      data: { object: { id: 're_test_e2e', object: 'refund', amount: 32_500, status: 'succeeded', payment_intent: 'pi_test_e2e' } } });
+    const event = verifyEvent(body, Stripe.webhooks.generateTestHeaderString({ payload: body, secret: SECRET }), SECRET);
+    const r = await handleEvent(event, async (fn, args) => rpc(fn, fn.endsWith('_refund_from_stripe') ? { ...args, p_refunds: JSON.stringify(args.p_refunds) } : args));
+    expect(r).toMatchObject({ handled: true, custom: true, result: { status: 'refund_seen', custom_id: custom, refunded_cents: 32_500 } });
+    expect(r.retry).toBeFalsy();
   });
 });

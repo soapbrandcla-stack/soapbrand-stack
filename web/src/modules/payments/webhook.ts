@@ -12,17 +12,39 @@ const REFUND_STATUSES = ['succeeded', 'pending', 'requires_action', 'failed', 'c
 const PAYMENT_METHOD_TYPES: string[] = ['card', 'link', 'paypal'];
 
 /**
- * Un reembolso de un pago que aún no está apuntado (Stripe no garantiza el
- * orden: puede llegar antes que el cobro) no se marca como procesado en la
- * base; la ruta contesta con error y Stripe lo reintenta.
+ * Plazo de reintento: un cobro que la base aún no conoce (el reembolso o el pago de un enlace
+ * puede llegar antes que su cobro o que el enlace guardado) se pide a Stripe que lo reintente
+ * solo mientras el evento tenga menos de 6 h. Pasado el plazo ya no va a aparecer: 200 y una
+ * línea en el log, para no fallar durante días (Stripe acabaría desactivando el endpoint y
+ * cortaría también los pedidos de la tienda).
  */
-function withRetry(result: unknown): HandleResult {
-  const status = (result as { status?: string } | null)?.status;
-  return status === 'unknown_payment' ? { handled: true, retry: true, result } : { handled: true, result };
+export const RETRY_WINDOW_S = 6 * 3600;
+const recent = (event: Stripe.Event, now: number) => typeof event.created === 'number' && now / 1000 - event.created < RETRY_WINDOW_S;
+
+const statusOf = (result: unknown) => (result as { status?: string } | null)?.status;
+
+/**
+ * Reembolso: primero el pedido de la tienda; si el pago no es de un pedido, el enlace de pago de
+ * un custom (reembolsos hechos en el Dashboard de Stripe). Solo se pide el reintento si nadie lo
+ * conoce y aún puede llegar (la base dice 'unknown_payment' y el evento es reciente); lo que no es
+ * de la tienda ni de un custom se ignora (200).
+ */
+async function refund(event: Stripe.Event, pi: string, refunds: Record<string, unknown>[], rpc: Rpc, now: number): Promise<HandleResult> {
+  const args = { p_event_id: event.id, p_type: event.type, p_payment_intent: pi, p_refunds: refunds };
+  const order = await rpc('orders_refund_from_stripe', args);
+  if (statusOf(order) !== 'unknown_payment') return { handled: true, result: order };
+  const custom = await rpc('customs_refund_from_stripe', args);
+  const status = statusOf(custom);
+  if (status === 'unknown_payment') return recent(event, now) ? { handled: true, retry: true, result: custom } : { handled: false, ignored: true, result: custom };
+  if (status === 'ignored' || !status) return { handled: false, ignored: true, result: custom };
+  return { handled: true, custom: true, result: custom };
 }
 
-/** custom: el evento era de un enlace de pago de un custom (sin correos de pedido). */
-export type HandleResult = { handled: boolean; retry?: boolean; custom?: boolean; result?: unknown };
+/**
+ * custom: el evento era de un enlace de pago de un custom (sin correos de pedido).
+ * ignored: no es de la tienda ni de un custom, o ya no se va a poder casar: 200 y una línea en el log.
+ */
+export type HandleResult = { handled: boolean; retry?: boolean; custom?: boolean; ignored?: boolean; result?: unknown };
 
 /**
  * Cobro de un enlace de pago del panel: lo apunta la base con el importe que dice Stripe
@@ -46,7 +68,7 @@ async function customPayment(eventId: string, s: Stripe.Checkout.Session, link: 
   return { handled: true, custom: true, retry: status === 'unknown_link' && ours, result };
 }
 
-export async function handleEvent(event: Stripe.Event, rpc: Rpc): Promise<HandleResult> {
+export async function handleEvent(event: Stripe.Event, rpc: Rpc, now: number = Date.now()): Promise<HandleResult> {
   switch (event.type) {
     case 'checkout.session.completed':
     case 'checkout.session.async_payment_succeeded': {
@@ -80,10 +102,7 @@ export async function handleEvent(event: Stripe.Event, rpc: Rpc): Promise<Handle
       const pi = typeof r.payment_intent === 'string' ? r.payment_intent : (r.payment_intent?.id ?? null);
       const status = event.type === 'refund.failed' ? 'failed' : r.status;
       if (!pi || !status || !REFUND_STATUSES.includes(status)) return { handled: false };
-      const result = await rpc('orders_refund_from_stripe', {
-        p_event_id: event.id, p_type: event.type, p_payment_intent: pi, p_refunds: [{ id: r.id, amount: r.amount, status }],
-      });
-      return withRetry(result);
+      return refund(event, pi, [{ id: r.id, amount: r.amount, status }], rpc, now);
     }
     case 'charge.refunded': {
       const c = event.data.object as Stripe.Charge;
@@ -91,8 +110,7 @@ export async function handleEvent(event: Stripe.Event, rpc: Rpc): Promise<Handle
       // Stripe ya no manda la lista de reembolsos en el cargo salvo que se pida: sin ella, llegan por refund.updated.
       const refunds = (c.refunds?.data ?? []).filter((r) => r.status === 'succeeded').map((r) => ({ id: r.id, amount: r.amount }));
       if (!pi || !refunds.length) return { handled: false };
-      const result = await rpc('orders_refund_from_stripe', { p_event_id: event.id, p_type: event.type, p_payment_intent: pi, p_refunds: refunds });
-      return withRetry(result);
+      return refund(event, pi, refunds, rpc, now);
     }
     // Método de pago del pedido (Finanzas, «Cobros por método»). La sesión de checkout no dice con qué se
     // pagó; el cargo sí, sin pedir nada más a Stripe. Apple Pay y Google Pay llegan como «card».

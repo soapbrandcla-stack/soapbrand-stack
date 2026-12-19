@@ -20,6 +20,8 @@ export type PaymentLinkRow = {
   id: string; kind: PaymentKind; amount_cents: number; url: string; stripe_link_id: string; active: boolean;
   created_at: string; created_by: string | null; deactivated_at: string | null; deactivated_by: string | null;
   paid_at: string | null; paid_cents: number | null;
+  /** Lo reembolsado de ese cobro según Stripe (reembolsos hechos en el Dashboard de Stripe). */
+  refunded_cents: number;
 };
 
 export const PAYMENT_KIND_LABEL: Record<PaymentKind, string> = { senal: 'Señal', final: 'Pago final' };

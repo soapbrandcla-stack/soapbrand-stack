@@ -268,6 +268,7 @@ function PaymentLinkItem({ link: l, id }: { link: PaymentLinkRow; id: string }) 
       <span className="pn-dim pn-xsmall">
         Creado el {shortDate(l.created_at)} por {l.created_by ?? '—'}
         {l.paid_at && ` · pagado el ${shortDate(l.paid_at)}: ${euros(l.paid_cents)} (lo dice Stripe)`}
+        {l.refunded_cents > 0 && ` · reembolsado en Stripe: ${euros(l.refunded_cents)} (revisa la señal y lo pendiente)`}
         {l.deactivated_at && ` · desactivado el ${shortDate(l.deactivated_at)} por ${l.deactivated_by ?? '—'}`}
       </span>
       {live && (

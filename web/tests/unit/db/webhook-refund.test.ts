@@ -6,7 +6,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import Stripe from 'stripe';
 import type { PGlite } from '@electric-sql/pglite';
-import { handleEvent, verifyEvent } from '@/modules/payments/webhook';
+import { handleEvent, RETRY_WINDOW_S, verifyEvent } from '@/modules/payments/webhook';
 import { as, createOrder, freshDb, variantId } from './pg';
 
 const SECRET = 'whsec_test_only'; // secreto de juguete: no es una clave real
@@ -27,8 +27,8 @@ const rpc = async (fn: string, args: Record<string, unknown>) => {
   return (await as<{ r: unknown }>(db, 'service_role', `select public.${fn}(${names.join(', ')}) as r`, values))[0]!.r;
 };
 
-function signed(id: string, type: string, object: object) {
-  const body = JSON.stringify({ id, object: 'event', type, data: { object } });
+function signed(id: string, type: string, object: object, created = Math.floor(Date.now() / 1000)) {
+  const body = JSON.stringify({ id, object: 'event', type, created, data: { object } });
   return verifyEvent(body, Stripe.webhooks.generateTestHeaderString({ payload: body, secret: SECRET }), SECRET);
 }
 const status = async () => (await db.query<{ status: string; refunded_cents: number }>('select status, refunded_cents from public.orders where id = $1', [order.id])).rows[0]!;
@@ -64,10 +64,22 @@ describe('webhook de Stripe → reembolsos', () => {
     expect(ev).toEqual(['reembolso', 'revisar']);
   });
 
-  it('un reembolso de un pago que aún no está apuntado no se da por visto (Stripe lo reintentará)', async () => {
-    const r = await handleEvent(signed('evt_early', 'refund.created', { id: 're_e', object: 'refund', amount: 100, status: 'succeeded', payment_intent: 'pi_otro' }), rpc);
+  it('un reembolso de un pago que aún no está apuntado (hay un pedido esperando el cobro) no se da por visto: Stripe lo reintentará', async () => {
+    const o = await createOrder(db, [{ variant_id: variantId('gorro-espuma', 'ÚNICA'), quantity: 1 }]);
+    await as(db, 'service_role', 'select public.checkout_attach_session($1::uuid, $2)', [o.order_id, 'cs_pendiente']);
+    const early = { id: 're_e', object: 'refund', amount: 100, status: 'succeeded', payment_intent: 'pi_otro' };
+    const r = await handleEvent(signed('evt_early', 'refund.created', early), rpc);
     expect(r).toEqual({ handled: true, retry: true, result: { status: 'unknown_payment' } });
     expect((await db.query(`select 1 from public.stripe_events where id = 'evt_early'`)).rows).toHaveLength(0);
+    // Pasado el plazo de reintento, ya no va a aparecer: 200 (se ignora) en lugar de fallar días.
+    const old = Math.floor(Date.now() / 1000) - RETRY_WINDOW_S - 60;
+    expect(await handleEvent(signed('evt_early', 'refund.created', early, old), rpc)).toEqual({ handled: false, ignored: true, result: { status: 'unknown_payment' } });
+  });
+
+  it('un reembolso de un pago que no es de la tienda ni de un custom, sin nada esperando cobro: se ignora (200), nunca en bucle', async () => {
+    const r = await handleEvent(signed('evt_ajeno', 'charge.refunded', { id: 'ch_x', object: 'charge', payment_intent: 'pi_ajeno',
+      refunds: { object: 'list', data: [{ id: 're_x', object: 'refund', amount: 100, status: 'succeeded' }] } }), rpc);
+    expect(r).toEqual({ handled: false, ignored: true, result: { status: 'ignored' } });
   });
 
   it('parcial: el pedido sigue pagado y el resultado no es un estado (no dispara el correo de «pagado»)', async () => {

@@ -14,7 +14,7 @@ const LIVE_KEY = ['sk', 'live', 'no_vale'].join('_');
 
 const row = (o: Partial<PaymentLinkRow> = {}): PaymentLinkRow => ({
   id: 'l1', kind: 'senal', amount_cents: 72_500, url: 'https://buy.stripe.com/test_abc', stripe_link_id: 'plink_abc', active: true,
-  created_at: '2026-12-19T10:00:00Z', created_by: 'Albert', deactivated_at: null, deactivated_by: null, paid_at: null, paid_cents: null, ...o,
+  created_at: '2026-12-19T10:00:00Z', created_by: 'Albert', deactivated_at: null, deactivated_by: null, paid_at: null, paid_cents: null, refunded_cents: 0, ...o,
 });
 
 function fakeStripe(over: Partial<StripeLinks['paymentLinks']> = {}) {

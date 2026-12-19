@@ -130,7 +130,9 @@ create table public.custom_payment_links (
   paid_cents integer check (paid_cents >= 0),
   stripe_session_id text check (char_length(stripe_session_id) <= 255),
   stripe_payment_intent text check (char_length(stripe_payment_intent) <= 255),
-  stripe_event_id text check (char_length(stripe_event_id) <= 255)
+  stripe_event_id text check (char_length(stripe_event_id) <= 255),
+  -- Lo reembolsado de ese cobro según Stripe (reembolsos hechos en el Dashboard de Stripe).
+  refunded_cents integer not null default 0 check (refunded_cents >= 0)
 );
 -- Uno vigente (activo y sin pagar) por custom, tipo e importe.
 create unique index custom_payment_links_live_idx on public.custom_payment_links (custom_id, kind, amount_cents) where active and paid_at is null;
@@ -160,14 +162,15 @@ returns jsonb language sql stable security definer set search_path = '' as $$
     'created_by', (select s.name from public.staff s where s.user_id = p_l.created_by),
     'deactivated_at', p_l.deactivated_at,
     'deactivated_by', (select s.name from public.staff s where s.user_id = p_l.deactivated_by),
-    'paid_at', p_l.paid_at, 'paid_cents', p_l.paid_cents)
+    'paid_at', p_l.paid_at, 'paid_cents', p_l.paid_cents, 'refunded_cents', p_l.refunded_cents)
 $$;
 
 -- Lo que se compara en el registro (antes/después).
 create or replace function private.payment_link_audit(p_l public.custom_payment_links)
 returns jsonb language sql immutable set search_path = '' as $$
   select case when p_l.id is null then null else jsonb_build_object('enlace', p_l.id, 'kind', p_l.kind, 'amount_cents', p_l.amount_cents,
-    'stripe_link_id', p_l.stripe_link_id, 'active', p_l.active, 'paid_at', p_l.paid_at, 'paid_cents', p_l.paid_cents) end
+    'stripe_link_id', p_l.stripe_link_id, 'active', p_l.active, 'paid_at', p_l.paid_at, 'paid_cents', p_l.paid_cents,
+    'refunded_cents', p_l.refunded_cents) end
 $$;
 
 -- Lo que el cobro cambia en el custom (antes/después en el registro).
@@ -340,10 +343,110 @@ end;
 $$;
 
 -- -----------------------------------------------------------------------------
+-- Reembolsos de un cobro por enlace. El panel solo reembolsa pedidos: estos se hacen
+-- en el Dashboard de Stripe y llegan por el webhook (refund.* / charge.refunded) con el
+-- payment intent del enlace. Idempotente por evento (stripe_events) y por reembolso.
+-- -----------------------------------------------------------------------------
+create table public.custom_refunds (
+  stripe_refund_id text primary key check (char_length(stripe_refund_id) between 1 and 255),
+  link_id uuid not null references public.custom_payment_links (id) on delete cascade,
+  custom_id uuid not null references public.customs (id) on delete cascade,
+  amount_cents integer not null check (amount_cents > 0),
+  status text not null check (status in ('succeeded', 'pending', 'requires_action', 'failed', 'canceled')),
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+create index custom_refunds_link_idx on public.custom_refunds (link_id);
+
+-- El dinero devuelto se apunta (importe de Stripe) en el enlace y en el historial; la
+-- señal, lo pendiente y la fase no cambian solos (lo decide el equipo).
+-- 'unknown_payment': el pago no es de ningún enlace, pero puede ser de un cobro que aún
+-- no ha llegado (hay un pedido esperando el pago o un enlace vigente): el webhook pide
+-- el reintento (con plazo). 'ignored': no es de la tienda ni de un custom (200).
+-- 'duplicate' o 'refund_seen' con el resultado de cada reembolso.
+create or replace function public.customs_refund_from_stripe(p_event_id text, p_type text, p_payment_intent text, p_refunds jsonb)
+returns jsonb language plpgsql security definer set search_path = '' as $$
+declare
+  v_l public.custom_payment_links;
+  v_new public.custom_payment_links;
+  v_r jsonb;
+  v_id text;
+  v_amount integer;
+  v_status text;
+  v_old text;
+  v_res text;
+  v_delta integer := 0;
+  v_done jsonb := '[]'::jsonb;
+begin
+  if p_event_id is null or p_payment_intent is null then
+    return jsonb_build_object('status', 'ignored');
+  end if;
+  select * into v_l from public.custom_payment_links where stripe_payment_intent = p_payment_intent for update;
+  if not found then
+    if exists (select 1 from public.orders o where o.status = 'pending' and o.stripe_session_id is not null)
+       or exists (select 1 from public.custom_payment_links l where l.active and l.paid_at is null) then
+      return jsonb_build_object('status', 'unknown_payment');
+    end if;
+    return jsonb_build_object('status', 'ignored');
+  end if;
+  insert into public.stripe_events (id, type, custom_id) values (p_event_id, left(coalesce(p_type, 'refund'), 100), v_l.custom_id)
+  on conflict (id) do nothing;
+  if not found then
+    return jsonb_build_object('status', 'duplicate', 'custom_id', v_l.custom_id);
+  end if;
+  for v_r in select * from jsonb_array_elements(case when jsonb_typeof(p_refunds) = 'array' then p_refunds else '[]'::jsonb end) loop
+    v_id := nullif(v_r ->> 'id', '');
+    v_status := coalesce(v_r ->> 'status', 'succeeded');
+    v_amount := case when (v_r ->> 'amount') ~ '^[0-9]{1,9}$' then (v_r ->> 'amount')::integer end;
+    if v_id is null or char_length(v_id) > 255 or coalesce(v_amount, 0) <= 0
+       or v_status not in ('succeeded', 'pending', 'requires_action', 'failed', 'canceled') then
+      v_res := 'invalid_refund';
+    else
+      v_old := (select f.status from public.custom_refunds f where f.stripe_refund_id = v_id);
+      if v_old = v_status or v_old in ('failed', 'canceled')
+         or (v_old = 'succeeded' and v_status in ('pending', 'requires_action'))
+         or (v_old in ('pending', 'requires_action') and v_status in ('pending', 'requires_action')) then
+        -- Ya visto, o llega tarde: un reembolso fallido no resucita y uno hecho no vuelve a «en curso».
+        v_res := 'duplicate';
+      else
+        insert into public.custom_refunds (stripe_refund_id, link_id, custom_id, amount_cents, status)
+        values (v_id, v_l.id, v_l.custom_id, v_amount, v_status)
+        on conflict (stripe_refund_id) do update set status = excluded.status, updated_at = now();
+        if v_status = 'succeeded' then
+          v_delta := v_delta + v_amount;
+          v_res := 'recorded';
+          insert into public.custom_events (custom_id, kind, body)
+          values (v_l.custom_id, 'pago', 'Reembolso en Stripe: ' || private.euros_text(v_amount) || '. Revisa la señal y lo pendiente: el panel no los cambia solo.');
+        elsif v_status in ('failed', 'canceled') then
+          if v_old = 'succeeded' then
+            v_delta := v_delta - v_amount;
+          end if;
+          v_res := 'failed';
+          insert into public.custom_events (custom_id, kind, body)
+          values (v_l.custom_id, 'pago', 'Reembolso de ' || private.euros_text(v_amount) || ' fallido o cancelado en Stripe: revísalo en Stripe.');
+        else
+          v_res := 'pending';
+        end if;
+      end if;
+    end if;
+    v_done := v_done || jsonb_build_object('id', v_id, 'result', v_res);
+  end loop;
+  update public.custom_payment_links set refunded_cents = greatest(0, refunded_cents + v_delta) where id = v_l.id returning * into v_new;
+  update public.customs set updated_at = now() where id = v_l.custom_id and v_delta <> 0;
+  perform private.log('custom_refund', v_l.custom_id,
+    private.diff(private.payment_link_audit(v_l), private.payment_link_audit(v_new))
+      || jsonb_build_object('enlace', v_l.id, 'evento', p_event_id, 'reembolsos', v_done), 'trigger');
+  return jsonb_build_object('status', 'refund_seen', 'custom_id', v_l.custom_id, 'refunded_cents', v_new.refunded_cents, 'refunds', v_done);
+end;
+$$;
+
+-- -----------------------------------------------------------------------------
 -- Permisos y RLS: la tabla no se lee ni se escribe directamente.
 -- -----------------------------------------------------------------------------
 alter table public.custom_payment_links enable row level security;
 revoke all on public.custom_payment_links from public, anon, authenticated;
+alter table public.custom_refunds enable row level security;
+revoke all on public.custom_refunds from public, anon, authenticated;
 
 revoke all on function public.admin_crm_quote_company(), public.admin_crm_payment_links(uuid),
   public.admin_crm_payment_link_save(uuid, text, integer, text, text), public.admin_crm_payment_link_deactivate(uuid)
@@ -357,6 +460,8 @@ grant execute on function public.admin_crm_custom_move(uuid, text, text) to auth
 -- El cobro lo apunta el webhook con la clave de servicio, y nadie más.
 revoke all on function public.customs_payment_from_stripe(text, text, text, integer, text, uuid, text) from public, anon, authenticated;
 grant execute on function public.customs_payment_from_stripe(text, text, text, integer, text, uuid, text) to service_role;
+revoke all on function public.customs_refund_from_stripe(text, text, text, jsonb) from public, anon, authenticated;
+grant execute on function public.customs_refund_from_stripe(text, text, text, jsonb) to service_role;
 
 revoke all on function private.euros_text(integer), private.custom_move(uuid, text, text, text), private.custom_due(public.customs),
   private.payment_link_row(public.custom_payment_links), private.payment_link_audit(public.custom_payment_links),
