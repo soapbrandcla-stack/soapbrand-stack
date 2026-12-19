@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { bagCount, danielReply, daylight, euro, findPath, isMoveKey, itemIn, keyStep, nearestFree, sizeForHeight, washerStatus } from '@/room/logic';
+import { bagCount, danielReply, daylight, euro, findPath, isMoveKey, itemIn, keyStep, nearestFree, shippingPage, sizeForHeight, washerStatus } from '@/room/logic';
 import { CatalogView } from '@/modules/catalog/view';
 import { seedData } from '@/modules/catalog/seed-source';
-import { roomData } from '@/modules/catalog/room';
+import { roomData, roomShipping } from '@/modules/catalog/room';
+import { SHIPPING_RATES } from '@/modules/checkout/quote';
+import { rateTable } from '@/modules/settings/domain';
 
 const data = roomData(new CatalogView(seedData(), new Date('2026-11-15T12:00:00Z')));
 const open = (x: number, y: number) => x >= 0 && y >= 0 && x < 6 && y < 6;
@@ -84,6 +86,18 @@ describe('Daniel', () => {
     expect(r.show).toBe('tee-pompa-repeat');
     expect(danielReply('¿cuánto tarda el envío?', data).text).toContain('48');
     expect(danielReply('quiero devolver', data).text).toContain('14 días');
+  });
+  it('los envíos, con lo configurado en Ajustes (lo que manda /api/room); sin datos, sin importes', () => {
+    const conf = roomShipping(rateTable({ peninsulaCents: 550, freeFromCents: 12000, balearesCents: 890 }));
+    expect(conf).toEqual({ peninsulaCents: 550, freeFromCents: 12000, balearesCents: 890 });
+    const say = (s?: typeof conf) => danielReply('¿cuánto cuesta el envío?', { ...data, shipping: s }).text.replace(/\s/g, ' ');
+    expect(say(conf)).toBe('Península en 48–72 h (5,50 €, gratis desde 120 €). Baleares, 8,90 €.');
+    expect(say(roomShipping(SHIPPING_RATES))).toBe('Península en 48–72 h (4,90 €, gratis desde 100 €). Baleares, 7,90 €.');
+    expect(say(undefined)).not.toMatch(/€/);
+    expect(say(undefined)).toContain('48–72 h');
+    expect(shippingPage(conf).replace(/\s/g, ' ')).toBe('Península: 48–72 h, 5,50 € (gratis desde 120 €). Baleares: 8,90 €.');
+    expect(shippingPage({ ...conf, freeFromCents: null }).replace(/\s/g, ' ')).toBe('Península: 48–72 h, 5,50 €. Baleares: 8,90 €.');
+    expect(shippingPage(undefined)).not.toMatch(/€/);
   });
   it('siempre contesta algo', () => {
     expect(danielReply('asdfgh', data).text.length).toBeGreaterThan(5);
