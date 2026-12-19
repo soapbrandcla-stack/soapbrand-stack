@@ -24,8 +24,8 @@ export type PaymentLinkRow = {
   refunded_cents: number;
   /** Divisa e importe (unidad mínima) de la sesión de Stripe; paid_cents es el importe en euros. */
   paid_currency?: string | null; paid_amount?: number | null;
-  /** Cobro a revisar a mano: 'divisa' = sin importe en euros (no se apuntó la señal ni la fase). */
-  review?: 'divisa' | null;
+  /** Cobro a revisar a mano: 'divisa' = sin importe en euros (no se apuntó la señal ni la fase); 'fase' = apuntado, sin mover de fase. */
+  review?: 'divisa' | 'fase' | null;
 };
 
 /** Importe en otra divisa, para leerlo («USD 780.00»), como private.money_text. */

@@ -167,6 +167,13 @@ describe('webhook de Stripe: enlace de pago de un custom (checkout.session.compl
     expect(state.notify).not.toHaveBeenCalled();
   });
 
+  it('cobro apuntado que no ha podido cambiar de fase: 200 y aviso en el log', async () => {
+    state.rpc.mockResolvedValue({ status: 'recorded', custom_id: 'c1', kind: 'senal', amount_cents: 72_500, moved: false, review: 'fase' });
+    const res = await POST(request('evt_fase', 'checkout.session.completed', session()));
+    expect(res.status).toBe(200);
+    expect(warn.mock.calls[0]!.join(' ')).toMatch(/evt_fase.*a revisar: fase/);
+  });
+
   it('enlace del panel que la base aún no tiene: 500 para que Stripe reintente, sin datos personales en el aviso', async () => {
     state.rpc.mockResolvedValue({ status: 'unknown_link' });
     const res = await POST(request('evt_early_link', 'checkout.session.completed', session({ customer_details: { email: 'cliente@correo.es' } })));

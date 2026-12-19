@@ -213,7 +213,7 @@ export default async function Custom({ params, searchParams }: { params: Promise
                   {gone ? ' Cliente borrado: no se crean enlaces nuevos.' : ' «Enviar enlace de pago» lo crea (o te da el vigente de ese importe).'}</p>
               : <p className="pn-dim pn-small">{c.quote_cents == null ? 'Sin precio no hay enlace de pago.' : 'Nada pendiente de cobrar por enlace.'}</p>}
             {links.some((l) => l.review) && (
-              <p className="pn-note is-warn pn-small pn-gap-top">Hay un cobro por enlace a revisar. Míralo en Stripe antes de crear otro enlace: el panel no ha apuntado la señal ni cambiado la fase.</p>
+              <p className="pn-note is-warn pn-small pn-gap-top">Hay un cobro por enlace a revisar (abajo). Míralo antes de crear otro enlace o de mover el encargo.</p>
             )}
             <p className="pn-dim pn-xsmall pn-gap-top">Stripe en modo prueba. No se manda ningún correo: copia el enlace y pásaselo al cliente. Paga con tarjeta, Link o PayPal; el cobro se apunta solo al llegar el aviso de Stripe.</p>
             {links.length > 0 && (
@@ -273,6 +273,7 @@ function PaymentLinkItem({ link: l, id }: { link: PaymentLinkRow; id: string }) 
         {l.paid_at && (l.review === 'divisa'
           ? ` · pagado el ${shortDate(l.paid_at)} en otra divisa: ${moneyText(l.paid_currency, l.paid_amount)}. Revísalo en Stripe: no se ha apuntado la señal ni cambiado la fase.`
           : ` · pagado el ${shortDate(l.paid_at)}: ${euros(l.paid_cents)} (lo dice Stripe${l.paid_currency && l.paid_currency !== 'eur' ? `; el cliente pagó ${moneyText(l.paid_currency, l.paid_amount)}` : ''})`)}
+        {l.review === 'fase' && ' · el cobro está apuntado, pero el encargo no ha podido cambiar de fase: revísalo y muévelo a mano.'}
         {l.refunded_cents > 0 && ` · reembolsado en Stripe: ${euros(l.refunded_cents)} (revisa la señal y lo pendiente)`}
         {l.deactivated_at && ` · desactivado el ${shortDate(l.deactivated_at)} por ${l.deactivated_by ?? '—'}`}
       </span>

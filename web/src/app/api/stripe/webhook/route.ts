@@ -33,7 +33,10 @@ export async function POST(req: Request) {
   const status = (r.result as { status?: string; order_id?: string } | undefined)?.status;
   if (r.custom) {
     // Enlace de pago de un custom: ningún correo. Sin datos personales en los logs.
-    if (status === 'already_paid' || status === 'unknown_link' || status === 'needs_review') console.warn(`stripe: ${event.type} ${event.id} de un enlace de pago de custom (${status}); revísalo en el panel de Stripe`);
+    const review = (r.result as { review?: string | null } | undefined)?.review;
+    if (status === 'already_paid' || status === 'unknown_link' || status === 'needs_review' || review) {
+      console.warn(`stripe: ${event.type} ${event.id} de un enlace de pago de custom (${review ? `recorded, a revisar: ${review}` : status}); revísalo en el panel`);
+    }
     return Response.json({ received: true, handled: r.handled });
   }
   const odd = ((r.result as { refunds?: { result?: string }[] } | undefined)?.refunds ?? [])

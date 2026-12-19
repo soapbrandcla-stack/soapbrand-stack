@@ -135,8 +135,9 @@ create table public.custom_payment_links (
   -- cliente puede pagar en su moneda. paid_cents es siempre el importe en euros (o null).
   paid_currency text check (paid_currency ~ '^[a-z]{3}$'),
   paid_amount integer check (paid_amount >= 0),
-  -- Cobro para revisar a mano: 'divisa' (sin importe en euros: ni señal ni fase apuntadas).
-  review text check (review in ('divisa')),
+  -- Cobro para revisar a mano: 'divisa' (sin importe en euros: ni señal ni fase apuntadas) o
+  -- 'fase' (cobro apuntado, pero el encargo no pudo cambiar de fase).
+  review text check (review in ('divisa', 'fase')),
   -- Lo reembolsado de ese cobro según Stripe (reembolsos hechos en el Dashboard de Stripe).
   refunded_cents integer not null default 0 check (refunded_cents >= 0)
 );
@@ -305,6 +306,8 @@ declare
   v_live boolean;
   v_moved boolean := false;
   v_body text;
+  v_to text;
+  v_move_error text;
   v_cur text := case when lower(p_currency) ~ '^[a-z]{3}$' then lower(p_currency) end;
 begin
   if p_event_id is null or p_payment_link is null or p_amount_total is null or p_amount_total < 0 or p_amount_eur < 0 then
@@ -355,30 +358,41 @@ begin
     if v_c.deposit_paid_at is null then
       update public.customs set deposit_paid_at = now(), deposit_cents = p_amount_eur, updated_at = now() where id = v_c.id;
     end if;
-    if v_c.stage = 'presupuesto' and v_live then
-      perform private.custom_move(v_c.id, 'senal', null, 'trigger');
-      v_moved := true;
-    end if;
+    v_to := case when v_c.stage = 'presupuesto' and v_live then 'senal' end;
     v_body := 'Señal cobrada por enlace de pago: ';
   else
     if v_c.paid_at is null then
       update public.customs set paid_at = now(), updated_at = now() where id = v_c.id;
     end if;
-    if v_c.stage = 'entregado' then
-      perform private.custom_move(v_c.id, 'cobrado', null, 'trigger');
-      v_moved := true;
-    end if;
+    v_to := case when v_c.stage = 'entregado' then 'cobrado' end;
     v_body := 'Pago final cobrado por enlace de pago: ';
   end if;
   insert into public.custom_events (custom_id, kind, body)
   values (v_c.id, 'pago', v_body || private.euros_text(p_amount_eur)
           || case when p_amount_eur <> v_l.amount_cents
                then ' (lo dice Stripe; el enlace era de ' || private.euros_text(v_l.amount_cents) || ').' else '.' end);
+  if v_to is not null then
+    -- La misma regla que el panel. Si dice que no (p. ej. vaciaron el presupuesto), el cobro
+    -- se queda apuntado igual: no se mueve y queda para revisar.
+    begin
+      perform private.custom_move(v_c.id, v_to, null, 'trigger');
+      v_moved := true;
+    exception when sqlstate '22023' then
+      v_move_error := left(sqlerrm, 60);
+    end;
+    if v_move_error is not null then
+      update public.custom_payment_links set review = 'fase' where id = v_l.id returning * into v_new;
+      insert into public.custom_events (custom_id, kind, body)
+      values (v_c.id, 'pago', 'Cobro apuntado, pero el encargo no ha podido pasar a «' || v_to || '» (' || v_move_error || '): revísalo y muévelo a mano.');
+    end if;
+  end if;
   perform private.log('custom_payment', v_c.id,
     private.diff(v_before, private.custom_payment_view(v_c.id))
       || jsonb_build_object('enlace', v_l.id, 'tipo', v_l.kind, 'importe_stripe', p_amount_eur, 'divisa', v_cur, 'evento', p_event_id,
+                            'fase_sin_mover', v_move_error,
                             'enlace_cambios', private.diff(private.payment_link_audit(v_l), private.payment_link_audit(v_new))), 'trigger');
-  return jsonb_build_object('status', 'recorded', 'custom_id', v_c.id, 'kind', v_l.kind, 'amount_cents', p_amount_eur, 'moved', v_moved);
+  return jsonb_build_object('status', 'recorded', 'custom_id', v_c.id, 'kind', v_l.kind, 'amount_cents', p_amount_eur, 'moved', v_moved,
+                            'review', v_new.review);
 end;
 $$;
 

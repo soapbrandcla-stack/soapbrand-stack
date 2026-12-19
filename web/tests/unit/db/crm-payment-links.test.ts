@@ -210,6 +210,20 @@ describe('cobro por el webhook', () => {
   });
 });
 
+describe('el cobro no se pierde si el encargo no puede cambiar de fase', () => {
+  it('sin precio (vaciaron el presupuesto con un enlace vigente): se apunta el cobro, no se mueve y queda «A revisar»', async () => {
+    await save(shop, 'senal', 72_500);
+    await one(shop, 'public.admin_crm_custom_save($1::uuid, $2::jsonb)', [custom, JSON.stringify({ quote_lines: [] })]);
+    const r = await pay('evt_1', 'plink_test_1', 72_500);
+    expect(r).toMatchObject({ status: 'recorded', moved: false, review: 'fase' });
+    expect(await customRow()).toMatchObject({ stage: 'presupuesto', deposit_cents: 72_500 });
+    expect((await customRow()).deposit_paid_at).toBeTruthy();
+    expect((await links(shop)).links[0]).toMatchObject({ paid_cents: 72_500, review: 'fase' });
+    expect(await events('pago')).toContain('Cobro apuntado, pero el encargo no ha podido pasar a «senal» (quote_required): revísalo y muévelo a mano.');
+    expect((await db.query(`select 1 from public.stripe_events where id = 'evt_1'`)).rows).toHaveLength(1);
+  });
+});
+
 describe('divisa del cobro (Adaptive Pricing de Stripe)', () => {
   it('cobro en otra divisa sin importe en euros: queda «a revisar» en el enlace, sin tocar la señal ni la fase', async () => {
     await save(shop, 'senal', 72_500);
