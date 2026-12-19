@@ -2,19 +2,15 @@ import Link from 'next/link';
 import { SectionNav } from '@/components/panel/ContentParts';
 import { Flash } from '@/components/panel/Flash';
 import { ago } from '@/modules/crm/domain';
-import { publishContent, saveContent } from '@/modules/content/actions';
-import { parseSection, sectionView, type FieldView, type SectionView } from '@/modules/content/domain';
+import { saveContent } from '@/modules/content/actions';
+import { CONTENT_ERROR_TEXT, parseSection, sectionView, type FieldView, type SectionView } from '@/modules/content/domain';
+import { seenName } from '@/modules/content/forms';
 import { contentRows, sectionWhens } from '@/modules/content/source';
 import { requireStaff } from '@/modules/panel/auth';
 
 export const metadata = { title: 'Contenido web' };
 
-const FIELD_ERROR: Record<string, string> = {
-  content_html: 'Solo texto: sin etiquetas HTML ni códigos como &amp;.',
-  content_too_long: 'Demasiado largo para este sitio.',
-  content_required: 'No puede quedar vacío.',
-  unknown_content: 'Este texto no se cambia desde aquí.',
-};
+const FIELD_ERROR: Record<string, string | undefined> = CONTENT_ERROR_TEXT;
 
 const idOf = (key: string) => key.replace('.', '-');
 
@@ -22,9 +18,9 @@ function Field({ f, error }: { f: FieldView; error?: string }) {
   const id = idOf(f.key);
   if (f.readOnly) {
     return (
-      <div className="pn-field" id={`campo-${id}`}>
+      <div className="pn-field" id={`campo-${id}`} role="group" aria-labelledby={`l-${id}`}>
         <span className="pn-m" id={`l-${id}`}>{f.label} <span className="pn-chip">Solo lectura</span></span>
-        <p className="pn-ct-ro" aria-labelledby={`l-${id}`}>{f.value}</p>
+        <p className="pn-ct-ro">{f.value}</p>
         <span className="pn-dim pn-xsmall">{f.hint}</span>
       </div>
     );
@@ -36,6 +32,7 @@ function Field({ f, error }: { f: FieldView; error?: string }) {
     <div className="pn-field pn-ct-field" id={`campo-${id}`}>
       <label className="pn-m" htmlFor={`f-${id}`}>{f.label}{f.required ? '' : ' · opcional'}</label>
       {f.warning && <p className="pn-note is-warn pn-small" role="note">{f.warning}</p>}
+      <input type="hidden" name={seenName(f.key)} value={f.value} />
       <textarea id={`f-${id}`} name={f.key} className="pn-in" defaultValue={f.value} rows={f.multiline ? 8 : 3} maxLength={f.max}
         required={f.required} aria-describedby={described} aria-invalid={msg ? true : undefined} />
       <span className="pn-dim pn-xsmall" id={`h-${id}`}>{f.hint}{/caracteres/.test(f.hint) ? '' : ` Hasta ${f.max} caracteres.`}{f.multiline ? ' Una línea en blanco separa los párrafos.' : ''}</span>
@@ -93,11 +90,9 @@ export default async function Contenido({ searchParams }: { searchParams: Promis
         </div>
         <div className="pn-actions">
           <Link className="pn-btn" href={section.href}>Ver la web</Link>
+          {/* Pertenece al formulario de los textos: guarda lo escrito y publica la sección. */}
           {!section.legal && rows && (
-            <form action={publishContent}>
-              <input type="hidden" name="seccion" value={section.id} />
-              <button type="submit" className="pn-btn is-main">Publicar cambios</button>
-            </form>
+            <button type="submit" form="textos" name="accion" value="publicar" className="pn-btn is-main">Publicar cambios</button>
           )}
         </div>
       </header>
@@ -121,7 +116,7 @@ export default async function Contenido({ searchParams }: { searchParams: Promis
               <input type="hidden" name="seccion" value={section.id} />
               {v.fields.map((f) => <Field key={f.key} f={f} error={fieldError && f.key === sp.campo ? fieldError : undefined} />)}
               <div className="pn-ct-foot">
-                <button type="submit" className="pn-btn">Guardar borrador</button>
+                <button type="submit" name="accion" value="guardar" className="pn-btn">Guardar borrador</button>
                 <Link className="pn-btn" href={`/panel/contenido/historial?seccion=${section.id}`}>Historial de cambios</Link>
                 <Link className="pn-btn" href={`/panel/contenido/vista-previa?seccion=${section.id}`}>Vista previa</Link>
               </div>

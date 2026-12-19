@@ -1,3 +1,4 @@
+import { CONTENT_ERROR_TEXT } from '@/modules/content/domain';
 import { MOVE_ERROR_TEXT } from '@/modules/crm/domain';
 
 const AVISOS: Record<string, string> = {
@@ -46,6 +47,7 @@ const AVISOS: Record<string, string> = {
   borrador_guardado: 'Borrador guardado. La web no cambia hasta que pulses «Publicar cambios».',
   sin_cambios: 'No había ningún texto cambiado: no se ha guardado nada.',
   contenido_publicado: 'Cambios publicados: ya salen en la web.',
+  ya_publicado: 'La web ya tenía esos textos: no había nada que publicar.',
   version_borrador: 'Esa versión es ahora el borrador. Revísala y publica para que salga en la web.',
 };
 
@@ -164,12 +166,7 @@ const ERRORES: Record<string, string> = {
   expense_vat: 'El IVA no cuadra: un importe como 10,50, nunca mayor que el total (vacío = 21 % incluido).',
   confirmar_borrar_gasto: 'Para borrar el gasto, marca la casilla de confirmación.',
   // Contenido web
-  unknown_content: 'Ese texto no se cambia desde aquí.',
-  content_html: 'Solo texto: sin etiquetas HTML (como <b> o <a>) ni códigos como &amp;.',
-  content_too_long: 'Texto demasiado largo para ese sitio. El máximo está debajo de la caja.',
-  content_required: 'Ese texto no puede quedar vacío.',
-  nothing_to_publish: 'No hay borradores que publicar en esta sección.',
-  unknown_version: 'Esa versión ya no está en el historial.',
+  ...CONTENT_ERROR_TEXT,
   error: 'No se ha podido guardar. Inténtalo otra vez; si sigue, avisa.',
 };
 

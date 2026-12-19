@@ -134,6 +134,17 @@ const HTML = /<[A-Za-z/!?]|&(#[0-9]+|#x[0-9A-Fa-f]+|[A-Za-z][A-Za-z0-9]*);/;
 const CONTROL = /[\u0001-\u0008\u000b-\u001f\u007f]/;
 
 export type ContentError = 'unknown_content' | 'content_html' | 'content_too_long' | 'content_required';
+
+/** Lo que lee quien edita para cada error de Contenido (aviso de arriba y aviso bajo la caja). Un solo sitio. */
+export const CONTENT_ERROR_TEXT: Record<ContentError | 'nothing_to_publish' | 'unknown_version' | 'content_conflict', string> = {
+  unknown_content: 'Ese texto no se cambia desde aquí.',
+  content_html: 'Solo texto: sin etiquetas HTML (como <b> o <a>) ni códigos como &amp;.',
+  content_too_long: 'Texto demasiado largo para ese sitio. El máximo está debajo de la caja.',
+  content_required: 'Ese texto no puede quedar vacío.',
+  nothing_to_publish: 'No hay borradores que publicar en esta sección.',
+  unknown_version: 'Esa versión ya no está en el historial.',
+  content_conflict: 'Mientras editabas, alguien cambió este texto. No se ha guardado nada para no pisar su cambio: mira lo que hay ahora y vuelve a escribir lo tuyo.',
+};
 export type TextResult = { ok: true; value: string } | { ok: false; error: ContentError };
 
 export function validateText(key: string, raw: string): TextResult {

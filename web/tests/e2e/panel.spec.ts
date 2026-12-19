@@ -518,6 +518,34 @@ test('contenido web: secciones con su estado, legales sin editar y escrituras de
   await expect(page.getByRole('link', { name: /Condiciones de venta/ })).toHaveAttribute('href', '/legal/condiciones');
 });
 
+test('contenido web: «Publicar cambios» es del formulario de los textos y envía lo escrito para guardarlo y publicar (demo: avisa)', async ({ page, browser }) => {
+  await page.goto('/panel/contenido?seccion=micro');
+  const publicar = page.getByRole('button', { name: 'Publicar cambios' });
+  await expect(publicar).toHaveAttribute('form', 'textos');
+  expect(await publicar.evaluate((b) => (b as HTMLButtonElement).form?.id)).toBe('textos');
+  await page.getByRole('textbox', { name: /Bolsa vacía/ }).fill('Nada por aquí.');
+  // Lo que se envía al pulsarlo: lo escrito, lo que había en la caja y que hay que publicar.
+  const sent = await page.evaluate(() => {
+    const b = document.querySelector<HTMLButtonElement>('button[value="publicar"]')!;
+    const f = new FormData(b.form!, b);
+    return [f.get('accion'), f.get('seccion'), f.get('micro.bolsa-vacia'), f.get('antes:micro.bolsa-vacia')];
+  });
+  expect(sent).toEqual(['publicar', 'micro', 'Nada por aquí.', 'Todavía no hay nada dentro.']);
+  await publicar.click();
+  await expect(page.getByText('Modo demo: no se guarda nada.')).toBeVisible();
+  await expect(page.getByRole('heading', { level: 2, name: 'Botones, errores y vacíos' })).toBeVisible();
+
+  // Sin JavaScript (el panel funciona con formularios normales), lo mismo.
+  const ctx = await browser.newContext({ javaScriptEnabled: false, baseURL: 'http://localhost:3100' });
+  const plain = await ctx.newPage();
+  await plain.goto('/panel/contenido?seccion=micro');
+  await plain.getByRole('textbox', { name: /Bolsa vacía/ }).fill('Nada por aquí.');
+  await plain.getByRole('button', { name: 'Publicar cambios' }).click();
+  await expect(plain.getByText('Modo demo: no se guarda nada.')).toBeVisible();
+  await expect(plain).toHaveURL(/seccion=micro/);
+  await ctx.close();
+});
+
 test('contenido web: historial vacío en la demo y vista previa con los textos de la tienda', async ({ page }) => {
   await page.goto('/panel/contenido?seccion=micro');
   await page.getByRole('link', { name: 'Historial de cambios' }).click();

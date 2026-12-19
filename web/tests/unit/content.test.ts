@@ -6,11 +6,11 @@
  */
 import { describe, expect, it } from 'vitest';
 import {
-  CONTENT_FIELDS, CONTENT_SECTIONS, EDITABLE_KEYS, cleanText, dateTimeShort, fieldOf, mergeTexts, paragraphs, parseSection, sectionOf, sectionView, sectionWhen,
+  CONTENT_ERROR_TEXT, CONTENT_FIELDS, CONTENT_SECTIONS, EDITABLE_KEYS, cleanText, dateTimeShort, fieldOf, mergeTexts, paragraphs, parseSection, sectionOf, sectionView, sectionWhen,
   textLength, validateText, type ContentRow,
 } from '@/modules/content/domain';
 import { breaker } from '@/modules/content/breaker';
-import { readSection } from '@/modules/content/forms';
+import { planSave, readSection, seenName } from '@/modules/content/forms';
 import { SPACE_CORPUS } from './content-spaces';
 import { ESLOGAN } from '@/data/expediente';
 import { COLECCIONES } from '@/data/colecciones';
@@ -212,6 +212,56 @@ describe('readSection: formulario de una sección', () => {
   });
 });
 
+describe('planSave: qué se guarda del formulario (sin pisar a nadie)', () => {
+  const row = (key: string, o: Partial<ContentRow> = {}): ContentRow => ({
+    key, published: null, draft: null, published_at: null, published_by: null, draft_at: null, draft_by: null, ...o,
+  });
+  const micro = sectionOf('micro');
+  const seen = (o: Record<string, string>) => Object.fromEntries(Object.entries(o).map(([k, v]) => [seenName(k), v]));
+  const BOLSA = 'Todavía no hay nada dentro.';
+  const E404 = 'Esa página no existe o su drop todavía no se ha anunciado.';
+  const PAGO = 'No hemos podido empezar el pago. Inténtalo de nuevo en un momento.';
+
+  it('solo lo que cambió quien edita, con lo guardado ahora como «expected»', () => {
+    const f = fd({ 'micro.bolsa-vacia': ' Nada por aquí. ', 'micro.404': E404, 'micro.pago': PAGO, ...seen({ 'micro.bolsa-vacia': BOLSA, 'micro.404': E404, 'micro.pago': PAGO }) });
+    expect(planSave(f, micro, [])).toEqual({ ok: true, items: [{ key: 'micro.bolsa-vacia', value: 'Nada por aquí.', expected: null }] });
+    const rows = [row('micro.bolsa-vacia', { published: 'Vacía.', draft: 'Muy vacía.' })];
+    const g = fd({ 'micro.bolsa-vacia': 'Nada.', ...seen({ 'micro.bolsa-vacia': 'Muy vacía.' }) });
+    expect(planSave(g, micro, rows)).toEqual({ ok: true, items: [{ key: 'micro.bolsa-vacia', value: 'Nada.', expected: 'Muy vacía.' }] });
+  });
+
+  it('no pisa el borrador que otra persona guardó en un campo que aquí nadie tocó', () => {
+    // A abre la sección; B guarda un borrador del 404; A cambia la bolsa y guarda.
+    const rows = [row('micro.404', { draft: 'Aquí no hay nada.', draft_by: 'Tienda' })];
+    const f = fd({ 'micro.bolsa-vacia': 'Nada.', 'micro.404': E404, 'micro.pago': PAGO, ...seen({ 'micro.bolsa-vacia': BOLSA, 'micro.404': E404, 'micro.pago': PAGO }) });
+    expect(planSave(f, micro, rows)).toEqual({ ok: true, items: [{ key: 'micro.bolsa-vacia', value: 'Nada.', expected: null }] });
+  });
+
+  it('si alguien cambió el mismo campo mientras se editaba: content_conflict con su clave', () => {
+    const rows = [row('micro.404', { draft: 'Aquí no hay nada.' })];
+    const f = fd({ 'micro.404': 'Perdido.', ...seen({ 'micro.404': E404 }) });
+    expect(planSave(f, micro, rows)).toEqual({ ok: false, error: 'content_conflict', key: 'micro.404' });
+    // Si escribió justo lo mismo que el otro, no hay nada que guardar.
+    const g = fd({ 'micro.404': 'Aquí no hay nada.', ...seen({ 'micro.404': E404 }) });
+    expect(planSave(g, micro, rows)).toEqual({ ok: true, items: [] });
+  });
+
+  it('lo que vio llega con saltos de línea CRLF (así envía el navegador): no cuenta como cambio', () => {
+    const bio = sectionView(sectionOf('bio'), []).fields[0]!.value;
+    const f = fd({ 'bio.quienes': bio.replace(/\n/g, '\r\n'), ...seen({ 'bio.quienes': bio.replace(/\n/g, '\r\n') }) });
+    expect(planSave(f, sectionOf('bio'), [])).toEqual({ ok: true, items: [] });
+  });
+
+  it('sin el campo oculto: se compara con lo de ahora', () => {
+    expect(planSave(fd({ 'micro.bolsa-vacia': BOLSA, 'micro.404': 'Perdido.' }), micro, []))
+      .toEqual({ ok: true, items: [{ key: 'micro.404', value: 'Perdido.', expected: null }] });
+  });
+
+  it('un campo que no vale corta antes de mirar nada más', () => {
+    expect(planSave(fd({ 'micro.pago': ' ', ...seen({ 'micro.pago': PAGO }) }), micro, [])).toEqual({ ok: false, error: 'content_required', key: 'micro.pago' });
+  });
+});
+
 describe('cortacircuitos de la lectura de la tienda', () => {
   it('tras un fallo no se vuelve a llamar durante el tiempo indicado', () => {
     let t = 1_000;
@@ -227,12 +277,20 @@ describe('cortacircuitos de la lectura de la tienda', () => {
 });
 
 describe('errores de la base de Contenido → código corto para la URL', () => {
-  it('todos los que lanza la migración', async () => {
+  it('todos los que lanza la migración, cada uno con su texto', async () => {
     const { readFileSync } = await import('node:fs');
     const { errorCode } = await import('@/modules/crm/errors');
     const sql = readFileSync(new URL('../../supabase/migrations/20261218100000_panel_contenido.sql', import.meta.url), 'utf8');
     const codes = [...new Set([...sql.matchAll(/raise exception '([a-z_]+)'/g)].map((m) => m[1]!))].filter((c) => c !== 'forbidden');
     expect(codes.sort()).toEqual(['content_conflict', 'content_html', 'content_required', 'content_too_long', 'nothing_to_publish', 'unknown_content', 'unknown_version']);
     for (const c of codes) expect(errorCode(c)).toBe(c);
+    expect(Object.keys(CONTENT_ERROR_TEXT).sort()).toEqual(codes);
+  });
+
+  it('la clase de espacios de una línea es la misma en TS y en SQL', async () => {
+    const { readFileSync } = await import('node:fs');
+    const { SPACE_CLASS } = await import('@/modules/content/domain');
+    const sql = readFileSync(new URL('../../supabase/migrations/20261218100000_panel_contenido.sql', import.meta.url), 'utf8');
+    expect(sql).toContain(`regexp_replace(v, '${SPACE_CLASS}+', ' ', 'g')`);
   });
 });
