@@ -172,6 +172,8 @@ export async function createCustomPaymentLink(f: FormData): Promise<void> {
   const me = await linkWriter(back);
   const c = await getCustom(id);
   if (!c) redirect('/panel/customs');
+  // Ficha borrada (RGPD): ni se llama a Stripe (la base tampoco lo guardaría).
+  if (c.customer.anonymized) redirect(`${back}?error=unknown_customer`);
   const { links } = await getPaymentLinks(id);
   const r = await createPaymentLink(c, { role: me.role, key: process.env.STRIPE_SECRET_KEY, stripe: stripeLinks, rpc: userRpc, links });
   if (!r.ok) linkFailed(back, r.error);
