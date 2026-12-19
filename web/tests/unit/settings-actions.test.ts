@@ -54,6 +54,13 @@ describe('revocar', () => {
     expect(removeStaleInviteAccounts).toHaveBeenCalled();
   });
 
+  it('el aviso no habla de ningún enlace (no se manda ninguno): ese correo ya no puede entrar', async () => {
+    const { Flash } = await import('@/components/panel/Flash');
+    const el = Flash({ aviso: 'invitacion_revocada' }) as { props: { children: string } };
+    expect(el.props.children).toBe('Invitación revocada: ese correo ya no puede entrar en el equipo.');
+    expect(el.props.children).not.toMatch(/enlace/);
+  });
+
   it('si la base no la revoca, no se borra nada', async () => {
     rpcResult = { data: null, error: { message: 'invite_closed' } };
     expect(await where(revokeInvite(form({ id: ID })))).toMatch(/error=invite_closed/);

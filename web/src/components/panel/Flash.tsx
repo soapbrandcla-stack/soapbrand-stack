@@ -54,7 +54,7 @@ const AVISOS: Record<string, string> = {
   empresa_guardada: 'Datos de empresa guardados. Solo se usan en documentos internos: la tienda no los enseña.',
   invitacion: 'Invitación creada. No se ha enviado ningún correo: pásale el texto de abajo a mano.',
   invitacion_sin_cuenta: 'Invitación creada (no se ha enviado ningún correo), pero no se ha podido preparar su cuenta de acceso. Créala en Supabase → Authentication → Users → «Add user» con ese correo, sin enviar invitación, y pásale el texto de abajo.',
-  invitacion_revocada: 'Invitación revocada: ese enlace ya no da acceso.',
+  invitacion_revocada: 'Invitación revocada: ese correo ya no puede entrar en el equipo.',
   rol_cambiado: 'Rol cambiado. Lo nota en su siguiente clic.',
   desactivado: 'Desactivado: ya no entra en el panel, aunque tenga la sesión abierta.',
   reactivado: 'Reactivado: vuelve a entrar con su correo y su código de app.',
