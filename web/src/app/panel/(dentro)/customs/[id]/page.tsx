@@ -15,10 +15,12 @@ export const metadata = { title: 'Custom' };
 const EVENT_LABEL = { nota: 'Nota', correo: 'Correo', fase: 'Fase', pago: 'Pago', web: 'Web' } as const;
 const eurIn = (c: number | null | undefined) => (c == null ? '' : (c / 100).toFixed(2).replace('.', ',').replace(/,00$/, ''));
 
-export default async function Custom({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ aviso?: string; error?: string }> }) {
+export default async function Custom({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ aviso?: string; error?: string; fase?: string }> }) {
   await requireStaff('customs');
   const { id } = await params;
-  const { aviso, error } = await searchParams;
+  const { aviso, error, fase } = await searchParams;
+  // Desde el tablero, soltar en «Perdido» trae aquí con la fase ya elegida: falta el motivo.
+  const toLost = fase === 'perdido';
   const c = await getCustom(id);
   if (!c) notFound();
   const now = new Date();
@@ -216,11 +218,12 @@ export default async function Custom({ params, searchParams }: { params: Promise
               <form action={moveCustom} className="pn-field">
                 {hidden}
                 <label className="pn-field"><span className="pn-m">A la fase</span>
-                  <select className="pn-in" name="fase" defaultValue={c.stage}>
+                  <select className="pn-in" name="fase" defaultValue={toLost ? 'perdido' : c.stage}>
                     {([...STAGES, 'perdido'] as Stage[]).map((s) => <option key={s} value={s}>{STAGE_LABEL[s]}</option>)}
                   </select>
                 </label>
-                <label className="pn-field"><span className="pn-m">Motivo (si se pierde)</span><input className="pn-in" name="motivo" maxLength={300} placeholder="Presupuesto alto, fechas…" /></label>
+                <label className="pn-field"><span className="pn-m">Motivo (si se pierde)</span><input className="pn-in" name="motivo" maxLength={300} placeholder="Presupuesto alto, fechas…" autoFocus={toLost} /></label>
+                {toLost && <p className="pn-dim pn-small">Para darlo por perdido, apunta el motivo y pulsa «Mover».</p>}
                 <button className="pn-btn" type="submit">Mover</button>
               </form>
             </section>

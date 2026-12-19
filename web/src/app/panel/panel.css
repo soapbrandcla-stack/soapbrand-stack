@@ -510,3 +510,24 @@ a.pn-piece:hover .pn-piece-name { color: var(--pn-neon); }
 }
 
 @media (prefers-reduced-motion: reduce) { .pn * { transition: none !important; animation: none !important; } }
+
+/* ---------- customs: arrastrar tarjetas (bloque 3) ---------- */
+/* La tarjeta entera sigue llevando a la ficha (enlace del título estirado); el botón «Mover» queda por encima. */
+.pn-tile { position: relative; }
+.pn-tile-link { color: inherit !important; text-decoration: none; }
+.pn-tile-link::after { content: ''; position: absolute; inset: 0; }
+.pn-tile.is-held { border-color: var(--pn-neon); box-shadow: 0 0 0 1px var(--pn-neon); z-index: 2; }
+.pn-col.is-target { outline: 1px dashed var(--pn-neon); outline-offset: 4px; border-radius: 4px; }
+.pn-col.is-lost { min-height: 120px; padding: 10px; border: 1px dashed var(--pn-line); border-radius: 4px; box-sizing: border-box; }
+/* En móvil no hay arrastre (no estorba el scroll): se mueve desde la ficha. */
+.pn-grab, .pn-board-help, .pn-wide-only { display: none; }
+@media (min-width: 900px) {
+  .pn-grab { display: inline-flex; align-items: center; align-self: flex-start; position: relative; z-index: 1; min-height: 32px; padding: 0 10px;
+    border: 1px solid var(--pn-line); border-radius: 2px; background: var(--pn-card); color: var(--pn-soft); font: 500 11px var(--mono);
+    letter-spacing: .08em; text-transform: uppercase; cursor: grab; touch-action: none; user-select: none; }
+  .pn-grab:hover, .pn-grab[aria-pressed='true'] { color: var(--pn-ink); border-color: var(--pn-neon); }
+  .pn-board.is-dragging { align-items: stretch; }
+  .pn-board.is-dragging .pn-grab { cursor: grabbing; }
+  .pn-board-help { display: block; margin: 0; }
+  .pn-wide-only { display: inline; }
+}

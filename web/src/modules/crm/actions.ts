@@ -88,6 +88,29 @@ export async function moveCustom(f: FormData): Promise<void> {
   redirect(`${back}?aviso=fase`);
 }
 
+export type BoardMoveResult = { ok: true } | { ok: false; error: string };
+
+/**
+ * Mover desde el tablero (arrastre con ratón o teclado). Contesta en vez de redirigir para que la
+ * tarjeta vuelva a su sitio si la base dice que no. «Perdido» no llega aquí: pide motivo en la ficha.
+ */
+export async function moveCustomBoard(id: string, stage: string): Promise<BoardMoveResult> {
+  const me = await currentStaff();
+  if (!me) return { ok: false, error: 'forbidden' };
+  if (me.demo) return { ok: false, error: 'demo' };
+  if (!isId(String(id))) return { ok: false, error: 'error' };
+  if (stage === 'perdido') return { ok: false, error: 'reason_required' };
+  const db = await supabaseUser();
+  const { error } = await db.rpc('admin_crm_custom_move', { p_id: id, p_stage: String(stage).slice(0, 20), p_reason: null });
+  if (error) {
+    console.error('panel: admin_crm_custom_move', error.message);
+    return { ok: false, error: errorCode(error.message) };
+  }
+  revalidatePath('/panel/customs');
+  revalidatePath(`/panel/customs/${id}`);
+  return { ok: true };
+}
+
 export async function addCustomNote(f: FormData): Promise<void> {
   const id = idOf(f);
   const body = String(f.get('nota') ?? '').trim();

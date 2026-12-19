@@ -60,6 +60,55 @@ test('customs: del tablero al encargo; guardar en demo avisa y no guarda', async
   await expect(page.getByText('Modo demo: no se guarda nada.')).toBeVisible();
 });
 
+test('customs: mover una tarjeta con el teclado; en demo avisa y la tarjeta vuelve a su columna', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'en móvil no hay arrastre: se mueve desde la ficha');
+  await page.goto('/panel/customs');
+  const live = page.locator('#tablero-anuncio');
+  const presupuesto = page.locator('section[data-col="1"]');
+  await expect(presupuesto.getByRole('link', { name: 'Look de alfombra roja' })).toBeVisible();
+  const grab = page.getByRole('button', { name: 'Mover Look de alfombra roja' });
+  await expect(grab).toHaveAttribute('aria-describedby', 'tablero-ayuda');
+  await grab.focus();
+  await page.keyboard.press('Space');
+  await expect(live).toContainText('Cogido: «Look de alfombra roja» · Columna: Presupuesto enviado');
+  await expect(grab).toHaveAttribute('aria-pressed', 'true');
+  await page.keyboard.press('ArrowRight');
+  await expect(live).toHaveText('Columna: Aceptado · señal');
+  await expect(page.locator('section[data-col="2"]')).toHaveClass(/is-target/);
+  await page.keyboard.press('Enter');
+  await expect(page.locator('.pn-note[role="alert"]')).toHaveText('Modo demo: no se guarda nada.');
+  await expect(live).toContainText('Soltado en Aceptado · señal. No se ha movido');
+  await expect(presupuesto.getByRole('link', { name: 'Look de alfombra roja' })).toBeVisible();
+  await expect(grab).toBeFocused();
+  // Escape cancela sin mover.
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('ArrowLeft');
+  await page.keyboard.press('Escape');
+  await expect(live).toHaveText('Cancelado: «Look de alfombra roja» sigue en Presupuesto enviado.');
+  // Soltar en «Perdido» lleva al formulario de mover de la ficha, que pide el motivo.
+  await grab.focus();
+  for (const k of ['Enter', 'ArrowRight', 'ArrowRight', 'ArrowRight', 'ArrowRight', 'Enter']) await page.keyboard.press(k);
+  await expect(page).toHaveURL(/\/panel\/customs\/cu-alfombra\?fase=perdido/);
+  await expect(page.getByRole('combobox', { name: 'A la fase' })).toHaveValue('perdido');
+  await expect(page.getByRole('textbox', { name: 'Motivo (si se pierde)' })).toBeFocused();
+});
+
+test('customs: arrastrar con el ratón a otra columna; en demo la tarjeta vuelve', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'en móvil no hay arrastre: se mueve desde la ficha');
+  await page.goto('/panel/customs');
+  const grab = page.getByRole('button', { name: 'Mover Chaqueta pintada a mano' });
+  const to = page.locator('section[data-col="3"]');
+  const a = (await grab.boundingBox())!, b = (await to.boundingBox())!;
+  await page.mouse.move(a.x + a.width / 2, a.y + a.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(a.x + 40, a.y + 10, { steps: 4 });
+  await page.mouse.move(b.x + b.width / 2, b.y + 40, { steps: 8 });
+  await expect(to).toHaveClass(/is-target/);
+  await page.mouse.up();
+  await expect(page.locator('.pn-note[role="alert"]')).toHaveText('Modo demo: no se guarda nada.');
+  await expect(page.locator('section[data-col="2"]').getByRole('link', { name: 'Chaqueta pintada a mano' })).toBeVisible();
+});
+
 test('la tienda sigue con su cabecera y robots no indexa el panel', async ({ page, request }) => {
   await page.goto('/customs');
   await expect(page.locator('.x-top')).toBeVisible();
