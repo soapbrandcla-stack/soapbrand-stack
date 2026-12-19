@@ -48,6 +48,10 @@ export default async function Clientes({ searchParams }: { searchParams: Promise
           <button className="pn-btn" type="submit">Buscar</button>
         </form>
       </div>
+      <div className="pn-inline">
+        <Link className="pn-btn" href={`/panel/clientes/correo?segmento=${seg}`}>Escribir a este segmento</Link>
+        <span className="pn-dim pn-small">«{SEGMENTS.find((x) => x.key === seg)?.label}» · solo a quien dio permiso. No sale ningún correo: vista previa y borradores.</span>
+      </div>
       <div className="pn-card">
         <div className="pn-scroll">
           <table className="pn-t" aria-label="Clientes">

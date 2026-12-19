@@ -16,7 +16,7 @@ El canvas agrupa el panel en tres bloques: *Operación* (pedidos, market, colecc
 | 07 · Customs · embudo | `/panel/customs` | Hecho: tablero por fases, filtro por tipo de cliente, vista lista, KPIs (en juego, cierre, ticket medio, plazo), perdidos del trimestre. |
 | 08 · Custom | `/panel/customs/[id]` | Hecho: fases, briefing, piezas con horas y material, conversación, presupuesto por líneas, señal y pendiente, rentabilidad real, mover/perder. |
 | — | `/panel/customs/nuevo` | Hecho. |
-| 09 · Clientes | `/panel/clientes` | Hecho: segmentos (repiten, VIP, customs, solo lista de espera, dormidos 6 m), búsqueda, KPIs. |
+| 09 · Clientes | `/panel/clientes` | Hecho: segmentos (repiten, VIP, customs, solo lista de espera, dormidos 6 m), búsqueda, KPIs; «Escribir a este segmento» (vista previa y borradores, ver «Correos a segmentos»). |
 | 10 · Cliente | `/panel/clientes/[id]` | Hecho: historial unificado (pedidos, customs, lista de espera, notas), preferencias, consentimientos, notas, editar, borrar datos. |
 | — | `/panel/clientes/nuevo` | Hecho. |
 | 02 · Pedidos | `/panel/pedidos` | Hecho (Fase 2): pestañas por estado con conteo, búsqueda, tabla (tarjetas en móvil), selección múltiple, «Marcar como enviados», KPIs. |
@@ -340,15 +340,40 @@ Arrastrar tarjetas (tarea 15), presupuesto PDF (tarea 13) y enlace de pago de la
 - URLs de enlaces con dominio propio en Stripe (no `buy.stripe.com`): hoy no se aceptan; si el dueño configura uno, hay que ampliar la comprobación.
 - Arrastre táctil en tabletas (≥ 900 px): probado con ratón y teclado en Chromium; el táctil, solo por el código (mismo Pointer Events).
 
+## Correos a segmentos (tarea 14) · solo vista previa
+
+Desde `/panel/clientes`, con un segmento elegido, «Escribir a este segmento» lleva a `/panel/clientes/correo?segmento=…` (dueño y tienda, como Clientes). Migración `20261219110000_panel_campanas.sql`. Reglas puras en `src/modules/crm/campaign.ts`, plantilla del correo en `src/modules/mail/campaign-email.ts`, vista previa en `src/components/panel/CampaignPreview.tsx` y `CampaignComposer.tsx`, acciones en `src/modules/crm/campaign-actions.ts`.
+
+### Decisiones
+
+1. **No se envía nada en esta fase** (decisión de la misión): el botón principal es «Guardar borrador» y «Enviar» está deshabilitado con «El envío real está desactivado en esta fase: solo vista previa.» (`aria-describedby`). Ninguna llamada a Resend, tampoco para pruebas: «Enviarme una prueba» solo sale en modo demo y solo avisa.
+2. **A quién llegaría**: las personas del segmento (mismas reglas que `segmentsOf`; «Todos» = todas las fichas sin suprimir) **con el consentimiento de comunicaciones vigente** (`customers.marketing_consent`, que solo da el cliente con la casilla explícita y que se pierde al retirarlo o al suprimir la ficha) y **sin suprimir** (RGPD). La pantalla dice «N personas del segmento · M con permiso para recibirlo · se excluyen K sin permiso» y enseña como mucho los 5 primeros correos con permiso (orden alfabético), **enmascarados** (`l•••@correo.es`). La lista completa no sale nunca: la base devuelve solo recuentos y la muestra enmascarada.
+3. **Misma regla en SQL y en TS**: `private.customer_segments` (sobre `private.customer_facts`, «dormido» = más de 182 días exactos, 4.368 h, sin el cambio de hora) y `private.campaign_audience` hacen lo mismo que `segmentsOf`/`audienceOf`; un test de paridad compara cada segmento (`tests/unit/db/campaigns.test.ts`).
+4. **Formulario**: asunto de 1 a 78 caracteres (una línea), cuerpo de 1 a 4.000 en texto plano (una línea en blanco separa párrafos; un salto simple, salto de línea), recortado como Contenido (`private.content_clean`) y **sin HTML** (ni etiquetas ni entidades; un «<» o un «&» sueltos son texto), en TS y en la base. El formulario avisa en vivo si hay HTML y cuenta los caracteres.
+5. **Vista previa** con la plantilla Expediente de los correos de la tienda (la de la confirmación de la lista de espera): «De», «Para: cada persona por separado (M con permiso de «segmento»)», asunto, párrafos y **pie legal sin bromas**: quién envía (razón social y domicilio de Ajustes; si faltan, `[PENDIENTE]`), «Recibes este correo porque aceptaste recibir comunicaciones de SOAPBRXND.» y «Darme de baja de estos correos» (enlace personal de un clic). Al lado del formulario en escritorio y debajo en móvil; con JavaScript sigue lo que se escribe, sin él enseña lo guardado. `campaignEmail` ya arma el correo (texto, HTML escapado, cabeceras `List-Unsubscribe` y `List-Unsubscribe-Post`) para cuando se active el envío.
+6. **Borradores** (`campaign_drafts`, RLS sin permisos para `anon` ni `authenticated`): asunto, cuerpo, segmento, quién y cuándo (creado y último cambio) y el recuento de ese momento (con permiso y total). **No guardan correos**, solo recuentos: la supresión RGPD no tiene nada que borrar aquí. Funciones `admin_campaign_audience`, `admin_campaigns`, `admin_campaign`, `admin_campaign_save` (crear o cambiar; recalcula el recuento) y `admin_campaign_delete`, todas con `require_role(['dueno','tienda'])` (rol + aal2 + activo); las escrituras dejan el antes y el después en `private.audit` (`campaign_create`, `campaign_save`, `campaign_delete`; el cuerpo largo queda como «cambiado»).
+7. **Demo**: los clientes de ejemplo; ningún borrador; «Guardar borrador» avisa «Modo demo: no se guarda nada.».
+
+### Desviaciones del canvas
+
+- El canvas no tiene esta pantalla: se hace con los bloques de Clientes (tarjeta, pastillas, chips, tabla) y la vista previa del aviso de Colecciones (`pn-mail`).
+
+### Supuestos que conviene confirmar
+
+- **Baja de los correos de marketing**: el enlace de baja de la vista previa es el sitio donde irá el enlace personal; hoy **no existe** la ruta que retire `marketing_consent` con un clic (la de la lista de espera solo da de baja de un drop). Hay que hacerla (enlace firmado + `List-Unsubscribe` de un clic, como la lista de espera) antes de activar el envío.
+- «Escribir a este segmento» también sale con «Todos» elegido (es un segmento más del listado).
+- El remitente de verdad será `EMAIL_FROM`; la vista previa enseña el correo de Ajustes (o `[PENDIENTE]`).
+- Asunto ≤ 78 contado en caracteres (puntos de código), igual en TS y en la base.
+
 ## Supuestos que conviene confirmar
 
 - Acceso en **tres pasos** (código por correo y luego código de app). El canvas dibuja email → código de app; Supabase necesita un primer factor, y con código por correo no hay contraseñas que guardar.
 - Sesión de 12 h: se configura en Supabase (*Auth → Sessions → Time-box*), no en código; sin esa opción la sesión dura lo que diga Supabase. Por eso la pantalla de acceso no promete las 12 h.
-- ~~Arrastrar tarjetas en el tablero~~, ~~«Presupuesto PDF»~~ y ~~«Enviar enlace de pago»~~: hechos (ver «Customs · bloque 3»). «Correo al segmento» queda para el siguiente bloque.
+- ~~Arrastrar tarjetas en el tablero~~, ~~«Presupuesto PDF»~~ y ~~«Enviar enlace de pago»~~: hechos (ver «Customs · bloque 3»). «Correo al segmento»: hecho como vista previa y borradores (ver «Correos a segmentos»); el envío real queda para más adelante.
 
 ## Puesta en marcha (cuando toque, en un proyecto de prueba)
 
-1. Ejecutar `web/supabase/migrations/20261216090000_panel_crm.sql` después de la de la tienda, y luego `20261216120000_panel_pedidos.sql`, `20261216130000_panel_market.sql`, `20261216140000_panel_drops.sql`, `20261217090000_panel_taller.sql`, `20261218090000_panel_finanzas.sql`, `20261218100000_panel_contenido.sql`, `20261219090000_panel_ajustes.sql` y `20261219100000_panel_customs_pagos.sql`. La de drops crea el bucket público `productos` (4 MB, solo WebP) y sus políticas si existe el esquema `storage` (en Supabase, siempre); si no, crear el bucket a mano con esos datos.
+1. Ejecutar `web/supabase/migrations/20261216090000_panel_crm.sql` después de la de la tienda, y luego `20261216120000_panel_pedidos.sql`, `20261216130000_panel_market.sql`, `20261216140000_panel_drops.sql`, `20261217090000_panel_taller.sql`, `20261218090000_panel_finanzas.sql`, `20261218100000_panel_contenido.sql`, `20261219090000_panel_ajustes.sql`, `20261219100000_panel_customs_pagos.sql` y `20261219110000_panel_campanas.sql`. La de drops crea el bucket público `productos` (4 MB, solo WebP) y sus políticas si existe el esquema `storage` (en Supabase, siempre); si no, crear el bucket a mano con esos datos.
    En Stripe (modo prueba), añadir al endpoint del webhook los eventos `refund.created`, `refund.updated`, `refund.failed`, `charge.refunded` y `charge.succeeded` (este último guarda el método de pago para Finanzas). Los enlaces de pago de los customs llegan por `checkout.session.completed`, que el endpoint ya recibe; sus reembolsos, por los mismos eventos de reembolso.
 2. Supabase → *Auth → Providers → Email*: activar, desactivar «Allow new users to sign up», **dejar activados «Confirm email» y «Secure email change»** (con ellos nadie se pone el correo de una invitación ajena) y poner en la plantilla del correo el código (`{{ .Token }}`).
 3. Supabase → *Auth → Multi-Factor*: activar TOTP. Opcional: time-box de sesión a 12 h.
@@ -364,4 +389,4 @@ Arrastrar tarjetas (tarea 15), presupuesto PDF (tarea 13) y enlace de pago de la
 
 1. **Operación**: ~~Pedidos~~ (hecho, ver «Pedidos (02–03)»), ~~Market y stock~~ (hecho, ver «Market y Pieza (04–05)»), ~~Colecciones y drops~~ (hecho, ver «Colecciones y drops (06)»). Siguiente: envío real del aviso a la lista de espera (Resend; la confirmación, la baja con un clic y el enlace firmado ya existen).
 2. **Control**: ~~Taller~~ (hecho, ver «Taller (11)»), ~~Finanzas~~ (hecho, ver «Finanzas (12)»; falta guardar la comisión real de Stripe). ~~Contenido web~~ (hecho, ver «Contenido web (13)»). ~~Ajustes y equipo~~ (hecho, ver «Ajustes y equipo (14)»).
-3. CRM, segunda vuelta: ~~enlace de pago de la señal~~, ~~PDF de presupuesto~~, ~~arrastre en el tablero~~ (hechos, ver «Customs · bloque 3»); correos a segmentos solo con consentimiento.
+3. CRM, segunda vuelta: ~~enlace de pago de la señal~~, ~~PDF de presupuesto~~, ~~arrastre en el tablero~~ (hechos, ver «Customs · bloque 3»); ~~correos a segmentos solo con consentimiento~~ (vista previa y borradores, ver «Correos a segmentos»). Siguiente: envío real con baja de un clic.

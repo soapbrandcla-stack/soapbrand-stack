@@ -8,6 +8,7 @@ import { supabaseUser } from '@/lib/supabase-server';
 import { demoCustom, demoCustomer, demoCustomers, demoCustoms, demoPaymentLinks } from './demo';
 import { paymentDue, type PaymentDue, type PaymentKind, type PaymentLinkRow } from './payment-link';
 import type { CustomDetail, CustomerDetail, CustomerFacts, CustomSummary } from './domain';
+import { audienceOf, type Audience, type CampaignDraft, type CampaignSegment } from './campaign';
 import { EMPTY_COMPANY, type Company } from '@/modules/settings/domain';
 
 async function rpc<T>(fn: string, args: Record<string, unknown> = {}): Promise<T> {
@@ -53,4 +54,22 @@ export async function getPaymentLinks(id: string): Promise<{ due: PaymentDue | n
   const r = await rpc<{ due: { kind: PaymentKind; amount_cents: number } | null; links: PaymentLinkRow[] } | null>('admin_crm_payment_links', { p_id: id });
   if (!r) return { due: null, links: [] };
   return { due: r.due ? { kind: r.due.kind, amountCents: r.due.amount_cents } : null, links: r.links };
+}
+
+// --------------------------------------------------------------------------- correos a segmentos (solo vista previa)
+/** A quién llegaría: recuentos y como mucho 5 correos enmascarados (nunca la lista). En demo, con los clientes de ejemplo. */
+export async function getAudience(segment: CampaignSegment): Promise<Audience> {
+  if (isDemo()) return audienceOf(demoCustomers(), segment);
+  return rpc<Audience>('admin_campaign_audience', { p_segment: segment });
+}
+
+/** Borradores guardados (sin cuerpo). En demo no hay ninguno: nada se guarda. */
+export async function listCampaigns(): Promise<CampaignDraft[]> {
+  if (isDemo()) return [];
+  return rpc<CampaignDraft[]>('admin_campaigns');
+}
+
+export async function getCampaign(id: string): Promise<CampaignDraft | null> {
+  if (isDemo() || !/^[0-9a-f-]{36}$/.test(id)) return null;
+  return rpc<CampaignDraft | null>('admin_campaign', { p_id: id });
 }

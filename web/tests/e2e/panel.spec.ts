@@ -20,7 +20,11 @@ const PAGES = ['/panel', '/panel/clientes', '/panel/clientes/c-lucia', '/panel/c
   '/panel/contenido/vista-previa?seccion=customs', '/panel/contenido/vista-previa?seccion=bio',
   '/panel/ajustes', '/panel/ajustes?invitar=1', '/panel/ajustes?persona=p-tienda', '/panel/ajustes?persona=p-albert', '/panel/ajustes?aviso=rol_cambiado',
   '/panel/ajustes?error=settings_range&campo=balearesCents', '/panel/ajustes?invitar=1&error=invalid_invite&campo=email',
-  '/panel/ajustes?error=invalid_company&campo=taxId', '/panel/ajustes?error=last_owner'];
+  '/panel/ajustes?error=invalid_company&campo=taxId', '/panel/ajustes?error=last_owner',
+  // Correos a segmentos (solo vista previa)
+  '/panel/clientes?s=vip', '/panel/clientes/correo', '/panel/clientes/correo?segmento=vip', '/panel/clientes/correo?segmento=sleep&aviso=demo',
+  '/panel/clientes/correo?segmento=all&error=campaign_html', '/panel/clientes/correo?segmento=rep&aviso=prueba_demo',
+  '/panel/clientes/correo?borrador=00000000-0000-4000-8000-000000000000'];
 
 for (const path of PAGES) {
   test(`panel ${path}: carga sin la cabecera de la tienda y sin fallos graves de accesibilidad`, async ({ page }) => {
@@ -28,7 +32,7 @@ for (const path of PAGES) {
     await page.goto(path);
     await expect(page.getByRole('navigation', { name: 'Panel' })).toBeVisible();
     await expect(page.locator('.x-top')).toHaveCount(0);
-    await expect(page.getByText('MODO DEMO')).toBeVisible();
+    await expect(page.locator('.pn-banner', { hasText: 'MODO DEMO' })).toBeVisible();
     const { violations } = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']).analyze();
     const serious = violations.filter((v) => v.impact === 'serious' || v.impact === 'critical')
       .map((v) => `${v.id}: ${v.nodes.slice(0, 3).map((n) => n.target.join(' ')).join(' | ')}`);
@@ -803,4 +807,55 @@ test('la tienda enseña el envío de siempre sin Supabase (bolsa, ficha y legal 
   await expect(page.getByText('Península: 48–72 h laborables, 4,90 € (gratis desde 100 €). Baleares: 3–5 días, 7,90 €.')).toBeVisible();
   await page.goto('/p/tee-pompa-repeat');
   await expect(page.getByText(/Envío en 48–72 h a la península por 4,90 €, gratis desde 100 €\./)).toBeVisible();
+});
+
+test('clientes: correo a un segmento con vista previa, solo con permiso y sin ningún envío activo', async ({ page }) => {
+  await page.goto('/panel/clientes?s=vip');
+  await page.getByRole('link', { name: 'Escribir a este segmento' }).click();
+  await expect(page).toHaveURL(/\/panel\/clientes\/correo\?segmento=vip$/);
+  await expect(page.getByRole('heading', { level: 1, name: 'Escribir a un segmento' })).toBeVisible();
+  await expect(page.getByText('3 personas del segmento · 2 con permiso para recibirlo · se excluyen 1 sin permiso')).toBeVisible();
+  // Como mucho 5 correos, enmascarados; nunca los correos completos.
+  await expect(page.getByRole('list', { name: /enmascarados/ }).getByRole('listitem')).toHaveText(['e•••@marca.example', 'l•••@correo.es']);
+  const main = page.locator('main');
+  for (const email of ['lucia.m@correo.es', 'eventos@marca.example', 'management@ejemplo.es']) await expect(main).not.toContainText(email);
+
+  // La vista previa sigue lo que se escribe, con el pie legal y la baja.
+  await page.getByLabel('Asunto').fill('Vuelve la camiseta en L');
+  await page.getByLabel('Cuerpo (texto plano)').fill('Hola.\n\nVuelve el viernes a las 18:00.');
+  const preview = page.getByRole('figure', { name: 'Vista previa del correo' });
+  await expect(preview).toContainText('Vuelve la camiseta en L');
+  await expect(preview).toContainText('Vuelve el viernes a las 18:00.');
+  await expect(preview).toContainText('Recibes este correo porque aceptaste recibir comunicaciones de SOAPBRXND.');
+  await expect(preview).toContainText('Darme de baja de estos correos');
+  await expect(page.getByText('23/78')).toBeVisible();
+  await page.getByLabel('Cuerpo (texto plano)').fill('Mira <b>esto</b>');
+  await expect(page.getByRole('alert').filter({ hasText: 'Solo texto' })).toBeVisible();
+
+  // Enviar está desactivado y lo dice; ningún botón activo envía.
+  const send = page.getByRole('button', { name: 'Enviar', exact: true });
+  await expect(send).toBeDisabled();
+  await expect(send).toHaveAccessibleDescription('El envío real está desactivado en esta fase: solo vista previa.');
+  for (const b of await page.getByRole('button').all()) {
+    const name = (await b.textContent())?.trim() ?? '';
+    if (/enviar/i.test(name) && await b.isEnabled()) expect(name).toBe('Enviarme una prueba');
+  }
+
+  // En demo, «Enviarme una prueba» solo avisa y «Guardar borrador» no guarda.
+  await page.getByRole('button', { name: 'Enviarme una prueba' }).click();
+  await expect(page.getByText(/Modo demo: no se ha enviado ninguna prueba/)).toBeVisible();
+  await page.getByLabel('Asunto').fill('Vuelve la camiseta en L');
+  await page.getByLabel('Cuerpo (texto plano)').fill('Hola.');
+  await page.getByRole('button', { name: 'Guardar borrador' }).click();
+  await expect(page.getByText('Modo demo: no se guarda nada.')).toBeVisible();
+  await expect(page.getByText('Ningún borrador todavía.', { exact: false })).toBeVisible();
+});
+
+test('clientes: correo sin segmento pide elegir uno; un segmento sin nadie con permiso lo dice', async ({ page }) => {
+  await page.goto('/panel/clientes/correo');
+  await expect(page.getByRole('heading', { level: 2, name: '¿A quién escribes?' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Guardar borrador' })).toHaveCount(0);
+  await page.getByRole('navigation', { name: 'Segmentos' }).getByRole('link', { name: 'Dormidos 6 m' }).click();
+  await expect(page.getByText('1 persona del segmento · 1 con permiso para recibirlo · se excluyen 0 sin permiso')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Enviar', exact: true })).toBeDisabled();
 });

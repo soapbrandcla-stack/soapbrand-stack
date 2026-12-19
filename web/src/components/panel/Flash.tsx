@@ -1,4 +1,5 @@
 import { CONTENT_ERROR_TEXT } from '@/modules/content/domain';
+import { CAMPAIGN_AVISO_TEXT, CAMPAIGN_ERROR_TEXT } from '@/modules/crm/campaign';
 import { MOVE_ERROR_TEXT } from '@/modules/crm/domain';
 import { PAYMENT_LINK_AVISO_TEXT, PAYMENT_LINK_ERROR_TEXT } from '@/modules/crm/payment-link';
 import { SETTINGS_ERROR_TEXT } from '@/modules/settings/domain';
@@ -61,6 +62,8 @@ const AVISOS: Record<string, string> = {
   reactivado: 'Reactivado: vuelve a entrar con su correo y su código de app.',
   // Enlaces de pago de customs
   ...PAYMENT_LINK_AVISO_TEXT,
+  // Correos a segmentos (solo vista previa)
+  ...CAMPAIGN_AVISO_TEXT,
 };
 
 const ERRORES: Record<string, string> = {
@@ -183,6 +186,8 @@ const ERRORES: Record<string, string> = {
   ...SETTINGS_ERROR_TEXT,
   // Enlaces de pago de customs
   ...PAYMENT_LINK_ERROR_TEXT,
+  // Correos a segmentos
+  ...CAMPAIGN_ERROR_TEXT,
   error: 'No se ha podido guardar. Inténtalo otra vez; si sigue, avisa.',
 };
 
