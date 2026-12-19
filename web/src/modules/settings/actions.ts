@@ -4,7 +4,8 @@
  * quién es (la base lo comprueba otra vez en admin_*: dueño, aal2 y activo) y usa
  * la sesión del usuario. En modo demo no se guarda nada. Sin JavaScript:
  * formularios que vuelven con ?aviso=… o ?error=… (y ?campo=… para marcar la caja).
- * Invitar no manda ningún correo (provision.ts solo prepara la cuenta de acceso).
+ * Invitar no manda ningún correo (provision.ts solo prepara la cuenta de acceso,
+ * y la borra si la invitación se revoca o caduca sin canjear).
  */
 import { revalidatePath, updateTag } from 'next/cache';
 import { redirect } from 'next/navigation';
@@ -12,7 +13,7 @@ import { errorCode } from '@/modules/crm/errors';
 import { canSee, currentStaff } from '@/modules/panel/auth';
 import { supabaseUser } from '@/lib/supabase-server';
 import { readCompany, readInvite, readSettings, ROLES } from './domain';
-import { ensureAuthUser } from './provision';
+import { prepareInviteAccount, removeStaleInviteAccounts } from './provision';
 import { SHIPPING_TAG } from './shop';
 
 const BASE = '/panel/ajustes';
@@ -67,8 +68,11 @@ export async function inviteMember(f: FormData): Promise<void> {
   await owner('#invitar', 'invitar=1&');
   const r = readInvite(f);
   if (!r.ok) redirect(to(`invitar=1&error=${r.error}&campo=${r.field}`, '#invitar'));
-  const inv = await call<{ id: string }>('admin_invite_create', { p_email: r.data.email, p_name: r.data.name, p_role: r.data.role }, '#invitar');
-  const account = await ensureAuthUser(r.data.email);
+  const inv = await call<{ id: string; email: string }>('admin_invite_create', { p_email: r.data.email, p_name: r.data.name, p_role: r.data.role }, '#invitar');
+  // Con el correo que guardó la base (lower(btrim()) de Postgres), no con el de TS.
+  const account = await prepareInviteAccount(inv.id, inv.email);
+  // De paso, las cuentas de invitaciones caducadas que ya no sirven.
+  await removeStaleInviteAccounts();
   revalidatePath(BASE);
   redirect(to(`aviso=${account === 'ok' ? 'invitacion' : 'invitacion_sin_cuenta'}&invitacion=${inv.id}`, '#invitaciones'));
 }
@@ -78,6 +82,8 @@ export async function revokeInvite(f: FormData): Promise<void> {
   const id = String(f.get('id') ?? '');
   if (!isId(id)) redirect(to('error=unknown_invite', '#invitaciones'));
   await call('admin_invite_revoke', { p_id: id }, '#invitaciones');
+  // Su cuenta de acceso, si la preparó el panel y nunca se canjeó, deja de existir.
+  await removeStaleInviteAccounts();
   revalidatePath(BASE);
   redirect(to('aviso=invitacion_revocada', '#invitaciones'));
 }
