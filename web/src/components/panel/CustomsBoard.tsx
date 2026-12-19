@@ -77,6 +77,13 @@ export function CustomsBoard({ tiles }: { tiles: BoardTile[] }) {
     e.preventDefault();
     if (!held) setError(null);
     setHeld(step.held);
+    // La columna de destino a la vista («Perdido» queda a la derecha, fuera en pantallas medianas).
+    const at = step.held?.at;
+    if (at != null && at !== held?.at) {
+      setTimeout(() => document.querySelector(`[data-col="${at}"]`)?.scrollIntoView({
+        block: 'nearest', inline: 'nearest', behavior: media('(prefers-reduced-motion: reduce)') ? 'auto' : 'smooth',
+      }), 0);
+    }
     run(step.effect, true);
   }
 
