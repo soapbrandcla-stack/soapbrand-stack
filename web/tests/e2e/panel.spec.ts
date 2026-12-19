@@ -2,7 +2,7 @@ import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from '@playwright/test';
 
 // Panel interno en modo demo (sin Supabase): datos de ejemplo del diseño, nada se guarda.
-const PAGES = ['/panel', '/panel/clientes', '/panel/clientes/c-lucia', '/panel/customs', '/panel/customs?vista=lista', '/panel/customs/cu-gira', '/panel/customs/nuevo', '/panel/clientes/nuevo',
+const PAGES = ['/panel', '/panel/clientes', '/panel/clientes/c-lucia', '/panel/customs', '/panel/customs?vista=lista', '/panel/customs/cu-gira', '/panel/customs/cu-gira/presupuesto', '/panel/customs/cu-boda/presupuesto', '/panel/customs/cu-alfombra?fase=perdido', '/panel/customs/nuevo', '/panel/clientes/nuevo',
   '/panel/pedidos', '/panel/pedidos?estado=sin-pagar', '/panel/pedidos/1042', '/panel/pedidos/1042?reembolsar=1', '/panel/pedidos/1040',
   '/panel/pedidos/etiquetas?ids=o-1045,o-1042', '/panel/no-existe',
   '/panel/market', '/panel/market?estado=draft', '/panel/market?estado=out', '/panel/market?ajustar=1', '/panel/market/nueva',
@@ -107,6 +107,41 @@ test('customs: arrastrar con el ratón a otra columna; en demo la tarjeta vuelve
   await page.mouse.up();
   await expect(page.locator('.pn-note[role="alert"]')).toHaveText('Modo demo: no se guarda nada.');
   await expect(page.locator('section[data-col="2"]').getByRole('link', { name: 'Chaqueta pintada a mano' })).toBeVisible();
+});
+
+test('customs: presupuesto en A4 con base, IVA, señal y pendiente; se guarda como PDF imprimiendo, en blanco', async ({ page }) => {
+  await page.goto('/panel/customs/cu-gira');
+  await page.getByRole('link', { name: 'Presupuesto PDF' }).click();
+  await expect(page).toHaveURL(/\/panel\/customs\/cu-gira\/presupuesto$/);
+  const hoja = page.locator('article.pn-quote');
+  await expect(hoja.getByRole('heading', { level: 2, name: 'Gira [Artista] · 4 piezas' })).toBeVisible();
+  await expect(hoja.getByText('CU-014', { exact: true })).toBeVisible();
+  await expect(hoja.getByRole('img', { name: 'SOAPBRXND' })).toBeVisible();
+  const row = (name: string) => hoja.getByRole('row').filter({ has: page.getByRole('rowheader', { name, exact: true }) });
+  await expect(row('Diseño y patronaje')).toContainText('400 €');
+  await expect(row('Base imponible')).toContainText('1.198,35 €');
+  await expect(row('IVA (21 %)')).toContainText('251,65 €');
+  await expect(row('Total IVA incluido')).toContainText('1.450 €');
+  await expect(hoja.getByText('Señal al aceptar (50 %)')).toBeVisible();
+  await expect(hoja.getByText('Pendiente a la entrega')).toBeVisible();
+  await expect(hoja.getByText('NIF: [PENDIENTE]')).toBeVisible();
+  await expect(hoja.getByText(/Los customs no admiten desistimiento/)).toBeVisible();
+  await expect(hoja.getByText(/tarjeta, Link o PayPal/)).toBeVisible();
+  await expect(hoja.getByText(/TODO-MATERIAL/)).toBeVisible();
+  await expect(hoja).not.toContainText(/bizum/i);
+  await expect(page.getByRole('button', { name: 'Guardar como PDF' })).toBeVisible();
+  // Al imprimir: sin menú ni botones, y papel blanco.
+  await page.emulateMedia({ media: 'print' });
+  await expect(page.getByRole('button', { name: 'Guardar como PDF' })).toBeHidden();
+  await expect(page.getByRole('navigation', { name: 'Panel' })).toBeHidden();
+  expect(await hoja.evaluate((el) => getComputedStyle(el).backgroundColor)).toBe('rgb(255, 255, 255)');
+});
+
+test('customs: sin precio no hay presupuesto (y no se ofrece imprimir)', async ({ page }) => {
+  await page.goto('/panel/customs/cu-boda/presupuesto');
+  await expect(page.getByRole('heading', { level: 1, name: 'Sin precio no hay presupuesto' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Guardar como PDF' })).toHaveCount(0);
+  await expect(page.locator('article.pn-quote')).toHaveCount(0);
 });
 
 test('la tienda sigue con su cabecera y robots no indexa el panel', async ({ page, request }) => {

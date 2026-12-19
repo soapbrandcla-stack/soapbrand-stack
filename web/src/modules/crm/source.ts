@@ -7,6 +7,7 @@ import { isDemo } from '@/modules/catalog/source';
 import { supabaseUser } from '@/lib/supabase-server';
 import { demoCustom, demoCustomer, demoCustomers, demoCustoms } from './demo';
 import type { CustomDetail, CustomerDetail, CustomerFacts, CustomSummary } from './domain';
+import { EMPTY_COMPANY, type Company } from '@/modules/settings/domain';
 
 async function rpc<T>(fn: string, args: Record<string, unknown> = {}): Promise<T> {
   const db = await supabaseUser();
@@ -32,4 +33,11 @@ export async function getCustom(id: string): Promise<CustomDetail | null> {
   if (isDemo()) return demoCustom(id);
   if (!/^[0-9a-f-]{36}$/.test(id)) return null;
   return rpc<CustomDetail | null>('admin_crm_custom', { p_id: id });
+}
+
+/** Datos de empresa para el presupuesto (Ajustes). Sin NIF salvo que el dueño lo active; en demo, vacíos (TODO-MATERIAL). */
+export async function getQuoteCompany(): Promise<{ company: Company; showTaxId: boolean }> {
+  if (isDemo()) return { company: EMPTY_COMPANY, showTaxId: false };
+  const r = await rpc<{ legal_name: string; address: string; email: string; tax_id: string | null; show_tax_id: boolean }>('admin_crm_quote_company');
+  return { company: { legalName: r.legal_name, address: r.address, email: r.email, taxId: r.tax_id ?? '' }, showTaxId: r.show_tax_id };
 }

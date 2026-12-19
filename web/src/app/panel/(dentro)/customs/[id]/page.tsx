@@ -53,6 +53,7 @@ export default async function Custom({ params, searchParams }: { params: Promise
           <span className="pn-dim">{customCode(c.number)} · {KIND_LABEL[c.customer.kind]} · abierto el {shortDate(c.created_at)}</span>
         </div>
         <div className="pn-actions">
+          <Link className="pn-btn" href={`/panel/customs/${c.id}/presupuesto`}>Presupuesto PDF</Link>
           {next && (
             <form action={moveCustom}>{hidden}<input type="hidden" name="fase" value={next} />
               <button className="pn-btn is-main" type="submit">{c.stage === 'perdido' ? 'Reabrir como solicitud' : `Pasar a «${STAGE_LABEL[next]}»`}</button>
