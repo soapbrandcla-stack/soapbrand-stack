@@ -9,6 +9,7 @@ import {
   CONTENT_FIELDS, CONTENT_SECTIONS, EDITABLE_KEYS, cleanText, dateTimeShort, fieldOf, mergeTexts, paragraphs, parseSection, sectionOf, sectionView, sectionWhen,
   textLength, validateText, type ContentRow,
 } from '@/modules/content/domain';
+import { breaker } from '@/modules/content/breaker';
 import { readSection } from '@/modules/content/forms';
 import { SPACE_CORPUS } from './content-spaces';
 import { ESLOGAN } from '@/data/expediente';
@@ -208,6 +209,20 @@ describe('readSection: formulario de una sección', () => {
   });
   it('legales: nada que leer', () => {
     expect(readSection(fd({ 'legal.condiciones': 'x' }), sectionOf('legal'))).toEqual({ ok: true, data: [] });
+  });
+});
+
+describe('cortacircuitos de la lectura de la tienda', () => {
+  it('tras un fallo no se vuelve a llamar durante el tiempo indicado', () => {
+    let t = 1_000;
+    const b = breaker(60_000, () => t);
+    expect(b.isOpen()).toBe(false);
+    b.trip();
+    expect(b.isOpen()).toBe(true);
+    t += 59_999;
+    expect(b.isOpen()).toBe(true);
+    t += 1;
+    expect(b.isOpen()).toBe(false);
   });
 });
 
