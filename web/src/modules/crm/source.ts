@@ -5,7 +5,8 @@
 import { cache } from 'react';
 import { isDemo } from '@/modules/catalog/source';
 import { supabaseUser } from '@/lib/supabase-server';
-import { demoCustom, demoCustomer, demoCustomers, demoCustoms } from './demo';
+import { demoCustom, demoCustomer, demoCustomers, demoCustoms, demoPaymentLinks } from './demo';
+import { paymentDue, type PaymentDue, type PaymentKind, type PaymentLinkRow } from './payment-link';
 import type { CustomDetail, CustomerDetail, CustomerFacts, CustomSummary } from './domain';
 import { EMPTY_COMPANY, type Company } from '@/modules/settings/domain';
 
@@ -40,4 +41,16 @@ export async function getQuoteCompany(): Promise<{ company: Company; showTaxId: 
   if (isDemo()) return { company: EMPTY_COMPANY, showTaxId: false };
   const r = await rpc<{ legal_name: string; address: string; email: string; tax_id: string | null; show_tax_id: boolean }>('admin_crm_quote_company');
   return { company: { legalName: r.legal_name, address: r.address, email: r.email, taxId: r.tax_id ?? '' }, showTaxId: r.show_tax_id };
+}
+
+/** Enlaces de pago del custom y lo que toca cobrar ahora (señal o pendiente). */
+export async function getPaymentLinks(id: string): Promise<{ due: PaymentDue | null; links: PaymentLinkRow[] }> {
+  if (isDemo()) {
+    const c = demoCustom(id);
+    return { due: c ? paymentDue(c) : null, links: demoPaymentLinks(id) };
+  }
+  if (!/^[0-9a-f-]{36}$/.test(id)) return { due: null, links: [] };
+  const r = await rpc<{ due: { kind: PaymentKind; amount_cents: number } | null; links: PaymentLinkRow[] } | null>('admin_crm_payment_links', { p_id: id });
+  if (!r) return { due: null, links: [] };
+  return { due: r.due ? { kind: r.due.kind, amountCents: r.due.amount_cents } : null, links: r.links };
 }

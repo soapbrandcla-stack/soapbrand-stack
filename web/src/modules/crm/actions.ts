@@ -5,12 +5,15 @@
  */
 import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
+import Stripe from 'stripe';
 import { currentStaff } from '@/modules/panel/auth';
 import { supabaseUser } from '@/lib/supabase-server';
 import { CONSENT_VIA } from './domain';
 import { errorCode } from './errors';
 import { EMAIL_RE } from '@/lib/email';
 import { readCustomData, readCustomer, readItems, readNewCustom, readQuoteLines } from './forms';
+import { createPaymentLink, deactivatePaymentLink, LINK_URL_ERROR, type StripeLinks } from './payment-link';
+import { getCustom, getPaymentLinks } from './source';
 
 async function call(fn: string, args: Record<string, unknown>, back: string): Promise<unknown> {
   const me = await currentStaff();
@@ -140,4 +143,52 @@ export async function saveCustom(f: FormData): Promise<void> {
   revalidatePath('/panel/customs');
   revalidatePath(`/panel/customs/${id}`);
   redirect(`/panel/customs/${id}?aviso=guardado`);
+}
+
+// --------------------------------------------------------------------------- enlaces de pago (Stripe, solo modo test)
+async function userRpc(fn: string, args: Record<string, unknown>): Promise<unknown> {
+  const { data, error } = await (await supabaseUser()).rpc(fn, args);
+  if (error) throw new Error(error.message);
+  return data;
+}
+const stripeLinks = (key: string): StripeLinks => new Stripe(key);
+
+async function linkWriter(back: string) {
+  const me = await currentStaff();
+  if (!me) redirect('/panel/acceso');
+  if (me.demo) redirect(`${back}?aviso=demo`);
+  return me;
+}
+
+function linkFailed(back: string, error: string): never {
+  if (error === 'stripe_missing') redirect(`${back}?aviso=sin_stripe`);
+  redirect(`${back}?error=${LINK_URL_ERROR[error] ?? errorCode(error)}`);
+}
+
+/** «Enviar enlace de pago»: crea (o reutiliza) el Payment Link de la señal o del pendiente. No manda ningún correo. */
+export async function createCustomPaymentLink(f: FormData): Promise<void> {
+  const id = idOf(f);
+  const back = `/panel/customs/${id}`;
+  const me = await linkWriter(back);
+  const c = await getCustom(id);
+  if (!c) redirect('/panel/customs');
+  const { links } = await getPaymentLinks(id);
+  const r = await createPaymentLink(c, { role: me.role, key: process.env.STRIPE_SECRET_KEY, stripe: stripeLinks, rpc: userRpc, links });
+  if (!r.ok) linkFailed(back, r.error);
+  revalidatePath(back);
+  redirect(`${back}?aviso=${r.reused ? 'enlace_existente' : 'enlace_creado'}`);
+}
+
+/** Desactivar un enlace vigente (en Stripe y en el encargo). */
+export async function deactivateCustomPaymentLink(f: FormData): Promise<void> {
+  const id = idOf(f);
+  const back = `/panel/customs/${id}`;
+  const me = await linkWriter(back);
+  const linkId = String(f.get('enlace') ?? '');
+  const link = (await getPaymentLinks(id)).links.find((l) => l.id === linkId);
+  if (!link) redirect(`${back}?error=unknown_link`);
+  const r = await deactivatePaymentLink(link, { role: me.role, key: process.env.STRIPE_SECRET_KEY, stripe: stripeLinks, rpc: userRpc });
+  if (!r.ok) linkFailed(back, r.error);
+  revalidatePath(back);
+  redirect(`${back}?aviso=enlace_desactivado`);
 }

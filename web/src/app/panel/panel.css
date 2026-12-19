@@ -565,3 +565,9 @@ a.pn-piece:hover .pn-piece-name { color: var(--pn-neon); }
   .pn-quote-table thead th { color: #444 !important; }
   .pn-quote-table tr, .pn-quote-pay, .pn-quote-terms li { break-inside: avoid; }
 }
+
+/* ---------- customs: enlaces de pago (bloque 3) ---------- */
+.pn-links { display: flex; flex-direction: column; gap: 14px; margin: 14px 0 0; padding: 0; list-style: none; }
+.pn-link { display: flex; flex-direction: column; gap: 8px; padding-top: 12px; border-top: 1px solid var(--pn-line2); }
+.pn-link .pn-card-head { margin: 0; }
+.pn-link .pn-in { font-size: 12px; }

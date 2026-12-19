@@ -3,6 +3,7 @@
  * en modo demo, sin Supabase: nadie real, nada se guarda.
  */
 import type { CustomDetail, CustomerDetail, CustomerFacts, CustomSummary, Stage } from './domain';
+import type { PaymentLinkRow } from './payment-link';
 
 const day = 86_400_000;
 const at = (now: Date, daysAgo: number) => new Date(now.getTime() - daysAgo * day).toISOString();
@@ -122,4 +123,16 @@ export function demoCustomer(id: string, now: Date = new Date()): CustomerDetail
       : [],
     notes: lucia ? [{ id: 'n1', body: 'Compra siempre en la primera hora del drop. Pidió aviso si vuelve la camiseta en L.', created_at: at(now, 4), author: 'Albert' }] : [],
   };
+}
+
+/**
+ * Enlaces de pago de EJEMPLO (modo demo): uno vigente para la señal del «Look de alfombra roja», creado
+ * por Albert (el dueño de la demo). La URL no lleva a ningún sitio: es de ejemplo, no un enlace de Stripe.
+ */
+export function demoPaymentLinks(id: string, now: Date = new Date()): PaymentLinkRow[] {
+  if (id !== 'cu-alfombra') return [];
+  return [{
+    id: 'pl-ejemplo', kind: 'senal', amount_cents: 120000, url: 'https://buy.stripe.com/test_EJEMPLO', stripe_link_id: 'plink_EJEMPLO',
+    active: true, created_at: at(now, 2), created_by: 'Albert', deactivated_at: null, deactivated_by: null, paid_at: null, paid_cents: null,
+  }];
 }

@@ -2,7 +2,7 @@ import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from '@playwright/test';
 
 // Panel interno en modo demo (sin Supabase): datos de ejemplo del diseño, nada se guarda.
-const PAGES = ['/panel', '/panel/clientes', '/panel/clientes/c-lucia', '/panel/customs', '/panel/customs?vista=lista', '/panel/customs/cu-gira', '/panel/customs/cu-gira/presupuesto', '/panel/customs/cu-boda/presupuesto', '/panel/customs/cu-alfombra?fase=perdido', '/panel/customs/nuevo', '/panel/clientes/nuevo',
+const PAGES = ['/panel', '/panel/clientes', '/panel/clientes/c-lucia', '/panel/customs', '/panel/customs?vista=lista', '/panel/customs/cu-gira', '/panel/customs/cu-gira/presupuesto', '/panel/customs/cu-boda/presupuesto', '/panel/customs/cu-alfombra?fase=perdido', '/panel/customs/cu-alfombra', '/panel/customs/cu-alfombra?aviso=enlace_creado', '/panel/customs/cu-boda', '/panel/customs/cu-gira?error=enlace_live', '/panel/customs/nuevo', '/panel/clientes/nuevo',
   '/panel/pedidos', '/panel/pedidos?estado=sin-pagar', '/panel/pedidos/1042', '/panel/pedidos/1042?reembolsar=1', '/panel/pedidos/1040',
   '/panel/pedidos/etiquetas?ids=o-1045,o-1042', '/panel/no-existe',
   '/panel/market', '/panel/market?estado=draft', '/panel/market?estado=out', '/panel/market?ajustar=1', '/panel/market/nueva',
@@ -142,6 +142,35 @@ test('customs: sin precio no hay presupuesto (y no se ofrece imprimir)', async (
   await expect(page.getByRole('heading', { level: 1, name: 'Sin precio no hay presupuesto' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Guardar como PDF' })).toHaveCount(0);
   await expect(page.locator('article.pn-quote')).toHaveCount(0);
+});
+
+test('customs: enlace de pago de la señal; en demo no llama a Stripe, el vigente se copia y se puede desactivar', async ({ page, context }) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  await page.goto('/panel/customs/cu-alfombra');
+  const cobro = page.locator('section[aria-labelledby="cobro"]');
+  await expect(cobro.getByRole('heading', { level: 2, name: 'Cobro por enlace' })).toBeVisible();
+  await expect(cobro.getByText(/Toca cobrar: Señal · 1\.200 €/)).toBeVisible();
+  await expect(cobro).toContainText('No se manda ningún correo');
+  await expect(cobro).not.toContainText(/bizum/i);
+  const item = cobro.getByRole('listitem');
+  await expect(item).toContainText('Vigente');
+  await expect(item).toContainText('por Albert');
+  await expect(item.getByRole('textbox', { name: 'Enlace' })).toHaveValue('https://buy.stripe.com/test_EJEMPLO');
+  await item.getByRole('button', { name: 'Copiar enlace' }).click();
+  await expect(item.getByText('Copiado.')).toBeVisible();
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('https://buy.stripe.com/test_EJEMPLO');
+  await page.getByRole('button', { name: 'Enviar enlace de pago' }).click();
+  await expect(page.getByText('Modo demo: no se guarda nada.')).toBeVisible();
+  await page.locator('section[aria-labelledby="cobro"]').getByRole('button', { name: 'Desactivar' }).click();
+  await expect(page.getByText('Modo demo: no se guarda nada.')).toBeVisible();
+});
+
+test('customs: con la señal cobrada toca el pendiente; sin precio no hay enlace', async ({ page }) => {
+  await page.goto('/panel/customs/cu-gira');
+  await expect(page.locator('section[aria-labelledby="cobro"]').getByText(/Toca cobrar: Pago final · 725 €/)).toBeVisible();
+  await page.goto('/panel/customs/cu-boda');
+  await expect(page.getByText('Sin precio no hay enlace de pago.')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Enviar enlace de pago' })).toHaveCount(0);
 });
 
 test('la tienda sigue con su cabecera y robots no indexa el panel', async ({ page, request }) => {
