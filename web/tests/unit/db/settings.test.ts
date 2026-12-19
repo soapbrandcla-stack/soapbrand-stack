@@ -227,6 +227,33 @@ describe('equipo', () => {
     await expect(setRole(owner, 'tienda', second)).rejects.toThrow(/forbidden/);
   });
 
+  it('dos cambios del equipo a la vez (por SQL o por el panel) van uno detrás de otro: el trigger toma el cerrojo de los dueños', async () => {
+    const ownerLocks = async () => (await db.query<{ n: number }>(
+      `select count(*)::int as n from pg_locks where locktype = 'advisory' and granted and objid = (hashtext('staff_owners')::bigint & 4294967295)::oid`)).rows[0]!.n;
+    for (const sql of [`update public.staff set role = 'taller' where user_id = $1`, `update public.staff set active = false where user_id = $1`,
+      `delete from public.staff where user_id = $1`]) {
+      await db.exec('begin');
+      try {
+        await db.query(sql, [shop]);
+        expect(await ownerLocks(), sql).toBe(1);
+      } finally {
+        await db.exec('rollback');
+      }
+    }
+    // Cambiar solo el nombre no toca a los dueños: sin cerrojo.
+    await db.exec('begin');
+    await db.query(`update public.staff set name = 'Tienda 2' where user_id = $1`, [shop]);
+    expect(await ownerLocks()).toBe(0);
+    await db.exec('rollback');
+    // El panel toma el mismo cerrojo antes que las filas (mismo orden: sin bloqueos cruzados).
+    const fn = (await db.query<{ src: string }>(`select prosrc as src from pg_proc where proname = 'team_target'`)).rows[0]!.src;
+    expect(fn.indexOf("hashtext('staff_owners')")).toBeGreaterThan(-1);
+    expect(fn.indexOf("hashtext('staff_owners')")).toBeLessThan(fn.indexOf('for update'));
+    // Y la comprobación del trigger bloquea a los otros dueños activos (en REPEATABLE READ, un cambio cruzado falla en vez de pasar).
+    const trg = (await db.query<{ src: string }>(`select prosrc as src from pg_proc where proname = 'staff_keep_owner'`)).rows[0]!.src;
+    expect(trg).toMatch(/for update/);
+  });
+
   it('desactivar corta el acceso aunque tenga sesión; reactivar lo devuelve; todo auditado', async () => {
     expect(await setActive(shop, false)).toMatchObject({ active: false });
     await expect(one(shop, 'public.admin_content()')).rejects.toThrow(/forbidden/);

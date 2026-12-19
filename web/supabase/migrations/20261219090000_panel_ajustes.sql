@@ -197,12 +197,32 @@ $$;
 -- Equipo
 -- -----------------------------------------------------------------------------
 -- Nunca sin un dueño activo, venga el cambio de donde venga (panel o SQL).
+-- A prueba de carreras: antes de tocar ninguna fila, cada sentencia que cambia
+-- rol o activo (o borra) toma un cerrojo de transacción único (staff_owners),
+-- así que dos bajadas de dueños a la vez van una detrás de otra y la segunda ve
+-- (READ COMMITTED: instantánea nueva en cada consulta) que ya no queda otro
+-- dueño. Además, la comprobación bloquea las filas de los otros dueños activos:
+-- en REPEATABLE READ o SERIALIZABLE un cambio cruzado falla (serialización) en
+-- vez de pasar. team_target toma el mismo cerrojo antes que las filas: mismo
+-- orden siempre, sin bloqueos cruzados.
+create or replace function private.staff_owner_lock()
+returns trigger language plpgsql security definer set search_path = '' as $$
+begin
+  perform pg_advisory_xact_lock(hashtext('staff_owners'));
+  return null;
+end;
+$$;
+create trigger staff_owner_lock before update of role, active or delete on public.staff
+  for each statement execute function private.staff_owner_lock();
+
 create or replace function private.staff_keep_owner()
 returns trigger language plpgsql security definer set search_path = '' as $$
 begin
-  if old.role = 'dueno' and old.active and (tg_op = 'DELETE' or not (new.role = 'dueno' and new.active))
-     and not exists (select 1 from public.staff s where s.role = 'dueno' and s.active and s.user_id <> old.user_id) then
-    raise exception 'last_owner' using errcode = '22023';
+  if old.role = 'dueno' and old.active and (tg_op = 'DELETE' or not (new.role = 'dueno' and new.active)) then
+    perform 1 from public.staff s where s.role = 'dueno' and s.active and s.user_id <> old.user_id for update;
+    if not found then
+      raise exception 'last_owner' using errcode = '22023';
+    end if;
   end if;
   return case when tg_op = 'DELETE' then old else new end;
 end;
@@ -220,13 +240,15 @@ returns jsonb language sql stable security definer set search_path = '' as $$
 $$;
 
 -- Comprobaciones comunes de un cambio de rol o de activo (ya comprobado el rol
--- de quien actúa). Bloquea las filas de los dueños activos para que dos dueños
--- no se bajen el uno al otro a la vez y vuelve a mirar que quien actúa sigue siendo dueño.
+-- de quien actúa). Toma el cerrojo de los dueños (el mismo que el trigger) y
+-- bloquea sus filas para que dos dueños no se bajen el uno al otro a la vez, y
+-- vuelve a mirar que quien actúa sigue siendo dueño.
 create or replace function private.team_target(p_user uuid, p_leaves_owner boolean)
 returns public.staff language plpgsql security definer set search_path = '' as $$
 declare
   v_t public.staff;
 begin
+  perform pg_advisory_xact_lock(hashtext('staff_owners'));
   perform 1 from public.staff s where s.role = 'dueno' and s.active order by s.user_id for update;
   perform private.require_role(array['dueno']);
   select * into v_t from public.staff s where s.user_id = p_user for update;
@@ -426,6 +448,6 @@ revoke all on function public.shipping_rates_public() from service_role;
 grant execute on function public.shipping_rates_public() to anon;
 
 revoke all on function private.settings_spec(), private.setting_cents(text, integer), private.settings_view(), private.company(),
-  private.staff_keep_owner(), private.member_row(public.staff), private.team_target(uuid, boolean), private.invite_row(public.staff_invites),
+  private.staff_owner_lock(), private.staff_keep_owner(), private.member_row(public.staff), private.team_target(uuid, boolean), private.invite_row(public.staff_invites),
   private.my_confirmed_email()
   from public, anon, authenticated;
