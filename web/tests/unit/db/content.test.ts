@@ -27,6 +27,9 @@ const one = async <T,>(user: string | null, sql: string, params: unknown[] = [],
   (await asUser<{ r: T }>(db, user, `select ${sql} as r`, params, aal))[0]!.r;
 const save = (user: string | null, key: string, value: string, aal?: string) =>
   one<ContentRow>(user, 'public.admin_content_save($1, $2)', [key, value], aal);
+type Item = { key: string; value: string; expected?: string | null };
+const saveSection = (user: string | null, section: string, items: Item[], publishToo = false, aal?: string) =>
+  one<{ saved: number; published: number }>(user, 'public.admin_content_save_section($1, $2::jsonb, $3)', [section, JSON.stringify(items), publishToo], aal);
 const publish = (user: string | null, section: string, aal?: string) => one<number>(user, 'public.admin_content_publish($1)', [section], aal);
 const rows = (user: string = owner) => one<ContentRow[]>(user, 'public.admin_content()');
 const history = (section: string, user: string = owner) => one<HistoryEntry[]>(user, 'public.admin_content_history($1)', [section]);
@@ -183,6 +186,78 @@ describe('borrador, publicación e historial', () => {
   });
 });
 
+describe('formulario de una sección: guardar (todo o nada) y «Publicar cambios»', () => {
+  it('guarda los campos cambiados como borradores, cada uno con su rastro', async () => {
+    expect(await saveSection(shop, 'micro', [{ key: 'micro.404', value: ' Aquí  no hay nada. ', expected: null }, { key: 'micro.bolsa-vacia', value: 'Nada.', expected: null }]))
+      .toEqual({ saved: 2, published: 0 });
+    expect((await rows()).map((r) => [r.key, r.draft, r.published])).toEqual([['micro.404', 'Aquí no hay nada.', null], ['micro.bolsa-vacia', 'Nada.', null]]);
+    expect((await audit('content_draft')).map((a) => a.detail.clave)).toEqual(['micro.404', 'micro.bolsa-vacia']);
+    expect(await published()).toEqual({});
+  });
+
+  it('todo o nada: si un campo no vale, no se guarda ninguno ni queda rastro', async () => {
+    await expect(saveSection(shop, 'micro', [{ key: 'micro.404', value: 'Bien.' }, { key: 'micro.pago', value: '  ' }])).rejects.toThrow(/content_required/);
+    await expect(saveSection(shop, 'micro', [{ key: 'micro.404', value: 'Bien.' }, { key: 'micro.bolsa-vacia', value: '<b>x</b>' }])).rejects.toThrow(/content_html/);
+    expect(await rows()).toEqual([]);
+    expect(await audit('content_draft')).toEqual([]);
+  });
+
+  it('«Publicar cambios»: guarda lo escrito y publica la sección en la misma transacción', async () => {
+    await save(shop, 'micro.404', 'Borrador de antes.');
+    expect(await saveSection(owner, 'micro', [{ key: 'micro.bolsa-vacia', value: 'Nada.', expected: null }], true)).toEqual({ saved: 1, published: 2 });
+    expect(await published()).toEqual({ 'micro.404': 'Borrador de antes.', 'micro.bolsa-vacia': 'Nada.' });
+    expect((await rows()).every((r) => r.draft === null)).toBe(true);
+    expect((await audit('content_publish')).map((a) => a.detail.clave)).toEqual(['micro.404', 'micro.bolsa-vacia']);
+    // Sin nada escrito ni borradores: nada que publicar (y nada cambia).
+    await expect(saveSection(owner, 'micro', [], true)).rejects.toThrow(/nothing_to_publish/);
+    // Si lo escrito es lo que ya está en la web: se guarda (sin borrador) y no hay nada que publicar, sin error.
+    await save(shop, 'micro.404', 'Otro borrador.');
+    expect(await saveSection(owner, 'micro', [{ key: 'micro.404', value: 'Borrador de antes.', expected: 'Otro borrador.' }], true)).toEqual({ saved: 1, published: 0 });
+    expect((await rows()).find((r) => r.key === 'micro.404')).toMatchObject({ draft: null, published: 'Borrador de antes.' });
+  });
+
+  it('publicar desde el formulario solo toca su sección', async () => {
+    await save(shop, 'portada.boton', 'Ver el Market');
+    await saveSection(owner, 'micro', [{ key: 'micro.404', value: 'Aquí no hay nada.' }], true);
+    expect(await published()).toEqual({ 'micro.404': 'Aquí no hay nada.' });
+    expect((await rows()).find((r) => r.key === 'portada.boton')).toMatchObject({ draft: 'Ver el Market', published: null });
+  });
+
+  it('si alguien cambió el campo mientras se editaba (expected ya no coincide): content_conflict y no se guarda nada', async () => {
+    // A abrió la sección sin nada guardado; B guarda el 404; A guarda la bolsa y el 404.
+    await save(shop, 'micro.404', 'Lo de B.');
+    await expect(saveSection(owner, 'micro', [{ key: 'micro.bolsa-vacia', value: 'Nada.', expected: null }, { key: 'micro.404', value: 'Lo de A.', expected: null }], true))
+      .rejects.toThrow(/content_conflict/);
+    expect((await rows()).map((r) => [r.key, r.draft, r.published])).toEqual([['micro.404', 'Lo de B.', null]]);
+    expect(await audit('content_draft')).toHaveLength(1);
+    expect(await audit('content_publish')).toEqual([]);
+    // Con lo que hay ahora como «expected», sí.
+    expect(await saveSection(owner, 'micro', [{ key: 'micro.404', value: 'Lo de A.', expected: 'Lo de B.' }])).toEqual({ saved: 1, published: 0 });
+    // Lo publicado también cuenta como lo que había.
+    await publish(owner, 'micro');
+    await expect(saveSection(shop, 'micro', [{ key: 'micro.404', value: 'Otra.', expected: 'Lo de B.' }])).rejects.toThrow(/content_conflict/);
+    expect(await saveSection(shop, 'micro', [{ key: 'micro.404', value: 'Otra.', expected: 'Lo de A.' }])).toEqual({ saved: 1, published: 0 });
+  });
+
+  it('claves de otra sección, repetidas, del neón o sin texto: no', async () => {
+    const bad: [string, unknown][] = [
+      ['micro', [{ key: 'portada.boton', value: 'Ir' }]],
+      ['micro', [{ key: 'micro.404', value: 'a' }, { key: 'micro.404', value: 'b' }]],
+      ['portada', [{ key: 'portada.eslogan', value: 'Otro' }]],
+      ['micro', [{ key: 'micro.404' }]],
+      ['micro', [{ key: 'micro.404', value: 3 }]],
+      ['micro', ['micro.404']],
+      ['legal', []],
+      ['nada', []],
+    ];
+    for (const [section, items] of bad) {
+      await expect(one(owner, 'public.admin_content_save_section($1, $2::jsonb, false)', [section, JSON.stringify(items)]), JSON.stringify(items)).rejects.toThrow(/unknown_content/);
+    }
+    await expect(one(owner, 'public.admin_content_save_section($1, $2::jsonb, false)', ['micro', '{}'])).rejects.toThrow(/unknown_content/);
+    expect(await rows()).toEqual([]);
+  });
+});
+
 describe('lectura de la tienda', () => {
   it('site_texts_published: solo clave → texto publicado, sin quién ni ids', async () => {
     await save(shop, 'micro.404', 'Aquí no hay nada.');
@@ -211,6 +286,7 @@ describe('lectura de la tienda', () => {
 describe('permisos', () => {
   const WRITES: [string, string, () => unknown[]][] = [
     ['admin_content_save', 'public.admin_content_save($1, $2)', () => ['portada.boton', 'Ver el Market']],
+    ['admin_content_save_section', 'public.admin_content_save_section($1, $2::jsonb, true)', () => ['micro', JSON.stringify([{ key: 'micro.404', value: 'Otro' }])]],
     ['admin_content_publish', 'public.admin_content_publish($1)', () => ['portada']],
     ['admin_content_revert', 'public.admin_content_revert($1::bigint)', () => [1]],
   ];

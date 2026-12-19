@@ -35,7 +35,7 @@ const WORKSHOP = ['admin_workshop', 'admin_work_order', 'admin_workshop_options'
 // Finanzas es solo del dueño (spec general): ni la tienda ni el taller.
 const FINANCE = ['admin_finance', 'admin_expenses', 'admin_expense_save', 'admin_expense_delete', 'admin_finance_export'];
 // Contenido web es del dueño y de la tienda (spec general); el taller no.
-const CONTENT = ['admin_content', 'admin_content_history', 'admin_content_save', 'admin_content_publish', 'admin_content_revert'];
+const CONTENT = ['admin_content', 'admin_content_history', 'admin_content_save', 'admin_content_save_section', 'admin_content_publish', 'admin_content_revert'];
 
 describe('permisos de las funciones admin_*', () => {
   it('encuentra todas las funciones del panel', () => {

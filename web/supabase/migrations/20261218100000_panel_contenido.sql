@@ -6,6 +6,10 @@
 --     de cada uno. Sin fila o sin publicar, la tienda pinta el texto del código.
 --   - admin_content / admin_content_history: leer (dueño y tienda, aal2).
 --   - admin_content_save: guarda el BORRADOR de un campo.
+--   - admin_content_save_section: guarda de una vez (todo o nada) los campos
+--     cambiados de una sección, comprueba que nadie los cambió mientras se
+--     editaban y, si se pide, publica la sección en la misma transacción
+--     («Publicar cambios» del panel guarda lo escrito y publica).
 --   - admin_content_publish: publica todos los borradores de UNA sección.
 --   - admin_content_revert: «Volver a esta versión» (crea un borrador).
 --     Cada escritura deja en private.audit la clave, el antes y el después (el
@@ -197,19 +201,15 @@ begin
 end;
 $$;
 
--- Publica de una vez todos los borradores de la sección (y solo de esa). Cada
--- borrador se vuelve a comprobar. Devuelve cuántos textos se han publicado.
-create or replace function public.admin_content_publish(p_section text)
+-- Publica todos los borradores de la sección (y solo de esa), ya comprobado el
+-- rol y la sección. Cada borrador se vuelve a comprobar. Devuelve cuántos.
+create or replace function private.content_publish_section(p_section text)
 returns integer language plpgsql security definer set search_path = '' as $$
 declare
   v_t public.site_texts;
   v_value text;
   v_n integer := 0;
 begin
-  perform private.require_role(array['dueno', 'tienda']);
-  if p_section is null or not exists (select 1 from private.content_spec() s where s.section = p_section) then
-    raise exception 'unknown_content' using errcode = '22023';
-  end if;
   for v_t in
     select t.* from public.site_texts t
     where t.draft is not null and t.key in (select c.key from private.content_spec() c where c.section = p_section)
@@ -223,10 +223,76 @@ begin
     perform private.log('content_publish', v_t.id, jsonb_build_object('clave', v_t.key, 'antes', v_t.published, 'despues', v_value));
     v_n := v_n + 1;
   end loop;
+  return v_n;
+end;
+$$;
+
+-- Publica de una vez todos los borradores de la sección (y solo de esa).
+-- Devuelve cuántos textos se han publicado.
+create or replace function public.admin_content_publish(p_section text)
+returns integer language plpgsql security definer set search_path = '' as $$
+declare
+  v_n integer;
+begin
+  perform private.require_role(array['dueno', 'tienda']);
+  if p_section is null or not exists (select 1 from private.content_spec() s where s.section = p_section) then
+    raise exception 'unknown_content' using errcode = '22023';
+  end if;
+  v_n := private.content_publish_section(p_section);
   if v_n = 0 then
     raise exception 'nothing_to_publish' using errcode = '22023';
   end if;
   return v_n;
+end;
+$$;
+
+-- El formulario de una sección: guarda como borrador los campos cambiados, todo
+-- o nada (una función = una transacción), y con p_publish publica después la
+-- sección entera. p_items = [{"key", "value", "expected"}]: «expected» es lo que
+-- había guardado (borrador o, si no, publicado; null = nada, el texto del
+-- código) cuando se abrió la caja. Si ya no coincide, alguien lo cambió
+-- mientras se editaba: content_conflict y no se guarda nada (sin «expected»,
+-- no se comprueba). Devuelve {"saved": n, "published": m}; con p_publish y
+-- nada guardado ni publicado, nothing_to_publish.
+create or replace function public.admin_content_save_section(p_section text, p_items jsonb, p_publish boolean default false)
+returns jsonb language plpgsql security definer set search_path = '' as $$
+declare
+  v_item jsonb;
+  v_key text;
+  v_old public.site_texts;
+  v_seen text[] := '{}';
+  v_saved integer := 0;
+  v_published integer := 0;
+begin
+  perform private.require_role(array['dueno', 'tienda']);
+  if p_section is null or not exists (select 1 from private.content_spec() s where s.section = p_section)
+     or p_items is null or jsonb_typeof(p_items) <> 'array' then
+    raise exception 'unknown_content' using errcode = '22023';
+  end if;
+  for v_item in select e from jsonb_array_elements(p_items) e loop
+    v_key := case when jsonb_typeof(v_item) = 'object' then v_item ->> 'key' end;
+    if v_key is null or v_key = any (v_seen)
+       or not exists (select 1 from private.content_spec() s where s.key = v_key and s.section = p_section)
+       or jsonb_typeof(v_item -> 'value') is distinct from 'string' then
+      raise exception 'unknown_content' using errcode = '22023';
+    end if;
+    v_seen := v_seen || v_key;
+    if v_item ? 'expected' then
+      select * into v_old from public.site_texts t where t.key = v_key for update;
+      if coalesce(v_old.draft, v_old.published) is distinct from (v_item ->> 'expected') then
+        raise exception 'content_conflict' using errcode = '22023';
+      end if;
+    end if;
+    perform private.content_set_draft(v_key, v_item ->> 'value', 'content_draft');
+    v_saved := v_saved + 1;
+  end loop;
+  if p_publish then
+    v_published := private.content_publish_section(p_section);
+    if v_saved = 0 and v_published = 0 then
+      raise exception 'nothing_to_publish' using errcode = '22023';
+    end if;
+  end if;
+  return jsonb_build_object('saved', v_saved, 'published', v_published);
 end;
 $$;
 
@@ -267,10 +333,11 @@ alter table public.site_texts enable row level security;
 revoke all on public.site_texts from public, anon, authenticated;
 
 revoke all on function public.admin_content(), public.admin_content_history(text), public.admin_content_save(text, text),
-  public.admin_content_publish(text), public.admin_content_revert(bigint), public.site_texts_published()
+  public.admin_content_publish(text), public.admin_content_save_section(text, jsonb, boolean), public.admin_content_revert(bigint),
+  public.site_texts_published()
   from public, anon, authenticated;
 grant execute on function public.admin_content(), public.admin_content_history(text), public.admin_content_save(text, text),
-  public.admin_content_publish(text), public.admin_content_revert(bigint)
+  public.admin_content_publish(text), public.admin_content_save_section(text, jsonb, boolean), public.admin_content_revert(bigint)
   to authenticated;
 -- La tienda lee en el servidor con la clave pública (rol anon), como el catálogo
 -- (src/modules/catalog/supabase-source.ts). Basta con eso: lo que devuelve ya es
@@ -281,5 +348,6 @@ grant execute on function public.site_texts_published() to anon, service_role;
 -- private.content_known la usa la restricción de la tabla (se evalúa con los
 -- permisos de quien escribe: siempre funciones security definer).
 revoke all on function private.content_spec(), private.content_known(text), private.content_clean(text, boolean),
-  private.content_check(text, text), private.content_row(public.site_texts), private.content_set_draft(text, text, text, jsonb)
+  private.content_check(text, text), private.content_row(public.site_texts), private.content_set_draft(text, text, text, jsonb),
+  private.content_publish_section(text)
   from public, anon, authenticated;
