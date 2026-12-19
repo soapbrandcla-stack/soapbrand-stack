@@ -17,7 +17,10 @@ const PAGES = ['/panel', '/panel/clientes', '/panel/clientes/c-lucia', '/panel/c
   '/panel/contenido?seccion=micro', '/panel/contenido?seccion=legal', '/panel/contenido?seccion=micro&error=content_required&campo=micro.pago',
   '/panel/contenido?seccion=portada&aviso=borrador_guardado', '/panel/contenido/historial', '/panel/contenido/historial?seccion=legal',
   '/panel/contenido/vista-previa', '/panel/contenido/vista-previa?seccion=micro', '/panel/contenido/vista-previa?seccion=colecciones',
-  '/panel/contenido/vista-previa?seccion=customs', '/panel/contenido/vista-previa?seccion=bio'];
+  '/panel/contenido/vista-previa?seccion=customs', '/panel/contenido/vista-previa?seccion=bio',
+  '/panel/ajustes', '/panel/ajustes?invitar=1', '/panel/ajustes?persona=p-tienda', '/panel/ajustes?persona=p-albert', '/panel/ajustes?aviso=rol_cambiado',
+  '/panel/ajustes?error=settings_range&campo=balearesCents', '/panel/ajustes?invitar=1&error=invalid_invite&campo=email',
+  '/panel/ajustes?error=invalid_company&campo=taxId', '/panel/ajustes?error=last_owner'];
 
 for (const path of PAGES) {
   test(`panel ${path}: carga sin la cabecera de la tienda y sin fallos graves de accesibilidad`, async ({ page }) => {
@@ -72,7 +75,9 @@ test('móvil: el título de Inicio se ve sin hacer scroll y el menú se abre con
   await expect(page.getByRole('link', { name: /^Clientes/ })).toBeHidden();
   await menu.click();
   await expect(menu).toHaveAttribute('aria-expanded', 'true');
-  await expect(page.getByText(/^Pronto:/)).toBeVisible();
+  // Ya están todas las secciones: ni «Pronto: …» ni «(pronto)»; Ajustes, a la vista del dueño.
+  await expect(page.getByText(/^Pronto:/)).toHaveCount(0);
+  await expect(page.getByRole('link', { name: 'Ajustes' })).toBeVisible();
   await page.getByRole('link', { name: /^Clientes/ }).click();
   await expect(page.getByRole('heading', { level: 1, name: 'Clientes' })).toBeVisible();
   await expect(menu).toHaveAttribute('aria-expanded', 'false');
@@ -580,4 +585,105 @@ test('la tienda sigue mostrando sus textos de siempre en la demo', async ({ page
   const r = await page.goto('/no-existe-esta-pagina');
   expect(r?.status()).toBe(404);
   await expect(page.getByText('Esa página no existe o su drop todavía no se ha anunciado.')).toBeVisible();
+});
+
+test('ajustes: equipo, qué ve cada rol (desde roles.ts), cobros sin Bizum y envíos del canvas', async ({ page, isMobile }) => {
+  await page.goto('/panel/ajustes');
+  await expect(page.getByRole('heading', { level: 1, name: 'Ajustes y equipo' })).toBeVisible();
+  await expect(page.getByText('Control · solo dueño')).toBeVisible();
+  await expect(page.getByText('Quién entra, qué puede tocar y cómo se cobra y se envía.')).toBeVisible();
+  // El menú ya no dice «pronto» y lleva aquí.
+  if (isMobile) await page.getByRole('button', { name: 'Menú' }).click();
+  await expect(page.getByRole('navigation', { name: 'Panel' }).getByRole('link', { name: 'Ajustes' })).toHaveAttribute('aria-current', 'page');
+  await expect(page.getByText('(pronto)')).toHaveCount(0);
+
+  const equipo = page.getByRole('table').first();
+  await expect(equipo.getByRole('rowheader', { name: /Albert/ })).toBeVisible();
+  await expect(equipo.getByRole('row', { name: /Albert/ })).toContainText('Dueño');
+  await expect(equipo.getByRole('row', { name: /Albert/ })).toContainText('Activo');
+  await expect(equipo.getByRole('row', { name: /Taller/ })).toContainText('Pendiente');
+  await expect(equipo.getByText('[Persona]')).toHaveCount(2);
+
+  // Tienda y taller no ven Ajustes ni Finanzas; Tienda no ve el Taller (spec, aunque el canvas diga «Ver»).
+  const roles = page.locator('table').nth(1);
+  const cells = async (row: string) => (await roles.getByRole('row', { name: new RegExp(`^${row}`) }).getByRole('cell').allTextContents()).map((t) => t.trim());
+  expect(await cells('Finanzas y ajustes')).toEqual(['Sí', '—', '—']);
+  expect(await cells('Taller')).toEqual(['Sí', '—', 'Sí']);
+  expect(await cells('Pedidos, Market, drops')).toEqual(['Sí', 'Sí', 'Ver']);
+  expect(await cells('Reembolsos')).toEqual(['Sí', 'Pedir', '—']);
+  expect(await cells('Clientes y customs')).toEqual(['Sí', 'Sí', '—']);
+
+  // Cobros: sin clave en las pruebas, «Sin configurar»; métodos del checkout y nunca Bizum.
+  await expect(page.getByText('Sin configurar')).toBeVisible();
+  await expect(page.getByText('Tarjeta y Link')).toBeVisible();
+  await expect(page.getByText('PayPal', { exact: true })).toBeVisible();
+  await expect(page.getByText(/bizum/i)).toHaveCount(0);
+  expect(await page.content()).not.toMatch(/bizum/i);
+  await expect(page.getByText('Las claves viven en Vercel, nunca aquí. Pasar a modo real lo hace el dueño.')).toBeVisible();
+
+  // Envíos y taller con los importes de siempre.
+  await expect(page.getByRole('textbox', { name: 'Península' })).toHaveValue('4,90 €');
+  await expect(page.getByRole('textbox', { name: 'Gratis desde' })).toHaveValue('100 €');
+  await expect(page.getByRole('textbox', { name: 'Baleares' })).toHaveValue('7,90 €');
+  await expect(page.getByRole('textbox', { name: 'Tarifa de taller' })).toHaveValue('12 €/h');
+  await expect(page.getByText('Canarias, Ceuta y Melilla: sin envío por ahora. La tarifa de taller alimenta los márgenes de piezas y customs.')).toBeVisible();
+
+  // Datos de empresa: vacíos en la demo (no se inventan) y nunca en la tienda.
+  await expect(page.getByRole('textbox', { name: 'NIF' })).toHaveValue('');
+  await expect(page.getByText('TODO-MATERIAL: faltan los datos de empresa.')).toBeVisible();
+});
+
+test('ajustes: invitar, cambiar a alguien y guardar avisan en la demo (no se guarda ni se envía nada)', async ({ page }) => {
+  await page.goto('/panel/ajustes');
+  await page.getByRole('link', { name: 'Invitar' }).click();
+  await expect(page.getByRole('heading', { level: 3, name: 'Invitar a alguien' })).toBeVisible();
+  await expect(page.getByText(/No se manda ningún correo/)).toContainText('Entra en /panel/acceso con este correo y activa el código de app.');
+  await page.getByRole('textbox', { name: 'Correo', exact: true }).fill('nueva@example.com');
+  await page.getByRole('textbox', { name: 'Nombre' }).fill('Prueba');
+  await page.getByRole('combobox', { name: 'Rol' }).selectOption('taller');
+  await page.getByRole('button', { name: 'Crear invitación' }).click();
+  await expect(page.getByText('Modo demo: no se guarda nada.')).toBeVisible();
+  await expect(page.getByRole('heading', { level: 3, name: 'Invitar a alguien' })).toBeVisible();
+
+  await page.goto('/panel/ajustes');
+  await page.getByRole('link', { name: 'Cambiar rol o acceso: [Persona], Tienda' }).click();
+  await expect(page.getByRole('heading', { level: 3, name: '[Persona] · Tienda' })).toBeVisible();
+  await page.getByRole('button', { name: 'Desactivar' }).click();
+  await expect(page.getByText('Modo demo: no se guarda nada.')).toBeVisible();
+
+  // En tu propia fila no hay nada que cambiar.
+  await page.goto('/panel/ajustes?persona=p-albert');
+  await expect(page.getByText('Es tu fila: tu rol y tu acceso los cambia otro dueño.')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Desactivar' })).toHaveCount(0);
+
+  await page.goto('/panel/ajustes');
+  await page.getByRole('textbox', { name: 'Península' }).fill('5,50 €');
+  await page.getByRole('button', { name: 'Guardar envíos y tarifa' }).click();
+  await expect(page.getByText('Modo demo: no se guarda nada.')).toBeVisible();
+  await expect(page.getByRole('textbox', { name: 'Península' })).toHaveValue('4,90 €');
+  await page.getByRole('button', { name: 'Guardar datos de empresa' }).click();
+  await expect(page.getByText('Modo demo: no se guarda nada.')).toBeVisible();
+});
+
+test('ajustes: un importe fuera de límites marca su caja y explica los límites', async ({ page }) => {
+  await page.goto('/panel/ajustes?error=settings_range&campo=balearesCents');
+  await expect(page.getByRole('alert').first()).toContainText('Fuera de límites');
+  await expect(page.getByRole('textbox', { name: 'Baleares' })).toHaveAttribute('aria-invalid', 'true');
+  await expect(page.getByRole('textbox', { name: 'Península' })).not.toHaveAttribute('aria-invalid', 'true');
+});
+
+test('ajustes en móvil: nada se sale de la pantalla', async ({ page, isMobile }) => {
+  test.skip(!isMobile, 'solo en móvil');
+  for (const path of ['/panel/ajustes', '/panel/ajustes?invitar=1', '/panel/ajustes?persona=p-tienda']) {
+    await page.goto(path);
+    const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+    expect(overflow, path).toBeLessThanOrEqual(0);
+  }
+});
+
+test('la tienda enseña el envío de siempre sin Supabase (bolsa, ficha y legal de envíos)', async ({ page }) => {
+  await page.goto('/legal/envios');
+  await expect(page.getByText('Península: 48–72 h laborables, 4,90 € (gratis desde 100 €). Baleares: 3–5 días, 7,90 €.')).toBeVisible();
+  await page.goto('/p/tee-pompa-repeat');
+  await expect(page.getByText(/Envío en 48–72 h a la península por 4,90 €, gratis desde 100 €\./)).toBeVisible();
 });

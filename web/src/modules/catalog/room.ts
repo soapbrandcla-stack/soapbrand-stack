@@ -1,5 +1,6 @@
 /* Lo que la lavandería pixel necesita del catálogo (GET /api/room). */
 import { ARTWORK_KIND_LABEL, stockLabel, variantLabel, type ArtworkKind, type DropPhase, type PatternSpec, type SupportCategory } from './domain';
+import type { ShippingRates } from '@/modules/checkout/quote';
 import type { CatalogView } from './view';
 
 export type RoomSprite = 'hoodie' | 'tee' | 'beanie' | 'print' | 'fabric' | 'scarf';
@@ -20,7 +21,13 @@ export type RoomItem = {
 };
 export type RoomWasher = { number: string; name: string; slug: string; phase: DropPhase; href: string; opensAt: string | null; copy: string };
 export type RoomArtwork = { slug: string; name: string; kind: ArtworkKind; kindLabel: string; href: string; pattern: PatternSpec; story: string };
-export type RoomData = { washers: RoomWasher[]; items: RoomItem[]; artworks: RoomArtwork[] };
+/** Tarifas de envío para los textos de la sala (las de Ajustes, como en la tienda). */
+export type RoomShipping = { peninsulaCents: number; freeFromCents: number | null; balearesCents: number };
+export type RoomData = { washers: RoomWasher[]; items: RoomItem[]; artworks: RoomArtwork[]; shipping?: RoomShipping };
+
+export const roomShipping = (r: ShippingRates): RoomShipping => ({
+  peninsulaCents: r.peninsula.priceCents, freeFromCents: r.peninsula.freeFromCents, balearesCents: r.baleares.priceCents,
+});
 
 export function roomData(view: CatalogView): RoomData {
   const washers = view.visibleDrops().filter((d) => view.phaseOf(d) !== 'archivo').slice(0, ROOM_WASHERS).map((d) => ({

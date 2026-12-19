@@ -1,8 +1,16 @@
 import { CONTACTO } from '@/data/expediente';
 import { notFound } from 'next/navigation';
+import { formatEuros } from '@/lib/money';
+import type { ShippingRates } from '@/modules/checkout/quote';
+import { shopShipping } from '@/modules/settings/shop';
+
+// El primer párrafo de «Envíos» lleva los importes de Ajustes (los que cobra el checkout).
+const SHIPPING_LINE = '{envio}';
+const shippingLine = (r: ShippingRates) =>
+  `Península: 48–72 h laborables, ${formatEuros(r.peninsula.priceCents)} (gratis desde ${formatEuros(r.peninsula.freeFromCents!)}). Baleares: 3–5 días, ${formatEuros(r.baleares.priceCents)}.`;
 
 const DOCS: Record<string, [string, string[]]> = {
-  envios: ['Envíos', ['Península: 48–72 h laborables, 4,90 € (gratis desde 100 €). Baleares: 3–5 días, 7,90 €.', 'Las láminas viajan en tubo rígido y la tela, enrollada.', 'De momento no enviamos a Canarias, Ceuta ni Melilla.']],
+  envios: ['Envíos', [SHIPPING_LINE, 'Las láminas viajan en tubo rígido y la tela, enrollada.', 'De momento no enviamos a Canarias, Ceuta ni Melilla.']],
   devoluciones: ['Devoluciones', ['Tienes 14 días naturales desde la entrega para desistir de la compra, sin dar motivos.', 'La tela cortada a medida y las piezas personalizadas no admiten desistimiento.']],
   condiciones: ['Condiciones de venta', ['Precios en euros con IVA incluido. El contrato se perfecciona con la confirmación del pago.']],
   privacidad: ['Privacidad', [
@@ -33,10 +41,12 @@ export async function generateMetadata({ params }: { params: Promise<{ doc: stri
 export default async function Legal({ params }: { params: Promise<{ doc: string }> }) {
   const d = DOCS[(await params).doc];
   if (!d) notFound();
+  const rates = d[1].includes(SHIPPING_LINE) ? await shopShipping() : null;
+  const paragraphs = rates ? d[1].map((t) => (t === SHIPPING_LINE ? shippingLine(rates) : t)) : d[1];
   return (
     <div className="tk-sheet">
       <h1>{d[0]}</h1>
-      {d[1].map((t) => <p key={t}>{t}</p>)}
+      {paragraphs.map((t) => <p key={t}>{t}</p>)}
       <p className="tk-note">Texto provisional. Debe revisarlo un profesional antes de vender: es obligatorio en España.</p>
     </div>
   );

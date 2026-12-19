@@ -21,3 +21,9 @@ export const ACCESS: Record<Section, Role[]> = {
 };
 
 export const canSee = (role: Role, s: Section) => ACCESS[s].includes(role);
+
+/** Secciones que un rol ve pero no cambia (spec: el taller solo VE los pedidos). */
+export const READ_ONLY: Partial<Record<Section, Role[]>> = { pedidos: ['taller'] };
+
+/** Reembolsos (spec): el dueño los hace, la tienda los pide y el taller, nada. */
+export const REFUNDS: Record<Role, 'hace' | 'pide' | null> = { dueno: 'hace', tienda: 'pide', taller: null };

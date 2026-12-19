@@ -82,8 +82,11 @@ test('las piezas sin foto real enseñan «Foto pendiente», nunca el mockup pixe
   await expect(page.locator('svg[shape-rendering="crispEdges"]')).toHaveCount(0);
   await page.goto('/market');
   await page.getByRole('link', { name: /^La quiero:/ }).first().click();
-  await expect(page.getByRole('img', { name: /^Foto pendiente: / }).first()).toBeVisible();
-  await expect(page.locator('svg[shape-rendering="crispEdges"]')).toHaveCount(0);
+  // Esperar a la ficha (antes, la comprobación podía pasar todavía en /market). En la ficha, la muestra del arte
+  // (ArtSwatch, junto a «El arte de esta pieza es…») sí es pixel a propósito; las fotos de la pieza, nunca.
+  await expect(page).toHaveURL(/\/p\//);
+  await expect(page.locator('.tk-photos').getByRole('img', { name: /^Foto pendiente: / })).toBeVisible();
+  await expect(page.locator('.tk-photos svg[shape-rendering="crispEdges"]')).toHaveCount(0);
 });
 
 // Revisión I-4 y M-5: una foto real (next/image con su ancho y alto reales) ocupa la misma caja 4:5 que «Foto pendiente»,

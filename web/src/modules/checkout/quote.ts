@@ -1,13 +1,20 @@
 /*
  * Zonas y presupuesto de la bolsa. La base repite estas reglas al crear el
- * pedido (private.shipping_cents en la migración): lo que se cobra lo decide
- * ella; esto solo sirve para enseñar el total antes de pagar.
+ * pedido (private.shipping_cents, que lee los importes de Ajustes en settings):
+ * lo que se cobra lo decide ella; esto solo sirve para enseñar el total antes
+ * de pagar. Las páginas pasan las tarifas configuradas (settings/shop.ts).
  */
 import type { CartLine } from './cart';
 
 export type ShippingZone = 'peninsula' | 'baleares';
 
-export const SHIPPING_RATES: Record<ShippingZone, { label: string; priceCents: number; freeFromCents: number | null }> = {
+export type ShippingRates = Record<ShippingZone, { label: string; priceCents: number; freeFromCents: number | null }>;
+
+/**
+ * Tarifas de siempre. Con Supabase, las del panel (Ajustes · Envíos y taller,
+ * settings) las sustituyen: ver rateTable en src/modules/settings/domain.ts.
+ */
+export const SHIPPING_RATES: ShippingRates = {
   peninsula: { label: 'Península', priceCents: 490, freeFromCents: 10000 },
   baleares: { label: 'Illes Balears', priceCents: 790, freeFromCents: null },
 };
@@ -26,8 +33,8 @@ export function shippingZone(postalCode: string): ShippingZone | null {
   return 'peninsula';
 }
 
-export function shippingCents(zone: ShippingZone, itemsCents: number): number {
-  const rate = SHIPPING_RATES[zone];
+export function shippingCents(zone: ShippingZone, itemsCents: number, rates: ShippingRates = SHIPPING_RATES): number {
+  const rate = rates[zone];
   return rate.freeFromCents !== null && itemsCents >= rate.freeFromCents ? 0 : rate.priceCents;
 }
 
@@ -42,6 +49,7 @@ export function quote(
   lines: readonly CartLine[],
   variants: ReadonlyMap<string, { priceCents: number }>,
   zone: ShippingZone | null,
+  rates: ShippingRates = SHIPPING_RATES,
 ): Quote {
   const priced = lines.map((l) => {
     const v = variants.get(l.variantId);
@@ -49,6 +57,6 @@ export function quote(
     return { ...l, unitCents: v.priceCents, lineCents: v.priceCents * l.quantity };
   });
   const itemsCents = priced.reduce((s, l) => s + l.lineCents, 0);
-  const ship = zone ? shippingCents(zone, itemsCents) : null;
+  const ship = zone ? shippingCents(zone, itemsCents, rates) : null;
   return { lines: priced, itemsCents, shippingCents: ship, totalCents: itemsCents + (ship ?? 0) };
 }

@@ -11,10 +11,16 @@ import { seedSql } from '@/data/seed-sql';
 const DIR = new URL('../../../supabase/migrations/', import.meta.url);
 const MIGRATIONS = readdirSync(DIR).filter((f) => f.endsWith('.sql')).sort().map((f) => readFileSync(new URL(f, DIR), 'utf8'));
 
-// Lo mínimo de Supabase Auth: auth.users, auth.uid() y auth.jwt() leen los claims de la sesión.
+// Lo mínimo de Supabase Auth: auth.users, auth.mfa_factors (con los mismos tipos
+// enumerados que Supabase), auth.uid() y auth.jwt() leen los claims de la sesión.
 const AUTH_STUB = `
   create schema auth;
-  create table auth.users (id uuid primary key, email text);
+  create table auth.users (id uuid primary key, email text, email_confirmed_at timestamptz);
+  create type auth.factor_type as enum ('totp', 'webauthn', 'phone');
+  create type auth.factor_status as enum ('unverified', 'verified');
+  create table auth.mfa_factors (id uuid primary key default gen_random_uuid(), user_id uuid not null references auth.users (id) on delete cascade,
+    friendly_name text, factor_type auth.factor_type not null, status auth.factor_status not null, secret text,
+    created_at timestamptz not null default now(), updated_at timestamptz not null default now());
   create function auth.jwt() returns jsonb language sql stable as
     $$ select coalesce(nullif(current_setting('request.jwt.claims', true), ''), '{}')::jsonb $$;
   create function auth.uid() returns uuid language sql stable as
@@ -76,6 +82,18 @@ export async function addStaff(db: PGlite, role: 'dueno' | 'tienda' | 'taller', 
   await db.query('insert into auth.users (id, email) values ($1, $2)', [id, `${name}@soapbrxnd.test`]);
   await db.query('insert into public.staff (user_id, name, role) values ($1, $2, $3)', [id, name, role]);
   return id;
+}
+
+/** Alguien con cuenta en Auth (correo confirmado) que aún no es del equipo; devuelve su id. */
+export async function addUser(db: PGlite, email: string, confirmed = true): Promise<string> {
+  const id = randomUUID();
+  await db.query('insert into auth.users (id, email, email_confirmed_at) values ($1, $2, $3)', [id, email, confirmed ? new Date().toISOString() : null]);
+  return id;
+}
+
+/** Un factor de MFA (por defecto, app TOTP verificada). */
+export async function addFactor(db: PGlite, user: string, status: 'verified' | 'unverified' = 'verified', type: 'totp' | 'webauthn' | 'phone' = 'totp'): Promise<void> {
+  await db.query(`insert into auth.mfa_factors (user_id, factor_type, status, secret) values ($1, $2::auth.factor_type, $3::auth.factor_status, 'SECRETO')`, [user, type, status]);
 }
 
 export const CONTACT = {

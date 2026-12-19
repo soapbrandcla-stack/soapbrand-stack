@@ -1,5 +1,6 @@
 import { CONTENT_ERROR_TEXT } from '@/modules/content/domain';
 import { MOVE_ERROR_TEXT } from '@/modules/crm/domain';
+import { SETTINGS_ERROR_TEXT } from '@/modules/settings/domain';
 
 const AVISOS: Record<string, string> = {
   demo: MOVE_ERROR_TEXT.demo,
@@ -49,6 +50,14 @@ const AVISOS: Record<string, string> = {
   contenido_publicado: 'Cambios publicados: ya salen en la web.',
   ya_publicado: 'La web ya tenía esos textos: no había nada que publicar.',
   version_borrador: 'Esa versión es ahora el borrador. Revísala y publica para que salga en la web.',
+  ajustes_guardados: 'Envíos y tarifa de taller guardados. La tienda y el checkout ya cobran los nuevos importes.',
+  empresa_guardada: 'Datos de empresa guardados. Solo se usan en documentos internos: la tienda no los enseña.',
+  invitacion: 'Invitación creada. No se ha enviado ningún correo: pásale el texto de abajo a mano.',
+  invitacion_sin_cuenta: 'Invitación creada (no se ha enviado ningún correo), pero no se ha podido preparar su cuenta de acceso. Créala en Supabase → Authentication → Users → «Add user» con ese correo, sin enviar invitación, y pásale el texto de abajo.',
+  invitacion_revocada: 'Invitación revocada: ese correo ya no puede entrar en el equipo.',
+  rol_cambiado: 'Rol cambiado. Lo nota en su siguiente clic.',
+  desactivado: 'Desactivado: ya no entra en el panel, aunque tenga la sesión abierta.',
+  reactivado: 'Reactivado: vuelve a entrar con su correo y su código de app.',
 };
 
 const ERRORES: Record<string, string> = {
@@ -167,6 +176,8 @@ const ERRORES: Record<string, string> = {
   confirmar_borrar_gasto: 'Para borrar el gasto, marca la casilla de confirmación.',
   // Contenido web
   ...CONTENT_ERROR_TEXT,
+  // Ajustes y equipo
+  ...SETTINGS_ERROR_TEXT,
   error: 'No se ha podido guardar. Inténtalo otra vez; si sigue, avisa.',
 };
 

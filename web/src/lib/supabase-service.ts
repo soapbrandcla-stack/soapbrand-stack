@@ -4,6 +4,9 @@
  */
 import { createClient } from '@supabase/supabase-js';
 
+// No está el paquete server-only: el mismo cerrojo a mano. En el navegador, ni cargar.
+if (typeof window !== 'undefined') throw new Error('supabase-service.ts: solo en el servidor');
+
 export class RpcError extends Error {}
 
 export async function serviceRpc<T = unknown>(fn: string, args: Record<string, unknown> = {}): Promise<T> {

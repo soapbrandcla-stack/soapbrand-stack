@@ -1,5 +1,5 @@
 /* Reglas puras de la sala (sin DOM): caminos, teclas, Daniel, bolsa y hora del día. */
-import type { RoomData, RoomItem, RoomWasher } from '@/modules/catalog/room';
+import type { RoomData, RoomItem, RoomShipping, RoomWasher } from '@/modules/catalog/room';
 
 export type Tile = [number, number];
 export type Free = (x: number, y: number) => boolean;
@@ -129,13 +129,25 @@ const stockLine = (i: RoomItem) => {
   return `${i.name}: ${euro(i.priceCents)}. ${i.stockLabel === 'EN STOCK' ? 'Hay stock' : i.stockLabel.toLowerCase().replace(/^./, (c) => c.toUpperCase())}${sizes.length > 1 ? ' en ' + sizes.join(', ') : ''}.`;
 };
 
-export function danielReply(q: string, data: Pick<RoomData, 'washers' | 'items'>, pick: (n: number) => number = (n) => Math.floor(Math.random() * n)): DanielReply {
+/** Envíos con las tarifas de Ajustes (llegan con /api/room). Sin ellas, sin importes: nunca unos que no toquen. */
+export function shippingLine(s?: RoomShipping): string {
+  if (!s) return 'Península en 48–72 h; también enviamos a Baleares. El importe del envío lo ves en la bolsa antes de pagar.';
+  return `Península en 48–72 h (${euro(s.peninsulaCents)}${s.freeFromCents !== null ? `, gratis desde ${euro(s.freeFromCents)}` : ''}). Baleares, ${euro(s.balearesCents)}.`;
+}
+
+/** El texto del panel «ENVÍOS» de la sala. */
+export function shippingPage(s?: RoomShipping): string {
+  if (!s) return 'Península: 48–72 h. También enviamos a Baleares. El importe del envío, en la bolsa antes de pagar.';
+  return `Península: 48–72 h, ${euro(s.peninsulaCents)}${s.freeFromCents !== null ? ` (gratis desde ${euro(s.freeFromCents)})` : ''}. Baleares: ${euro(s.balearesCents)}.`;
+}
+
+export function danielReply(q: string, data: Pick<RoomData, 'washers' | 'items' | 'shipping'>, pick: (n: number) => number = (n) => Math.floor(Math.random() * n)): DanielReply {
   const t = plain(q);
   const named = itemIn(t, data.items);
   const cm = heightIn(t);
   if (cm !== null) return { text: `Con ${cm} cm yo cogería la ${sizeForHeight(cm)}. El corte es boxy: si dudas entre dos, la pequeña.` };
   if (/talla|size|mido|altura|medida/.test(t)) return { text: 'El corte es boxy: si dudas entre dos tallas, coge la pequeña. Dime cuánto mides (por ejemplo «mido 175») y te digo una.' };
-  if (/envi|shipping|llega|tarda|entrega/.test(t)) return { text: 'Península en 48–72 h (4,90 €, gratis desde 100 €). Baleares, 7,90 €.' };
+  if (/envi|shipping|llega|tarda|entrega/.test(t)) return { text: shippingLine(data.shipping) };
   if (/devol|cambio|return|desist/.test(t)) return { text: 'Tienes 14 días para devolver. La tela cortada a medida no se devuelve.' };
   if (/recomi|aconsej|que me llevo|que me pongo|suger|regalo|favorit/.test(t)) {
     const buy = data.items.filter((i) => i.purchasable);
