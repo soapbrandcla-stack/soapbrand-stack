@@ -178,7 +178,8 @@ export async function createCustomPaymentLink(f: FormData): Promise<void> {
   const r = await createPaymentLink(c, { role: me.role, key: process.env.STRIPE_SECRET_KEY, stripe: stripeLinks, rpc: userRpc, links });
   if (!r.ok) linkFailed(back, r.error);
   revalidatePath(back);
-  redirect(`${back}?aviso=${r.reused ? 'enlace_existente' : 'enlace_creado'}`);
+  const aviso = r.reused ? 'enlace_existente' : r.retireFailed ? 'enlace_creado_sin_retirar' : r.retired ? 'enlace_creado_retirados' : 'enlace_creado';
+  redirect(`${back}?aviso=${aviso}`);
 }
 
 /** Desactivar un enlace vigente (en Stripe y en el encargo). */

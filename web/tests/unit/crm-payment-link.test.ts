@@ -88,6 +88,26 @@ describe('crear el enlace', () => {
     expect(rpc).toHaveBeenCalledWith('admin_crm_payment_link_save', { p_custom: custom.id, p_kind: 'senal', p_amount: 72_500, p_stripe_id: 'plink_new', p_url: 'https://buy.stripe.com/test_new' });
   });
 
+  it('al crear el de un importe nuevo, desactiva (en Stripe y en la base) los vigentes que ya no tocan', async () => {
+    const old = row({ id: 'l0', amount_cents: 70_000, stripe_link_id: 'plink_old' });
+    const done = row({ id: 'lp', stripe_link_id: 'plink_pagado', paid_at: '2026-12-01T00:00:00Z', active: false });
+    const { s, rpc, deps: d } = deps({ links: [old, done] });
+    const r = await createPaymentLink(custom, d);
+    expect(r).toEqual({ ok: true, reused: false, link: expect.objectContaining({ id: 'l2' }), retired: 1, retireFailed: 0 });
+    expect(s.update).toHaveBeenCalledTimes(1);
+    expect(s.update).toHaveBeenCalledWith('plink_old', { active: false });
+    expect(rpc).toHaveBeenCalledWith('admin_crm_payment_link_deactivate', { p_id: 'l0' });
+  });
+
+  it('si Stripe no desactiva uno viejo, el nuevo queda creado igual y se avisa', async () => {
+    const old = row({ id: 'l0', amount_cents: 70_000, stripe_link_id: 'plink_old' });
+    const s = fakeStripe({ update: vi.fn(async () => { throw Object.assign(new Error('x'), { type: 'StripeConnectionError' }); }) });
+    const rpc = vi.fn(async () => ({ status: 'created', link: row({ id: 'l2', stripe_link_id: 'plink_new' }) }));
+    const r = await createPaymentLink(custom, { role: 'tienda', key: TEST_KEY, stripe: s.factory, rpc, links: [old], log: vi.fn() });
+    expect(r).toMatchObject({ ok: true, reused: false, retired: 0, retireFailed: 1 });
+    expect(rpc).not.toHaveBeenCalledWith('admin_crm_payment_link_deactivate', expect.anything());
+  });
+
   it('si ya hay uno vigente para ese importe, lo reutiliza sin llamar a Stripe', async () => {
     const { s, rpc, deps: d } = deps({ links: [row()] });
     const r = await createPaymentLink(custom, d);

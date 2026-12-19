@@ -104,8 +104,12 @@ function gate(deps: Deps): { ok: false; error: LinkError } | null {
 
 const stripeFail = (e: unknown) => { const x = e as { type?: string; code?: string }; return `${x.type ?? 'error'}${x.code ? `/${x.code}` : ''}`; };
 
+/**
+ * Crea (o reutiliza) el enlace de lo que toca cobrar. Si crea uno nuevo, desactiva (en Stripe y en la
+ * base) los vigentes que ya no tocan (otro importe u otro tipo): retired/retireFailed dicen cuántos.
+ */
 export async function createPaymentLink(c: Pick<CustomSummary, 'id' | 'number'> & DueInput, deps: Deps & { links: PaymentLinkRow[] }):
-  Promise<{ ok: true; reused: boolean; link: PaymentLinkRow } | { ok: false; error: LinkError }> {
+  Promise<{ ok: true; reused: boolean; link: PaymentLinkRow; retired?: number; retireFailed?: number } | { ok: false; error: LinkError }> {
   const log = deps.log ?? ((m: string) => console.error(m));
   if (!CAN.includes(deps.role)) return { ok: false, error: 'forbidden' };
   const due = paymentDue(c);
@@ -125,7 +129,13 @@ export async function createPaymentLink(c: Pick<CustomSummary, 'id' | 'number'> 
   try {
     const saved = await deps.rpc('admin_crm_payment_link_save', { p_custom: c.id, p_kind: due.kind, p_amount: due.amountCents, p_stripe_id: made.id, p_url: made.url });
     const r = saved as { status: string; link: PaymentLinkRow };
-    return { ok: true, reused: r.status === 'existing', link: r.link };
+    if (r.status !== 'created') return { ok: true, reused: true, link: r.link };
+    // Los vigentes de antes (otro importe u otro tipo) ya no tocan: que el cliente no pague uno viejo.
+    const stale = deps.links.filter((l) => l.active && !l.paid_at && l.id !== r.link.id && l.stripe_link_id !== made.id);
+    if (!stale.length) return { ok: true, reused: false, link: r.link };
+    let retired = 0;
+    for (const l of stale) if ((await deactivatePaymentLink(l, deps)).ok) retired += 1;
+    return { ok: true, reused: false, link: r.link, retired, retireFailed: stale.length - retired };
   } catch (e) {
     // Stripe ya lo tiene: reintentar usa la misma clave de idempotencia y guarda el mismo enlace.
     const code = errorCode((e as Error).message);
@@ -175,6 +185,8 @@ export const PAYMENT_LINK_ERROR_TEXT: Record<string, string> = {
 
 export const PAYMENT_LINK_AVISO_TEXT: Record<string, string> = {
   enlace_creado: 'Enlace de pago creado en Stripe (modo prueba). No se ha enviado ningún correo: cópialo y pásaselo al cliente.',
+  enlace_creado_retirados: 'Enlace de pago creado en Stripe (modo prueba). Los enlaces anteriores que ya no tocaban se han desactivado. No se ha enviado ningún correo: cópialo y pásaselo al cliente.',
+  enlace_creado_sin_retirar: 'Enlace de pago creado en Stripe (modo prueba), pero no se ha podido desactivar un enlace anterior que ya no toca: desactívalo abajo para que nadie lo pague.',
   enlace_existente: 'Ya había un enlace vigente para este importe: es el mismo de antes. No se ha creado otro.',
   enlace_desactivado: 'Enlace desactivado: ya no se puede pagar con él.',
   sin_stripe: 'Stripe no está configurado: no se ha creado ningún enlace.',

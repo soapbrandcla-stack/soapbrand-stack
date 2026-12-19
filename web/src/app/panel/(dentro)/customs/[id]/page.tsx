@@ -7,7 +7,7 @@ import {
   attention, customCode, depositPlan, euros, fmtHours, ITEM_STATUS_LABEL, KIND_LABEL, nextStage, pct, profitability, shortDate,
   STAGE_LABEL, STAGES, type CustomItem, type ItemStatus, type Stage,
 } from '@/modules/crm/domain';
-import { moneyText, PAYMENT_KIND_LABEL, type PaymentLinkRow } from '@/modules/crm/payment-link';
+import { moneyText, PAYMENT_KIND_LABEL, type PaymentDue, type PaymentLinkRow } from '@/modules/crm/payment-link';
 import { getCustom, getPaymentLinks } from '@/modules/crm/source';
 import { requireStaff } from '@/modules/panel/auth';
 import { PHASE_LABEL, workCode, type Phase } from '@/modules/workshop/domain';
@@ -218,7 +218,7 @@ export default async function Custom({ params, searchParams }: { params: Promise
             <p className="pn-dim pn-xsmall pn-gap-top">Stripe en modo prueba. No se manda ningún correo: copia el enlace y pásaselo al cliente. Paga con tarjeta, Link o PayPal; el cobro se apunta solo al llegar el aviso de Stripe.</p>
             {links.length > 0 && (
               <ul className="pn-links">
-                {links.map((l) => <PaymentLinkItem key={l.id} link={l} id={c.id} />)}
+                {links.map((l) => <PaymentLinkItem key={l.id} link={l} id={c.id} due={due} />)}
               </ul>
             )}
           </section>
@@ -259,9 +259,12 @@ export default async function Custom({ params, searchParams }: { params: Promise
 }
 
 /** Un enlace de pago: vigente (copiar y desactivar), pagado (lo que dice Stripe) o desactivado. */
-function PaymentLinkItem({ link: l, id }: { link: PaymentLinkRow; id: string }) {
+function PaymentLinkItem({ link: l, id, due }: { link: PaymentLinkRow; id: string; due: PaymentDue | null }) {
   const live = l.active && !l.paid_at;
-  const state = l.review ? { label: 'A revisar', cls: 'is-hot' } : l.paid_at ? { label: 'Pagado', cls: 'is-ok' } : live ? { label: 'Vigente', cls: 'is-warn' } : { label: 'Desactivado', cls: '' };
+  // Vigente pero de otro importe o tipo (cambió el precio o la señal, o ya no hay nada que cobrar).
+  const stale = live && (!due || due.kind !== l.kind || due.amountCents !== l.amount_cents);
+  const state = l.review ? { label: 'A revisar', cls: 'is-hot' } : l.paid_at ? { label: 'Pagado', cls: 'is-ok' }
+    : stale ? { label: 'Ya no toca · desactívalo', cls: 'is-hot' } : live ? { label: 'Vigente', cls: 'is-warn' } : { label: 'Desactivado', cls: '' };
   return (
     <li className="pn-link">
       <div className="pn-card-head">
