@@ -30,6 +30,8 @@ export const KNOWN = [
   'invite_exists', 'unknown_invite', 'invite_closed',
   // Customs, bloque 3: enlaces de pago (20261219100000_panel_customs_pagos.sql)
   'nothing_due', 'amount_mismatch', 'invalid_link', 'unknown_link',
+  // Correos a segmentos: borradores (20261219110000_panel_campanas.sql)
+  'campaign_segment', 'campaign_subject', 'campaign_body', 'campaign_html', 'unknown_campaign',
 ] as const;
 
 /** Por igualdad: «invalid_customer» contiene «invalid_custom» y no debe confundirse. */
