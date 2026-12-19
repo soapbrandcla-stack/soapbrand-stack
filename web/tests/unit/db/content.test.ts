@@ -8,7 +8,8 @@
 import { randomUUID } from 'node:crypto';
 import { beforeEach, describe, expect, it } from 'vitest';
 import type { PGlite } from '@electric-sql/pglite';
-import { CONTENT_FIELDS, EDITABLE_KEYS, fieldOf, type ContentRow, type HistoryEntry } from '@/modules/content/domain';
+import { CONTENT_FIELDS, EDITABLE_KEYS, cleanText, fieldOf, type ContentRow, type HistoryEntry } from '@/modules/content/domain';
+import { SPACE_CORPUS } from '../content-spaces';
 import { addStaff, as, asUser, freshDb } from './pg';
 
 let db: PGlite;
@@ -73,6 +74,17 @@ describe('reglas: las mismas que en TS', () => {
   it('recorta espacios como en TS: una línea o párrafos', async () => {
     expect((await save(shop, 'portada.boton', '  Ver   el\n Market ')).draft).toBe('Ver el Market');
     expect((await save(shop, 'bio.quienes', '  Uno  dos \r\n\r\n\r\n  Tres\t cuatro \n')).draft).toBe('Uno dos\n\nTres cuatro');
+  });
+
+  it('espacios Unicode: el mismo corpus da lo mismo en SQL que en TS', async () => {
+    for (const [key, raw, out] of SPACE_CORPUS) {
+      const multiline = fieldOf(key)!.multiline;
+      const r = (await db.query<{ r: string }>('select private.content_clean($1, $2) as r', [raw, multiline])).rows[0]!.r;
+      expect(r, JSON.stringify(raw)).toBe(out);
+      expect(r, JSON.stringify(raw)).toBe(cleanText(key, raw));
+    }
+    // Un espacio duro por RPC directa queda limpio, y la tienda lo da por bueno.
+    expect((await save(shop, 'portada.boton', '\u00a0Ver\u00a0el\u3000Market\ufeff')).draft).toBe('Ver el Market');
   });
 
   it('un texto nulo no es un texto', async () => {

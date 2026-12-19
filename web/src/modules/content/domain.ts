@@ -108,13 +108,23 @@ const editable = (key: string) => {
 export const textLength = (s: string) => [...s].length;
 
 /**
+ * Espacios que se recortan en los campos de una línea: los mismos que `\s` de
+ * JavaScript, escritos uno a uno porque el `\s` de Postgres depende de la
+ * configuración regional (en C no incluye, por ejemplo, el espacio duro U+00A0).
+ * La misma clase, letra a letra, está en private.content_clean (SQL); una prueba
+ * pasa el mismo corpus por los dos lados.
+ */
+export const SPACE_CLASS = '[\\t\\n\\v\\f\\r \\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000\\ufeff]';
+const SPACES = new RegExp(`${SPACE_CLASS}+`, 'g');
+
+/**
  * Recorte de espacios. Una línea: todo espacio seguido (también saltos) queda en
  * uno y se recortan los bordes. Varios párrafos: igual dentro de cada línea, como
  * mucho una línea en blanco entre párrafos. Mismo orden de pasos en SQL (private.content_clean).
  */
 export function cleanText(key: string, raw: string): string {
   const s = raw.replace(/\r\n?/g, '\n');
-  if (!fieldOf(key)?.multiline) return s.replace(/\s+/g, ' ').trim();
+  if (!fieldOf(key)?.multiline) return s.replace(SPACES, ' ').trim();
   return s.replace(/[ \t\f\v\u00a0]+/g, ' ').replace(/ *\n */g, '\n').replace(/\n{3,}/g, '\n\n').replace(/^[ \n]+|[ \n]+$/g, '');
 }
 

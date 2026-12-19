@@ -61,7 +61,10 @@ create table public.site_texts (
 -- -----------------------------------------------------------------------------
 -- Reglas
 -- -----------------------------------------------------------------------------
--- Recorte de espacios, en el mismo orden que cleanText (domain.ts).
+-- Recorte de espacios, en el mismo orden que cleanText (domain.ts). En una
+-- línea, la clase de espacios va escrita letra a letra (SPACE_CLASS en
+-- domain.ts, igual que \s de JavaScript): el \s de Postgres depende de la
+-- configuración regional y en C no incluye, por ejemplo, el espacio duro U+00A0.
 create or replace function private.content_clean(p_value text, p_multiline boolean)
 returns text language plpgsql immutable set search_path = '' as $$
 declare
@@ -71,7 +74,7 @@ begin
     return null;
   end if;
   if not p_multiline then
-    return btrim(regexp_replace(v, '\s+', ' ', 'g'));
+    return btrim(regexp_replace(v, '[\t\n\v\f\r \u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\ufeff]+', ' ', 'g'));
   end if;
   v := regexp_replace(v, '[ \t\f\v\u00a0]+', ' ', 'g');
   v := regexp_replace(v, ' *\n *', E'\n', 'g');

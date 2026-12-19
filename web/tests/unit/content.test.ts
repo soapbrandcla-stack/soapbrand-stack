@@ -10,6 +10,7 @@ import {
   textLength, validateText, type ContentRow,
 } from '@/modules/content/domain';
 import { readSection } from '@/modules/content/forms';
+import { SPACE_CORPUS } from './content-spaces';
 import { ESLOGAN } from '@/data/expediente';
 import { COLECCIONES } from '@/data/colecciones';
 
@@ -83,6 +84,13 @@ describe('cleanText: recorte de espacios', () => {
   });
   it('varios párrafos (biografía): se respetan los párrafos y se limpian los espacios de cada línea', () => {
     expect(cleanText('bio.quienes', '  Uno  dos \r\n\r\n\r\n\r\n  Tres\t  cuatro  \n')).toBe('Uno dos\n\nTres cuatro');
+  });
+  it('espacios Unicode (espacio duro, U+2000…, U+3000, BOM…): el corpus común con SQL', () => {
+    for (const [key, raw, out] of SPACE_CORPUS) expect(cleanText(key, raw), JSON.stringify(raw)).toBe(out);
+  });
+  it('con un espacio duro, el texto publicado sigue saliendo en la tienda (ya viene limpio)', () => {
+    const v = cleanText('portada.boton', 'Ver\u00a0el Market');
+    expect(mergeTexts({ 'portada.boton': v })['portada.boton']).toBe('Ver el Market');
   });
 });
 
