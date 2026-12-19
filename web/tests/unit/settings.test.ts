@@ -240,7 +240,7 @@ describe('errores de la base de Ajustes → código corto para la URL', () => {
     const { readFileSync } = await import('node:fs');
     const { errorCode } = await import('@/modules/crm/errors');
     const sql = readFileSync(new URL('../../supabase/migrations/20261219090000_panel_ajustes.sql', import.meta.url), 'utf8');
-    const codes = [...new Set([...sql.matchAll(/raise exception '([a-z_]+)'/g)].map((m) => m[1]!))].filter((c) => !['forbidden', 'no_invite'].includes(c));
+    const codes = [...new Set([...sql.matchAll(/raise exception '([a-z_]+)'/g)].map((m) => m[1]!))].filter((c) => !['forbidden', 'no_invite', 'account_mismatch'].includes(c)); // account_mismatch: solo el servidor (clave de servicio), no llega a ningún aviso
     expect(codes.sort()).toEqual(['already_staff', 'invalid_company', 'invalid_invite', 'invalid_role', 'invite_closed', 'invite_exists', 'last_owner',
       'self_change', 'settings_range', 'unknown_invite', 'unknown_member']);
     for (const c of codes) expect(errorCode(c), c).toBe(c);
