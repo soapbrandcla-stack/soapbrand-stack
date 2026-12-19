@@ -36,6 +36,9 @@ const WORKSHOP = ['admin_workshop', 'admin_work_order', 'admin_workshop_options'
 const FINANCE = ['admin_finance', 'admin_expenses', 'admin_expense_save', 'admin_expense_delete', 'admin_finance_export'];
 // Contenido web es del dueño y de la tienda (spec general); el taller no.
 const CONTENT = ['admin_content', 'admin_content_history', 'admin_content_save', 'admin_content_save_section', 'admin_content_publish', 'admin_content_revert'];
+// Ajustes y equipo es solo del dueño (spec general: «Solo el Dueño cambia roles … y ve Finanzas/Ajustes»).
+const SETTINGS = ['admin_settings', 'admin_settings_save', 'admin_settings_company_save', 'admin_team', 'admin_team_set_role',
+  'admin_team_set_active', 'admin_invite_create', 'admin_invite_revoke'];
 
 describe('permisos de las funciones admin_*', () => {
   it('encuentra todas las funciones del panel', () => {
@@ -56,7 +59,9 @@ describe('permisos de las funciones admin_*', () => {
       // Finanzas (20261218090000_panel_finanzas.sql)
       ...FINANCE,
       // Contenido web (20261218100000_panel_contenido.sql)
-      ...CONTENT]) expect(names).toContain(n);
+      ...CONTENT,
+      // Ajustes y equipo (20261219090000_panel_ajustes.sql)
+      ...SETTINGS]) expect(names).toContain(n);
   });
 
   // Lo único que el taller puede usar: ver pedidos y su Taller (spec general, «Roles»). Si llega otra, añádela aquí a propósito.
@@ -137,6 +142,28 @@ describe('permisos de las funciones admin_*', () => {
       const f = fns.find((x) => x.name === n)!;
       await expect(asUser(db, ids.workshop!, `select ${f.call}`), n).rejects.toThrow(/forbidden/);
     }
+  });
+
+  it('tienda: ninguna función de Ajustes y equipo', async () => {
+    for (const n of SETTINGS) {
+      const f = fns.find((x) => x.name === n)!;
+      await expect(asUser(db, ids.shop!, `select ${f.call}`), n).rejects.toThrow(/forbidden/);
+    }
+  });
+
+  it('dueño: Ajustes y equipo sí (con argumentos nulos falla por datos, nunca por permiso)', async () => {
+    for (const n of SETTINGS) {
+      const f = fns.find((x) => x.name === n)!;
+      const r = await asUser(db, ids.owner!, `select ${f.call}`).then(() => 'ok', (e: Error) => e.message);
+      expect(r, n).not.toMatch(/forbidden|permission denied/);
+    }
+  });
+
+  it('invitación propia (preguntar y canjear): authenticated sí, anon y service_role no; tarifas de envío: solo anon', async () => {
+    const priv = async (fn: string) => (await db.query<{ anon: boolean; auth: boolean; svc: boolean }>(`select has_function_privilege('anon', '${fn}', 'execute') as anon,
+      has_function_privilege('authenticated', '${fn}', 'execute') as auth, has_function_privilege('service_role', '${fn}', 'execute') as svc`)).rows[0]!;
+    for (const fn of ['public.panel_invite_mine()', 'public.panel_invite_claim()']) expect(await priv(fn), fn).toMatchObject({ anon: false, auth: true });
+    expect(await priv('public.shipping_rates_public()')).toEqual({ anon: true, auth: false, svc: false });
   });
 
   it('textos publicados de la tienda: solo anon (clave pública, como el catálogo); ni authenticated ni service_role', async () => {
