@@ -4,6 +4,7 @@
  * mismas que valida admin_crm_custom_move en la migración del panel.
  */
 import { ratioBp } from '@/lib/money';
+import { customMargin } from '@/modules/finance/margin';
 
 // ---------------------------------------------------------------------------
 // Tipos (lo que devuelven las funciones admin_crm_* de Supabase)
@@ -211,16 +212,21 @@ export function pipelineStats(list: CustomSummary[], now: Date = new Date()): Pi
 }
 
 export type Profitability = {
-  hoursPlanned: number; hoursReal: number; costCents: number; plannedCostCents: number;
-  /** Margen previsto (horas previstas, o las reales si ya se pasaron). */
+  hoursPlanned: number; hoursReal: number;
+  /** Lo gastado hasta hoy: materiales + horas reales × tarifa (sin IVA). */
+  costCents: number;
+  /** Lo mismo con las horas previstas (o las reales si ya se pasaron). */
+  plannedCostCents: number;
+  /** Margen previsto (horas previstas, o las reales si ya se pasaron), con la regla de Finanzas. */
   marginBp: number | null;
-  /** Margen real: precio − lo gastado hasta hoy (material + horas reales). */
+  /** Margen real hasta hoy (horas reales), con la regla de Finanzas: el mismo que sale en Finanzas al cobrarlo. */
   realMarginBp: number | null;
   overrun: string[];
 };
 
 /**
- * Rentabilidad real: precio − materiales − horas de taller (comisión y envío llegarán con Finanzas).
+ * Rentabilidad de un custom con la MISMA regla que Finanzas (customMargin de finance/margin.ts): precio sin IVA
+ * − materiales − horas × tarifa − comisión de pago estimada (envío: sin dato, no resta).
  * Horas reales = las de cada pieza (fichadas en el Taller si la pieza tiene órdenes) + las fichadas
  * en órdenes del encargo sin pieza.
  */
@@ -228,12 +234,18 @@ export function profitability(c: Pick<CustomDetail, 'items' | 'quote_cents' | 'w
   const hoursPlanned = c.items.reduce((a, i) => a + Number(i.hours_planned), 0);
   const hoursReal = c.items.reduce((a, i) => a + Number(i.hours_real), 0) + Number(c.workshop_hours_unassigned ?? 0);
   const material = c.items.reduce((a, i) => a + i.material_cents, 0);
-  const costCents = material + Math.round(hoursReal * c.workshop_rate_cents);
-  const plannedCostCents = material + Math.round(Math.max(hoursPlanned, hoursReal) * c.workshop_rate_cents);
+  const minutesReal = Math.round(hoursReal * 60);
+  const minutesPlanned = Math.round(Math.max(hoursPlanned, hoursReal) * 60);
+  const rates = { rateCents: c.workshop_rate_cents };
+  const quote = c.quote_cents != null && c.quote_cents > 0 ? c.quote_cents : 0;
+  const real = customMargin({ quoteCents: quote, materialsCents: material, minutes: minutesReal }, rates);
+  const planned = customMargin({ quoteCents: quote, materialsCents: material, minutes: minutesPlanned }, rates);
   return {
-    hoursPlanned, hoursReal, costCents, plannedCostCents,
-    marginBp: c.quote_cents ? ratioBp(c.quote_cents - plannedCostCents, c.quote_cents) : null,
-    realMarginBp: c.quote_cents ? ratioBp(c.quote_cents - costCents, c.quote_cents) : null,
+    hoursPlanned, hoursReal,
+    costCents: material + real.labourCents,
+    plannedCostCents: material + planned.labourCents,
+    marginBp: planned.marginBp,
+    realMarginBp: real.marginBp,
     overrun: c.items.filter((i) => Number(i.hours_real) > Number(i.hours_planned)).map((i) => `${i.name} (+${fmtHours(Number(i.hours_real) - Number(i.hours_planned))})`),
   };
 }

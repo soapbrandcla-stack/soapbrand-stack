@@ -198,7 +198,7 @@ export default async function Pedido({ params, searchParams }: { params: Promise
               {o.refunded_cents > 0 && <div><dt className="pn-dim">Reembolsado</dt><dd className="pn-mono">−{eurosExact(o.refunded_cents)}</dd></div>}
               <div className="is-total"><dt>Neto</dt><dd className="pn-mono">{paid != null && fee != null ? eurosExact(paid - fee - o.refunded_cents) : 'Pendiente'}</dd></div>
             </dl>
-            {fee == null && paid != null && <p className="pn-dim pn-xsmall pn-gap-top">La comisión llega con Finanzas: sin ella no se calcula el neto.</p>}
+            {fee == null && paid != null && <p className="pn-dim pn-xsmall pn-gap-top">La comisión real de Stripe aún no se guarda: sin ella no se calcula el neto (Finanzas usa una estimada).</p>}
           </section>
         </aside>
       </div>

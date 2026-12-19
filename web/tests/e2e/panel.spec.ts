@@ -10,7 +10,9 @@ const PAGES = ['/panel', '/panel/clientes', '/panel/clientes/c-lucia', '/panel/c
   '/panel?ventas=7d', '/panel?ventas=12m', '/panel/colecciones', '/panel/colecciones/sweet-temptation', '/panel/colecciones/organic-fusion',
   '/panel/colecciones/nueva', '/panel/colecciones/sweet-temptation?aviso=aviso_programado',
   '/panel/taller', '/panel/taller/orden/ot-1', '/panel/taller/orden/ot-6', '/panel/taller/orden/nueva',
-  '/panel/taller/orden/nueva?origen=pedido:o-1045', '/panel/taller/fichar', '/panel/taller/pedir', '/panel/taller/material/m-algodon'];
+  '/panel/taller/orden/nueva?origen=pedido:o-1045', '/panel/taller/fichar', '/panel/taller/pedir', '/panel/taller/material/m-algodon',
+  '/panel/finanzas', '/panel/finanzas?periodo=trimestre&ref=2026-12', '/panel/finanzas?periodo=mes&ref=2026-10', '/panel/finanzas/gastos',
+  '/panel/finanzas/gastos?aviso=gasto_creado', '/panel/finanzas/gastos?error=expense_amount'];
 
 for (const path of PAGES) {
   test(`panel ${path}: carga sin la cabecera de la tienda y sin fallos graves de accesibilidad`, async ({ page }) => {
@@ -240,14 +242,15 @@ test('nueva pieza: ficha vacía y guardar el borrador en demo avisa', async ({ p
   await expect(page.getByText('Modo demo: no se guarda nada.')).toBeVisible();
 });
 
-test('inicio: ventas del diseño, periodo por enlace, margen pendiente y el próximo drop en lo urgente', async ({ page }) => {
+test('inicio: ventas del diseño, periodo por enlace, margen medio real y el próximo drop en lo urgente', async ({ page }) => {
   await page.goto('/panel');
   const kpis = page.getByRole('region', { name: 'Resumen' });
   await expect(kpis.getByText('312 €')).toBeVisible();
   await expect(kpis.getByText('3 pedidos · ticket medio 104 €')).toBeVisible();
   await expect(kpis.getByText('▲ 18 % frente a noviembre')).toBeVisible();
-  await expect(kpis.getByText('Pendiente de Finanzas')).toBeVisible();
-  await expect(kpis.getByText('58 %')).toHaveCount(0);
+  await expect(kpis.getByText('Pendiente de Finanzas')).toHaveCount(0);
+  await expect(kpis.getByText('58 %')).toBeVisible();
+  await expect(kpis.getByRole('link', { name: 'tras materiales, taller y comisiones' })).toHaveAttribute('href', '/panel/finanzas');
   const ventas = page.getByRole('region', { name: 'Ventas' });
   await expect(ventas.getByRole('img', { name: /Ventas por día, últimos 30 días: 4\.870 €/ })).toBeVisible();
   await expect(ventas.getByText('Customs cobrados')).toBeVisible();
@@ -389,4 +392,89 @@ test('inicio: «Taller esta semana» con las cifras del diseño', async ({ page 
   await expect(card.getByText('Piezas en cola')).toBeVisible();
   await expect(card.getByText('31 h')).toBeVisible();
   await expect(card.getByRole('link', { name: 'Ver taller' })).toHaveAttribute('href', '/panel/taller');
+});
+
+test('finanzas: cifras del diseño, cuenta del mes, cobros sin Bizum, impuestos y margen por colección y canal', async ({ page }) => {
+  await page.goto('/panel/finanzas');
+  await expect(page.getByRole('heading', { level: 1, name: 'Finanzas' })).toBeVisible();
+  // Activa en el menú (en móvil, dentro del menú plegado).
+  await expect(page.locator('nav[aria-label="Panel"] a[href="/panel/finanzas"][aria-current="page"]')).toHaveCount(1);
+  const kpis = page.getByRole('region', { name: 'Resumen' });
+  for (const t of ['4.870 €', '2.046 €', '2.824 €', '58 %', 'Objetivo: 55 %', '▲ 18 % frente a noviembre']) await expect(kpis.getByText(t, { exact: true })).toBeVisible();
+  const cuenta = page.getByRole('region', { name: 'Cuenta del mes' });
+  await expect(cuenta.getByRole('rowheader', { name: 'Horas de taller · 64 h × 12 €' })).toBeVisible();
+  await expect(cuenta.getByRole('row', { name: /Resultado 2\.824 € 58 %/ })).toBeVisible();
+  await expect(cuenta.getByText(/Comisiones estimadas/)).toBeVisible();
+  const cobros = page.getByRole('region', { name: 'Cobros por método' });
+  for (const t of ['Tarjeta', 'PayPal', 'Link']) await expect(cobros.getByText(t, { exact: true })).toBeVisible();
+  // Bizum no sale en ningún sitio de la pantalla (ni sola ni dentro de una nota), en el mes ni en el trimestre.
+  await expect(page.getByText(/bizum/i)).toHaveCount(0);
+  expect(await page.content()).not.toMatch(/bizum/i);
+  await expect(page.getByText('1.510 €')).toHaveCount(0);
+  await expect(page.getByRole('region', { name: 'Aparta para impuestos' }).getByText(/la cifra final la da tu gestoría/)).toBeVisible();
+  const origen = page.getByRole('region', { name: 'Margen por colección y por canal' });
+  const of = origen.getByRole('row').filter({ hasText: 'Organic Fusion' });
+  for (const t of ['1.980 €', '−760 €', '1.220 €', '62 %']) await expect(of).toContainText(t);
+  const cu = origen.getByRole('row').filter({ hasText: /^Customs/ });
+  for (const t of ['1.600 €', '−726 €', '874 €', '55 %']) await expect(cu).toContainText(t);
+  await page.goto('/panel/finanzas?periodo=trimestre&ref=2026-12');
+  await expect(page.getByRole('heading', { level: 1, name: 'Finanzas' })).toBeVisible();
+  await expect(page.getByText(/bizum/i)).toHaveCount(0);
+  expect(await page.content()).not.toMatch(/bizum/i);
+});
+
+test('finanzas: el periodo va por enlace (sin JS); un mes sin datos sale vacío', async ({ page }) => {
+  await page.goto('/panel/finanzas');
+  const periodo = page.getByRole('navigation', { name: 'Periodo', exact: true });
+  await expect(periodo.getByRole('link', { name: 'Diciembre' })).toHaveAttribute('aria-current', 'true');
+  await periodo.getByRole('link', { name: '4.º trimestre' }).click();
+  await expect(page).toHaveURL(/periodo=trimestre/);
+  await expect(page.getByRole('heading', { name: 'Cuenta del trimestre' })).toBeVisible();
+  await expect(page.getByText('Sin ingresos en 3.er trimestre')).toBeVisible();
+  await page.goto('/panel/finanzas');
+  await page.getByRole('navigation', { name: 'Cambiar de periodo' }).getByRole('link', { name: '‹ Noviembre' }).click();
+  await expect(page).toHaveURL(/ref=2026-11/);
+  await expect(page.getByText(/Ni una venta ni un gasto en Noviembre 2026/)).toBeVisible();
+  await expect(page.getByRole('navigation', { name: 'Cambiar de periodo' }).getByRole('link', { name: 'Diciembre ›' })).toBeVisible();
+});
+
+test('finanzas: «+ Gasto» lleva al formulario y en demo no se guarda nada', async ({ page }) => {
+  await page.goto('/panel/finanzas');
+  await page.getByRole('link', { name: '+ Gasto' }).click();
+  await expect(page).toHaveURL(/\/panel\/finanzas\/gastos\?periodo=mes&ref=2026-12#gasto/);
+  const form = page.getByRole('region', { name: 'Nuevo gasto' });
+  await expect(page.getByText('Ni un gasto')).toBeVisible();
+  await form.getByLabel('Concepto').fill('Alquiler del estudio');
+  await form.getByLabel('Categoría').selectOption('estudio');
+  await form.getByLabel('Importe con IVA (€)').fill('242');
+  await form.getByLabel(/Fijo mensual/).check();
+  await form.getByRole('button', { name: 'Apuntar gasto' }).click();
+  await expect(page.getByText('Modo demo: no se guarda nada.')).toBeVisible();
+  await expect(page.getByText('Ni un gasto')).toBeVisible();
+});
+
+test('finanzas: exportar para la gestoría (CSV con base, IVA y total, a prueba de Excel, sin caché)', async ({ request }) => {
+  const res = await request.get('/panel/finanzas/exportar?periodo=mes&ref=2026-12');
+  expect(res.status()).toBe(200);
+  expect(res.headers()['content-type']).toContain('text/csv');
+  expect(res.headers()['content-disposition']).toBe('attachment; filename="gestoria-2026-12.csv"');
+  expect(res.headers()['cache-control']).toContain('no-store');
+  const body = await res.body();
+  expect([...body.subarray(0, 3)]).toEqual([0xef, 0xbb, 0xbf]);
+  const lines = body.toString('utf8').slice(1).trim().split('\r\n');
+  expect(lines[0]).toBe('Tipo;Fecha;Referencia;Concepto;Categoría;Proveedor;Fijo mensual;Base (€);IVA (€);Total (€);Reembolsado (€)');
+  expect(lines.some((l) => l.startsWith('Ingreso;15/12/2026;Pedido #1045;Venta de la tienda;Tienda;;;102,48;21,52;124,00;0,00'))).toBe(true);
+  expect(lines.at(-1)).toMatch(/^Total gastos;/);
+  expect(body.toString('utf8')).not.toMatch(/@|Lucía/);
+  const q = await request.get('/panel/finanzas/exportar?periodo=trimestre&ref=2026-11');
+  expect(q.headers()['content-disposition']).toBe('attachment; filename="gestoria-2026-T4.csv"');
+});
+
+test('finanzas en móvil: nada se sale de la pantalla', async ({ page, isMobile }) => {
+  test.skip(!isMobile, 'solo en móvil');
+  for (const path of ['/panel/finanzas', '/panel/finanzas/gastos']) {
+    await page.goto(path);
+    const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+    expect(overflow, path).toBeLessThanOrEqual(0);
+  }
 });

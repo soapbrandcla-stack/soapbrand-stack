@@ -22,7 +22,7 @@ export type OrderRow = {
   id: string; number: number; created_at: string; paid_at: string | null; status: OrderStatus;
   full_name: string; email: string; zone: 'peninsula' | 'baleares'; total_cents: number; refunded_cents: number;
   tracking_number: string | null; refund_requested_at: string | null; lines: LineBrief[];
-  /** Método de pago, si se conoce (hoy solo en los datos de ejemplo). */
+  /** Método de pago (card, link o paypal), si consta: lo apunta el webhook de Stripe (charge.succeeded) desde Finanzas. */
   payment_method?: string | null;
 };
 
@@ -47,7 +47,7 @@ export type OrderDetail = Omit<OrderRow, 'lines'> & {
   lines: OrderLine[];
   customer: { id: string; name: string; email: string; nth: number; waitlist_count: number; anonymized: boolean } | null;
   refunds: OrderRefund[]; events: OrderEvent[];
-  /** Comisión de la pasarela, si se conoce (llega con Finanzas; hoy solo en los datos de ejemplo). */
+  /** Comisión de la pasarela, si se conoce (la real aún no se guarda; hoy solo en los datos de ejemplo). */
   fee_cents?: number | null;
   /** Aviso del caso concreto (solo datos de ejemplo del diseño). */
   attention_text?: string | null;

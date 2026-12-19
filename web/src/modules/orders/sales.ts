@@ -1,7 +1,7 @@
 /*
  * «Ventas» del Inicio a partir de los días que devuelve admin_home_sales:
  * por día de Madrid, lo cobrado en la tienda neto de reembolsos y lo cobrado
- * en customs. Puro y probado. El margen no se calcula aquí: llega con Finanzas.
+ * en customs. Puro y probado. El margen no se calcula aquí: es de Finanzas (src/modules/finance).
  */
 export type SalesDay = { d: string; shop_cents: number; orders: number; customs_cents: number };
 export type SalesDays = { today: string; days: SalesDay[] };

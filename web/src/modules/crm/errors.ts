@@ -21,6 +21,8 @@ export const KNOWN = [
   'unknown_work_order', 'invalid_work_order', 'invalid_origin', 'invalid_phase', 'work_done', 'ready_first', 'time_open', 'no_open_time',
   'time_overlap', 'invalid_time', 'time_too_long', 'time_open_in_order', 'unknown_material', 'invalid_material', 'unknown_staff',
   'time_beyond_elapsed', 'work_custom_closed',
+  // Finanzas (20261218090000_panel_finanzas.sql)
+  'invalid_expense', 'unknown_expense', 'invalid_period',
 ] as const;
 
 /** Por igualdad: «invalid_customer» contiene «invalid_custom» y no debe confundirse. */

@@ -74,3 +74,30 @@ describe('webhook de Stripe: reembolsos', () => {
     expect(state.notify).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('webhook de Stripe: método de pago (charge.succeeded)', () => {
+  const charge = (pi: string) => ({ id: 'ch_1', object: 'charge', status: 'succeeded', payment_intent: pi, payment_method_details: { type: 'card' } });
+
+  it('cargo antes que la sesión, o que no es de la tienda: 200, sin aviso y sin correo (el método espera en la base)', async () => {
+    state.rpc.mockResolvedValue({ status: 'deferred' });
+    const res = await POST(request('evt_ch_early', 'charge.succeeded', charge('pi_123')));
+    expect(res.status).toBe(200);
+    expect(state.rpc).toHaveBeenCalledWith('orders_payment_method_from_stripe', { p_event_id: 'evt_ch_early', p_payment_intent: 'pi_123', p_method: 'card' });
+    expect(warn).not.toHaveBeenCalled();
+    expect(state.notify).not.toHaveBeenCalled();
+  });
+
+  it('cargo de un pedido ya pagado: 200', async () => {
+    state.rpc.mockResolvedValue({ status: 'method_saved', order_id: 'o1' });
+    const res = await POST(request('evt_ch_ok', 'charge.succeeded', charge('pi_123')));
+    expect(res.status).toBe(200);
+    expect(state.notify).not.toHaveBeenCalled();
+  });
+
+  it('firma mala: 400 y no se toca la base', async () => {
+    const body = JSON.stringify({ id: 'evt_bad', object: 'event', type: 'charge.succeeded', data: { object: charge('pi_123') } });
+    const res = await POST(new Request('http://localhost/api/stripe/webhook', { method: 'POST', body, headers: { 'stripe-signature': 't=1,v1=00' } }));
+    expect(res.status).toBe(400);
+    expect(state.rpc).not.toHaveBeenCalled();
+  });
+});

@@ -10,6 +10,8 @@ import { canWriteOrders, STATUS_LABEL } from '@/modules/orders/domain';
 import { deltaText, parseRange, RANGES, type HomeSales, type RangeKey } from '@/modules/orders/sales';
 import { homeSales, listOrders } from '@/modules/orders/source';
 import { canSee, requireStaff } from '@/modules/panel/auth';
+import { MARGIN_TARGET_BP } from '@/modules/finance/domain';
+import { homeMargin } from '@/modules/finance/source';
 import { hrs, type WorkshopSummary } from '@/modules/workshop/domain';
 import { getWorkshopSummary } from '@/modules/workshop/source';
 
@@ -30,9 +32,12 @@ export default async function Inicio({ searchParams }: { searchParams: Promise<{
   // Ventas y drops: dueño y tienda (admin_home_sales / admin_drops). El taller no ve dinero.
   const money = canSee(me.role, 'colecciones');
   const taller = canSee(me.role, 'taller');
-  const [customs, customers, orders, market, sales, drops, workshop] = await Promise.all([
+  // Margen medio: solo el dueño (Finanzas). Si falla, el Inicio sigue y lo dice.
+  const finance = canSee(me.role, 'finanzas');
+  const [customs, customers, orders, market, sales, drops, workshop, margin] = await Promise.all([
     crm ? listCustoms() : [], crm ? listCustomers() : [], shop ? listOrders() : null, stock ? listMarket() : null,
     money ? homeSales() : null, money ? listDrops() : null, taller ? getWorkshopSummary() : null,
+    finance ? homeMargin().catch((e: Error) => { console.error('panel: margen medio', e.message); return 'error' as const; }) : null,
   ]);
   const range = parseRange(sp.ventas);
   const coming = drops ? nextDrop(drops.drops, dropsNow()) : null;
@@ -75,7 +80,7 @@ export default async function Inicio({ searchParams }: { searchParams: Promise<{
             {shop && <div className="pn-card pn-kpi"><dt className="pn-m">Por preparar</dt><dd><strong>{toPrepare}</strong> <span className="pn-dim">{toPrepare === 1 ? 'pedido' : 'pedidos'}</span></dd>
               <dd>{review.length ? <Link className="pn-hot" href="/panel/pedidos?estado=needs_attention">{review.length} a revisar: cobrado sin stock</Link> : <Link className="pn-dim" href="/panel/pedidos?estado=paid">Pagados o en preparación</Link>}</dd></div>}
             <div className="pn-card pn-kpi"><dt className="pn-m">Customs abiertos</dt><dd><strong>{open.length}</strong> <span className="pn-dim">· {euros(p.openCents)}</span></dd><dd className="pn-dim">{c.total} clientes · +{c.newThisMonth} este mes</dd></div>
-            <div className="pn-card pn-kpi"><dt className="pn-m">Margen medio</dt><dd><strong className="pn-kpi-text">Pendiente de Finanzas</strong></dd><dd className="pn-dim">Sin cifra hasta tener materiales, taller y comisiones reales</dd></div>
+            {finance && <MarginKpi m={margin} />}
           </dl></section>
           {sales && <SalesCard sales={sales} range={range} />}
           <div className="pn-split">
@@ -123,6 +128,17 @@ export default async function Inicio({ searchParams }: { searchParams: Promise<{
         </>
       )}
     </>
+  );
+}
+
+/** «Margen medio» del mes (solo el dueño): lo vendido con coste completo, tras materiales, taller y comisiones. */
+function MarginKpi({ m }: { m: Awaited<ReturnType<typeof homeMargin>> | 'error' | null }) {
+  if (m === 'error') return <div className="pn-card pn-kpi"><dt className="pn-m">Margen medio</dt><dd><strong className="pn-kpi-text">Sin cifra</strong></dd><dd className="pn-dim">No se ha podido calcular. Mira <Link href="/panel/finanzas">Finanzas</Link>.</dd></div>;
+  if (!m) return <div className="pn-card pn-kpi"><dt className="pn-m">Margen medio</dt><dd><strong className="pn-kpi-text">Sin ventas</strong></dd><dd className="pn-dim">Este mes aún no hay ventas con coste</dd></div>;
+  return (
+    <div className="pn-card pn-kpi"><dt className="pn-m">Margen medio</dt>
+      <dd><strong className={m.marginBp < MARGIN_TARGET_BP ? 'pn-warn' : undefined}>{Math.round(m.marginBp / 100)} %</strong></dd>
+      <dd className="pn-dim"><Link className="pn-dim" href="/panel/finanzas">tras materiales, taller y comisiones</Link>{m.uncosted > 0 && ` · ${m.uncosted} sin coste`}</dd></div>
   );
 }
 
