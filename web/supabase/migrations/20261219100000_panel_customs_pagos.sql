@@ -131,6 +131,12 @@ create table public.custom_payment_links (
   stripe_session_id text check (char_length(stripe_session_id) <= 255),
   stripe_payment_intent text check (char_length(stripe_payment_intent) <= 255),
   stripe_event_id text check (char_length(stripe_event_id) <= 255),
+  -- Divisa e importe (en su unidad mínima) de la sesión de Stripe: con Adaptive Pricing el
+  -- cliente puede pagar en su moneda. paid_cents es siempre el importe en euros (o null).
+  paid_currency text check (paid_currency ~ '^[a-z]{3}$'),
+  paid_amount integer check (paid_amount >= 0),
+  -- Cobro para revisar a mano: 'divisa' (sin importe en euros: ni señal ni fase apuntadas).
+  review text check (review in ('divisa')),
   -- Lo reembolsado de ese cobro según Stripe (reembolsos hechos en el Dashboard de Stripe).
   refunded_cents integer not null default 0 check (refunded_cents >= 0)
 );
@@ -162,7 +168,8 @@ returns jsonb language sql stable security definer set search_path = '' as $$
     'created_by', (select s.name from public.staff s where s.user_id = p_l.created_by),
     'deactivated_at', p_l.deactivated_at,
     'deactivated_by', (select s.name from public.staff s where s.user_id = p_l.deactivated_by),
-    'paid_at', p_l.paid_at, 'paid_cents', p_l.paid_cents, 'refunded_cents', p_l.refunded_cents)
+    'paid_at', p_l.paid_at, 'paid_cents', p_l.paid_cents, 'refunded_cents', p_l.refunded_cents,
+    'paid_currency', p_l.paid_currency, 'paid_amount', p_l.paid_amount, 'review', p_l.review)
 $$;
 
 -- Lo que se compara en el registro (antes/después).
@@ -170,7 +177,7 @@ create or replace function private.payment_link_audit(p_l public.custom_payment_
 returns jsonb language sql immutable set search_path = '' as $$
   select case when p_l.id is null then null else jsonb_build_object('enlace', p_l.id, 'kind', p_l.kind, 'amount_cents', p_l.amount_cents,
     'stripe_link_id', p_l.stripe_link_id, 'active', p_l.active, 'paid_at', p_l.paid_at, 'paid_cents', p_l.paid_cents,
-    'refunded_cents', p_l.refunded_cents) end
+    'refunded_cents', p_l.refunded_cents, 'paid_currency', p_l.paid_currency, 'paid_amount', p_l.paid_amount, 'review', p_l.review) end
 $$;
 
 -- Lo que el cobro cambia en el custom (antes/después en el registro).
@@ -265,26 +272,42 @@ begin
 end;
 $$;
 
+-- Importe en otra divisa, para leerlo («USD 780.00»). Sin decimales en las divisas que no los tienen.
+create or replace function private.money_text(p_currency text, p_amount integer)
+returns text language sql immutable set search_path = '' as $$
+  select upper(coalesce(p_currency, '?')) || ' ' || case
+    when lower(p_currency) in ('bif', 'clp', 'djf', 'gnf', 'jpy', 'kmf', 'krw', 'mga', 'pyg', 'rwf', 'ugx', 'vnd', 'vuv', 'xaf', 'xof', 'xpf')
+      then p_amount::text
+    else to_char(p_amount / 100.0, 'FM999999990.00') end
+$$;
+
 -- checkout.session.completed de un Payment Link del panel (webhook, clave de servicio).
--- Idempotente por evento (stripe_events). El importe cobrado es el de Stripe.
+-- Idempotente por evento (stripe_events). El importe cobrado es el de Stripe, en euros:
+-- p_amount_eur es amount_total si la sesión va en euros o, si Stripe la ha convertido
+-- (Adaptive Pricing), el importe de origen en euros; null si no hay importe en euros.
 -- 'unknown_link': el enlace aún no está guardado (no se marca el evento: Stripe reintenta).
--- 'duplicate', 'already_paid' (otro pago por un enlace ya cobrado: a revisar) o 'recorded'.
+-- 'duplicate', 'already_paid' (otro pago por un enlace ya cobrado: a revisar), 'needs_review'
+-- (cobro sin importe en euros: se apunta en el enlace para revisarlo, sin tocar la señal ni la
+-- fase) o 'recorded'.
 -- Señal: apunta la señal cobrada y, si estaba en «presupuesto», pasa a «senal» por la misma
 -- regla que el panel. Pago final: queda cobrado y, si estaba «entregado», pasa a «cobrado».
 -- Con la ficha del cliente borrada se apunta el dinero y la fase no cambia (salvo cerrar la cuenta).
 create or replace function public.customs_payment_from_stripe(
-  p_event_id text, p_payment_link text, p_session text, p_amount_total integer, p_payment_intent text
+  p_event_id text, p_payment_link text, p_session text, p_amount_total integer, p_payment_intent text,
+  p_currency text, p_amount_eur integer
 )
 returns jsonb language plpgsql security definer set search_path = '' as $$
 declare
   v_l public.custom_payment_links;
+  v_new public.custom_payment_links;
   v_c public.customs;
   v_before jsonb;
   v_live boolean;
   v_moved boolean := false;
   v_body text;
+  v_cur text := case when lower(p_currency) ~ '^[a-z]{3}$' then lower(p_currency) end;
 begin
-  if p_event_id is null or p_payment_link is null or p_amount_total is null or p_amount_total < 0 then
+  if p_event_id is null or p_payment_link is null or p_amount_total is null or p_amount_total < 0 or p_amount_eur < 0 then
     return jsonb_build_object('status', 'ignored');
   end if;
   select * into v_l from public.custom_payment_links where stripe_link_id = p_payment_link for update;
@@ -298,22 +321,39 @@ begin
   end if;
   if v_l.paid_at is not null then
     insert into public.custom_events (custom_id, kind, body)
-    values (v_l.custom_id, 'pago', 'Otro pago por un enlace ya cobrado: ' || private.euros_text(p_amount_total) || '. Revísalo en Stripe.');
+    values (v_l.custom_id, 'pago', 'Otro pago por un enlace ya cobrado: '
+            || coalesce(private.euros_text(p_amount_eur), private.money_text(v_cur, p_amount_total)) || '. Revísalo en Stripe.');
     perform private.log('custom_payment_extra', v_l.custom_id,
-      jsonb_build_object('enlace', v_l.id, 'importe_stripe', p_amount_total, 'evento', p_event_id), 'trigger');
+      jsonb_build_object('enlace', v_l.id, 'importe_stripe', p_amount_total, 'divisa', v_cur, 'evento', p_event_id), 'trigger');
     return jsonb_build_object('status', 'already_paid', 'custom_id', v_l.custom_id);
+  end if;
+
+  if p_amount_eur is null then
+    -- Sin importe en euros no se apunta nada en el encargo: lo revisa el equipo en Stripe.
+    update public.custom_payment_links set paid_at = now(), paid_cents = null, paid_currency = v_cur, paid_amount = p_amount_total,
+      active = false, review = 'divisa',
+      stripe_session_id = left(p_session, 255), stripe_payment_intent = left(p_payment_intent, 255), stripe_event_id = left(p_event_id, 255)
+    where id = v_l.id returning * into v_new;
+    insert into public.custom_events (custom_id, kind, body)
+    values (v_l.custom_id, 'pago', 'Cobro por enlace en otra divisa (' || private.money_text(v_cur, p_amount_total)
+            || '): revísalo en Stripe. No se ha apuntado la señal ni cambiado la fase.');
+    update public.customs set updated_at = now() where id = v_l.custom_id;
+    perform private.log('custom_payment_review', v_l.custom_id,
+      private.diff(private.payment_link_audit(v_l), private.payment_link_audit(v_new)) || jsonb_build_object('evento', p_event_id), 'trigger');
+    return jsonb_build_object('status', 'needs_review', 'custom_id', v_l.custom_id, 'kind', v_l.kind, 'currency', v_cur);
   end if;
 
   select * into v_c from public.customs where id = v_l.custom_id for update;
   v_before := private.custom_payment_view(v_c.id);
   v_live := exists (select 1 from public.customers where id = v_c.customer_id and anonymized_at is null);
-  update public.custom_payment_links set paid_at = now(), paid_cents = p_amount_total, active = false,
+  update public.custom_payment_links set paid_at = now(), paid_cents = p_amount_eur, paid_currency = v_cur, paid_amount = p_amount_total,
+    active = false,
     stripe_session_id = left(p_session, 255), stripe_payment_intent = left(p_payment_intent, 255), stripe_event_id = left(p_event_id, 255)
-  where id = v_l.id;
+  where id = v_l.id returning * into v_new;
 
   if v_l.kind = 'senal' then
     if v_c.deposit_paid_at is null then
-      update public.customs set deposit_paid_at = now(), deposit_cents = p_amount_total, updated_at = now() where id = v_c.id;
+      update public.customs set deposit_paid_at = now(), deposit_cents = p_amount_eur, updated_at = now() where id = v_c.id;
     end if;
     if v_c.stage = 'presupuesto' and v_live then
       perform private.custom_move(v_c.id, 'senal', null, 'trigger');
@@ -331,13 +371,14 @@ begin
     v_body := 'Pago final cobrado por enlace de pago: ';
   end if;
   insert into public.custom_events (custom_id, kind, body)
-  values (v_c.id, 'pago', v_body || private.euros_text(p_amount_total)
-          || case when p_amount_total <> v_l.amount_cents
+  values (v_c.id, 'pago', v_body || private.euros_text(p_amount_eur)
+          || case when p_amount_eur <> v_l.amount_cents
                then ' (lo dice Stripe; el enlace era de ' || private.euros_text(v_l.amount_cents) || ').' else '.' end);
   perform private.log('custom_payment', v_c.id,
     private.diff(v_before, private.custom_payment_view(v_c.id))
-      || jsonb_build_object('enlace', v_l.id, 'tipo', v_l.kind, 'importe_stripe', p_amount_total, 'evento', p_event_id), 'trigger');
-  return jsonb_build_object('status', 'recorded', 'custom_id', v_c.id, 'kind', v_l.kind, 'amount_cents', p_amount_total, 'moved', v_moved);
+      || jsonb_build_object('enlace', v_l.id, 'tipo', v_l.kind, 'importe_stripe', p_amount_eur, 'divisa', v_cur, 'evento', p_event_id,
+                            'enlace_cambios', private.diff(private.payment_link_audit(v_l), private.payment_link_audit(v_new))), 'trigger');
+  return jsonb_build_object('status', 'recorded', 'custom_id', v_c.id, 'kind', v_l.kind, 'amount_cents', p_amount_eur, 'moved', v_moved);
 end;
 $$;
 
@@ -457,12 +498,12 @@ grant execute on function public.admin_crm_quote_company(), public.admin_crm_pay
 revoke all on function public.admin_crm_custom_move(uuid, text, text) from public, anon;
 grant execute on function public.admin_crm_custom_move(uuid, text, text) to authenticated;
 -- El cobro lo apunta el webhook con la clave de servicio, y nadie más.
-revoke all on function public.customs_payment_from_stripe(text, text, text, integer, text) from public, anon, authenticated;
-grant execute on function public.customs_payment_from_stripe(text, text, text, integer, text) to service_role;
+revoke all on function public.customs_payment_from_stripe(text, text, text, integer, text, text, integer) from public, anon, authenticated;
+grant execute on function public.customs_payment_from_stripe(text, text, text, integer, text, text, integer) to service_role;
 revoke all on function public.customs_refund_from_stripe(text, text, text, jsonb) from public, anon, authenticated;
 grant execute on function public.customs_refund_from_stripe(text, text, text, jsonb) to service_role;
 
-revoke all on function private.euros_text(integer), private.custom_move(uuid, text, text, text), private.custom_due(public.customs),
+revoke all on function private.euros_text(integer), private.money_text(text, integer), private.custom_move(uuid, text, text, text), private.custom_due(public.customs),
   private.payment_link_row(public.custom_payment_links), private.payment_link_audit(public.custom_payment_links),
   private.custom_payment_view(uuid)
   from public, anon, authenticated;

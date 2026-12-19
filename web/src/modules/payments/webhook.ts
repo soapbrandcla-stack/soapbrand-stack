@@ -47,6 +47,17 @@ async function refund(event: Stripe.Event, pi: string, refunds: Record<string, u
 export type HandleResult = { handled: boolean; retry?: boolean; custom?: boolean; ignored?: boolean; result?: unknown };
 
 /**
+ * El importe cobrado en euros: amount_total si la sesión va en euros; si Stripe la ha pasado a la
+ * moneda del cliente (Adaptive Pricing), el importe de origen en euros de currency_conversion;
+ * si no, null (la base lo deja para revisar sin tocar la señal ni la fase).
+ */
+export function amountEur(s: Pick<Stripe.Checkout.Session, 'currency' | 'amount_total' | 'currency_conversion'>): number | null {
+  if (s.currency?.toLowerCase() === 'eur') return s.amount_total ?? null;
+  const fx = s.currency_conversion;
+  return fx && fx.source_currency?.toLowerCase() === 'eur' && typeof fx.amount_total === 'number' ? fx.amount_total : null;
+}
+
+/**
  * Cobro de un enlace de pago del panel: lo apunta la base con el importe que dice Stripe
  * (idempotente por evento). Si la base aún no conoce el enlace y la metadata dice que es
  * del panel (se acaba de crear y aún no se ha guardado), Stripe lo reintenta; un enlace
@@ -60,6 +71,8 @@ async function customPayment(eventId: string, s: Stripe.Checkout.Session, link: 
     p_session: s.id,
     p_amount_total: s.amount_total,
     p_payment_intent: typeof s.payment_intent === 'string' ? s.payment_intent : (s.payment_intent?.id ?? null),
+    p_currency: s.currency ?? null,
+    p_amount_eur: amountEur(s),
   });
   const status = (result as { status?: string } | null)?.status;
   const ours = meta.origin === 'panel_custom' && !!meta.custom_id;

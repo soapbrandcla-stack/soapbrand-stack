@@ -131,7 +131,7 @@ describe('webhook de Stripe: método de pago (charge.succeeded)', () => {
 
 describe('webhook de Stripe: enlace de pago de un custom (checkout.session.completed con payment_link)', () => {
   const session = (o: Record<string, unknown> = {}) => ({
-    id: 'cs_link', object: 'checkout.session', payment_status: 'paid', amount_total: 72_500, payment_intent: 'pi_link',
+    id: 'cs_link', object: 'checkout.session', payment_status: 'paid', amount_total: 72_500, currency: 'eur', payment_intent: 'pi_link',
     payment_link: 'plink_1', metadata: { custom_id: '11111111-1111-4111-8111-111111111111', kind: 'senal', origin: 'panel_custom' }, ...o,
   });
 
@@ -142,7 +142,28 @@ describe('webhook de Stripe: enlace de pago de un custom (checkout.session.compl
     expect(state.rpc).toHaveBeenCalledTimes(1);
     expect(state.rpc).toHaveBeenCalledWith('customs_payment_from_stripe', {
       p_event_id: 'evt_link', p_payment_link: 'plink_1', p_session: 'cs_link', p_amount_total: 72_500, p_payment_intent: 'pi_link',
+      p_currency: 'eur', p_amount_eur: 72_500,
     });
+    expect(state.notify).not.toHaveBeenCalled();
+  });
+
+  it('divisa: en euros va el importe tal cual; convertido por Stripe (Adaptive Pricing), el de origen en euros; en otra divisa sin conversión, null', async () => {
+    state.rpc.mockResolvedValue({ status: 'recorded' });
+    await POST(request('evt_eur', 'checkout.session.completed', session({ currency: 'eur' })));
+    await POST(request('evt_fx', 'checkout.session.completed', session({ currency: 'usd', amount_total: 78_000,
+      currency_conversion: { source_currency: 'eur', amount_total: 72_500, amount_subtotal: 72_500, fx_rate: '1.0758' } })));
+    await POST(request('evt_usd', 'checkout.session.completed', session({ currency: 'usd', amount_total: 78_000 })));
+    expect(state.rpc.mock.calls.map((c) => [c[1].p_currency, c[1].p_amount_total, c[1].p_amount_eur])).toEqual([
+      ['eur', 72_500, 72_500], ['usd', 78_000, 72_500], ['usd', 78_000, null],
+    ]);
+  });
+
+  it('cobro en otra divisa que queda a revisar: 200, sin correo y aviso en el log sin datos personales', async () => {
+    state.rpc.mockResolvedValue({ status: 'needs_review', custom_id: 'c1', kind: 'senal' });
+    const res = await POST(request('evt_usd', 'checkout.session.completed', session({ currency: 'usd', customer_details: { email: 'cliente@correo.es' } })));
+    expect(res.status).toBe(200);
+    expect(warn.mock.calls[0]!.join(' ')).toMatch(/evt_usd.*needs_review/);
+    expect(warn.mock.calls[0]!.join(' ')).not.toMatch(/@/);
     expect(state.notify).not.toHaveBeenCalled();
   });
 

@@ -4,7 +4,7 @@
  */
 import { describe, expect, it, vi } from 'vitest';
 import {
-  createPaymentLink, deactivatePaymentLink, linkIdempotencyKey, paymentDue, paymentLinkParams, reusableLink,
+  createPaymentLink, deactivatePaymentLink, linkIdempotencyKey, moneyText, paymentDue, paymentLinkParams, reusableLink,
   type PaymentLinkRow, type StripeLinks,
 } from '@/modules/crm/payment-link';
 
@@ -185,5 +185,13 @@ describe('errores de la base y del panel → texto', () => {
     }
     for (const c of Object.values(LINK_URL_ERROR)) expect(PAYMENT_LINK_ERROR_TEXT[c], c).toBeTruthy();
     expect(JSON.stringify(PAYMENT_LINK_ERROR_TEXT)).not.toMatch(/sk_test_[A-Za-z0-9]/);
+  });
+});
+
+describe('importe en otra divisa (cobro a revisar)', () => {
+  it('como private.money_text: código en mayúsculas y dos decimales, sin decimales en las divisas que no los tienen', () => {
+    expect(moneyText('usd', 78_000)).toBe('USD 780.00');
+    expect(moneyText('jpy', 12_000)).toBe('JPY 12000');
+    expect(moneyText(null, null)).toBe('—');
   });
 });

@@ -31,7 +31,7 @@ function signedEvent(id: string) {
   const body = JSON.stringify({
     id, object: 'event', type: 'checkout.session.completed',
     created: Math.floor(Date.now() / 1000),
-    data: { object: { id: 'cs_test_e2e', object: 'checkout.session', payment_status: 'paid', amount_total: 32_500, payment_intent: 'pi_test_e2e',
+    data: { object: { id: 'cs_test_e2e', object: 'checkout.session', payment_status: 'paid', amount_total: 32_500, currency: 'eur', payment_intent: 'pi_test_e2e',
       payment_link: 'plink_test_e2e', metadata: { custom_id: custom, kind: 'senal', origin: 'panel_custom' } } },
   });
   return verifyEvent(body, Stripe.webhooks.generateTestHeaderString({ payload: body, secret: SECRET }), SECRET);

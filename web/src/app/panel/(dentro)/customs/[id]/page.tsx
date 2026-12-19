@@ -7,7 +7,7 @@ import {
   attention, customCode, depositPlan, euros, fmtHours, ITEM_STATUS_LABEL, KIND_LABEL, nextStage, pct, profitability, shortDate,
   STAGE_LABEL, STAGES, type CustomItem, type ItemStatus, type Stage,
 } from '@/modules/crm/domain';
-import { PAYMENT_KIND_LABEL, type PaymentLinkRow } from '@/modules/crm/payment-link';
+import { moneyText, PAYMENT_KIND_LABEL, type PaymentLinkRow } from '@/modules/crm/payment-link';
 import { getCustom, getPaymentLinks } from '@/modules/crm/source';
 import { requireStaff } from '@/modules/panel/auth';
 import { PHASE_LABEL, workCode, type Phase } from '@/modules/workshop/domain';
@@ -212,6 +212,9 @@ export default async function Custom({ params, searchParams }: { params: Promise
               ? <p className="pn-small">Toca cobrar: <strong>{PAYMENT_KIND_LABEL[due.kind]} · <span className="pn-mono">{euros(due.amountCents)}</span></strong>.
                   {gone ? ' Cliente borrado: no se crean enlaces nuevos.' : ' «Enviar enlace de pago» lo crea (o te da el vigente de ese importe).'}</p>
               : <p className="pn-dim pn-small">{c.quote_cents == null ? 'Sin precio no hay enlace de pago.' : 'Nada pendiente de cobrar por enlace.'}</p>}
+            {links.some((l) => l.review) && (
+              <p className="pn-note is-warn pn-small pn-gap-top">Hay un cobro por enlace a revisar. Míralo en Stripe antes de crear otro enlace: el panel no ha apuntado la señal ni cambiado la fase.</p>
+            )}
             <p className="pn-dim pn-xsmall pn-gap-top">Stripe en modo prueba. No se manda ningún correo: copia el enlace y pásaselo al cliente. Paga con tarjeta, Link o PayPal; el cobro se apunta solo al llegar el aviso de Stripe.</p>
             {links.length > 0 && (
               <ul className="pn-links">
@@ -258,7 +261,7 @@ export default async function Custom({ params, searchParams }: { params: Promise
 /** Un enlace de pago: vigente (copiar y desactivar), pagado (lo que dice Stripe) o desactivado. */
 function PaymentLinkItem({ link: l, id }: { link: PaymentLinkRow; id: string }) {
   const live = l.active && !l.paid_at;
-  const state = l.paid_at ? { label: 'Pagado', cls: 'is-ok' } : live ? { label: 'Vigente', cls: 'is-warn' } : { label: 'Desactivado', cls: '' };
+  const state = l.review ? { label: 'A revisar', cls: 'is-hot' } : l.paid_at ? { label: 'Pagado', cls: 'is-ok' } : live ? { label: 'Vigente', cls: 'is-warn' } : { label: 'Desactivado', cls: '' };
   return (
     <li className="pn-link">
       <div className="pn-card-head">
@@ -267,7 +270,9 @@ function PaymentLinkItem({ link: l, id }: { link: PaymentLinkRow; id: string }) 
       </div>
       <span className="pn-dim pn-xsmall">
         Creado el {shortDate(l.created_at)} por {l.created_by ?? '—'}
-        {l.paid_at && ` · pagado el ${shortDate(l.paid_at)}: ${euros(l.paid_cents)} (lo dice Stripe)`}
+        {l.paid_at && (l.review === 'divisa'
+          ? ` · pagado el ${shortDate(l.paid_at)} en otra divisa: ${moneyText(l.paid_currency, l.paid_amount)}. Revísalo en Stripe: no se ha apuntado la señal ni cambiado la fase.`
+          : ` · pagado el ${shortDate(l.paid_at)}: ${euros(l.paid_cents)} (lo dice Stripe${l.paid_currency && l.paid_currency !== 'eur' ? `; el cliente pagó ${moneyText(l.paid_currency, l.paid_amount)}` : ''})`)}
         {l.refunded_cents > 0 && ` · reembolsado en Stripe: ${euros(l.refunded_cents)} (revisa la señal y lo pendiente)`}
         {l.deactivated_at && ` · desactivado el ${shortDate(l.deactivated_at)} por ${l.deactivated_by ?? '—'}`}
       </span>

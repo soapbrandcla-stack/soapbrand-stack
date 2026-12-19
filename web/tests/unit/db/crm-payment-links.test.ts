@@ -16,11 +16,12 @@ const one = async <T = Record<string, unknown>>(user: string, sql: string, param
 const save = (user: string, kind: string, amount: number, id = 'plink_test_1', url = 'https://buy.stripe.com/test_1', c = custom) =>
   one<{ status: string; link: Record<string, unknown> }>(user, 'public.admin_crm_payment_link_save($1::uuid, $2, $3::int, $4, $5)', [c, kind, amount, id, url]);
 const links = (user: string, c = custom) => one<{ due: { kind: string; amount_cents: number } | null; links: Record<string, unknown>[] }>(user, 'public.admin_crm_payment_links($1::uuid)', [c]);
-const pay = async (event: string, link: string, amount: number) =>
+/** Por defecto en euros (el importe en EUR es el cobrado); con otra divisa, eur es el importe convertido o null. */
+const pay = async (event: string, link: string, amount: number, fx: { currency: string; eur: number | null } = { currency: 'eur', eur: amount }) =>
   (await as<{ r: Record<string, unknown> }>(db, 'service_role',
     `select public.customs_payment_from_stripe(p_event_id => $1, p_payment_link => $2, p_session => $3, p_amount_total => $4::int,
-       p_payment_intent => $5) as r`,
-    [event, link, `cs_test_${event}`, amount, `pi_test_${event}`]))[0]!.r;
+       p_payment_intent => $5, p_currency => $6, p_amount_eur => $7::int) as r`,
+    [event, link, `cs_test_${event}`, amount, `pi_test_${event}`, fx.currency, fx.eur]))[0]!.r;
 const customRow = async () => (await db.query<Record<string, unknown>>('select stage, deposit_cents, deposit_paid_at, paid_at from public.customs where id = $1', [custom])).rows[0]!;
 const audit = async (action: string) => (await db.query<{ user_id: string | null; origin: string; target: string; detail: Record<string, unknown> }>(
   'select user_id, origin, target, detail from private.audit where action = $1 order by id', [action])).rows;
@@ -120,9 +121,9 @@ describe('permisos y RLS', () => {
 
   it('la función del webhook: solo service_role', async () => {
     const r = (await db.query<{ anon: boolean; auth: boolean; svc: boolean }>(`select
-      has_function_privilege('anon', 'public.customs_payment_from_stripe(text, text, text, integer, text)', 'execute') as anon,
-      has_function_privilege('authenticated', 'public.customs_payment_from_stripe(text, text, text, integer, text)', 'execute') as auth,
-      has_function_privilege('service_role', 'public.customs_payment_from_stripe(text, text, text, integer, text)', 'execute') as svc`)).rows[0]!;
+      has_function_privilege('anon', 'public.customs_payment_from_stripe(text, text, text, integer, text, text, integer)', 'execute') as anon,
+      has_function_privilege('authenticated', 'public.customs_payment_from_stripe(text, text, text, integer, text, text, integer)', 'execute') as auth,
+      has_function_privilege('service_role', 'public.customs_payment_from_stripe(text, text, text, integer, text, text, integer)', 'execute') as svc`)).rows[0]!;
     expect(r).toEqual({ anon: false, auth: false, svc: true });
   });
 });
@@ -209,6 +210,30 @@ describe('cobro por el webhook', () => {
   });
 });
 
+describe('divisa del cobro (Adaptive Pricing de Stripe)', () => {
+  it('cobro en otra divisa sin importe en euros: queda «a revisar» en el enlace, sin tocar la señal ni la fase', async () => {
+    await save(shop, 'senal', 72_500);
+    const r = await pay('evt_usd', 'plink_test_1', 78_000, { currency: 'usd', eur: null });
+    expect(r).toMatchObject({ status: 'needs_review', custom_id: custom, kind: 'senal' });
+    expect(await customRow()).toMatchObject({ stage: 'presupuesto', deposit_cents: null, deposit_paid_at: null });
+    expect((await links(shop)).links[0]).toMatchObject({ active: false, paid_cents: null, paid_currency: 'usd', paid_amount: 78_000, review: 'divisa' });
+    expect((await links(shop)).links[0]!.paid_at).toBeTruthy();
+    expect(await events('pago')).toContain('Cobro por enlace en otra divisa (USD 780.00): revísalo en Stripe. No se ha apuntado la señal ni cambiado la fase.');
+    expect(await events('fase')).not.toContain('Pasa a «senal»');
+    expect(await audit('custom_payment_review')).toEqual([expect.objectContaining({ origin: 'trigger', target: custom,
+      detail: expect.objectContaining({ review: { antes: null, despues: 'divisa' }, evento: 'evt_usd' }) })]);
+    // Idempotente como siempre.
+    expect(await pay('evt_usd', 'plink_test_1', 78_000, { currency: 'usd', eur: null })).toMatchObject({ status: 'duplicate' });
+  });
+
+  it('cobro convertido por Stripe (importe de origen en euros): se apunta el importe en euros', async () => {
+    await save(shop, 'senal', 72_500);
+    expect(await pay('evt_fx', 'plink_test_1', 78_000, { currency: 'usd', eur: 72_500 })).toMatchObject({ status: 'recorded', amount_cents: 72_500, moved: true });
+    expect(await customRow()).toMatchObject({ stage: 'senal', deposit_cents: 72_500 });
+    expect((await links(shop)).links[0]).toMatchObject({ paid_cents: 72_500, paid_currency: 'usd', paid_amount: 78_000, review: null });
+  });
+});
+
 describe('importes en el historial', () => {
   it('como euros() del panel: punto de miles y coma decimal solo si hay céntimos', async () => {
     const q = async (c: number) => (await db.query<{ r: string }>('select private.euros_text($1) as r', [c])).rows[0]!.r;
@@ -217,6 +242,12 @@ describe('importes en el historial', () => {
     expect(await q(119_835)).toBe('1.198,35 €');
     expect(await q(123_456_789)).toBe('1.234.567,89 €');
     expect(await q(5)).toBe('0,05 €');
+  });
+
+  it('otra divisa, como moneyText() del panel', async () => {
+    const q = async (c: string, a: number) => (await db.query<{ r: string }>('select private.money_text($1, $2) as r', [c, a])).rows[0]!.r;
+    expect(await q('usd', 78_000)).toBe('USD 780.00');
+    expect(await q('jpy', 12_000)).toBe('JPY 12000');
   });
 });
 

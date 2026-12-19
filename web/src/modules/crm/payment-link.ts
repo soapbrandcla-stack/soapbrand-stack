@@ -22,7 +22,19 @@ export type PaymentLinkRow = {
   paid_at: string | null; paid_cents: number | null;
   /** Lo reembolsado de ese cobro según Stripe (reembolsos hechos en el Dashboard de Stripe). */
   refunded_cents: number;
+  /** Divisa e importe (unidad mínima) de la sesión de Stripe; paid_cents es el importe en euros. */
+  paid_currency?: string | null; paid_amount?: number | null;
+  /** Cobro a revisar a mano: 'divisa' = sin importe en euros (no se apuntó la señal ni la fase). */
+  review?: 'divisa' | null;
 };
+
+/** Importe en otra divisa, para leerlo («USD 780.00»), como private.money_text. */
+export function moneyText(currency: string | null | undefined, amount: number | null | undefined): string {
+  if (amount == null) return '—';
+  const cur = (currency ?? '?').toUpperCase();
+  const zeroDecimal = ['BIF', 'CLP', 'DJF', 'GNF', 'JPY', 'KMF', 'KRW', 'MGA', 'PYG', 'RWF', 'UGX', 'VND', 'VUV', 'XAF', 'XOF', 'XPF'];
+  return `${cur} ${zeroDecimal.includes(cur) ? String(amount) : (amount / 100).toFixed(2)}`;
+}
 
 export const PAYMENT_KIND_LABEL: Record<PaymentKind, string> = { senal: 'Señal', final: 'Pago final' };
 
