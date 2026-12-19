@@ -40,6 +40,9 @@ const CONTENT = ['admin_content', 'admin_content_history', 'admin_content_save',
 const SETTINGS = ['admin_settings', 'admin_settings_save', 'admin_settings_company_save', 'admin_team', 'admin_team_set_role',
   'admin_team_set_active', 'admin_invite_create', 'admin_invite_revoke'];
 
+// Customs, bloque 3 (presupuesto y enlaces de pago de la señal): dueño y tienda, como el resto de customs.
+const CUSTOMS_B3 = ['admin_crm_quote_company', 'admin_crm_payment_links', 'admin_crm_payment_link_save', 'admin_crm_payment_link_deactivate'];
+
 describe('permisos de las funciones admin_*', () => {
   it('encuentra todas las funciones del panel', () => {
     const names = fns.map((f) => f.name);
@@ -61,7 +64,9 @@ describe('permisos de las funciones admin_*', () => {
       // Contenido web (20261218100000_panel_contenido.sql)
       ...CONTENT,
       // Ajustes y equipo (20261219090000_panel_ajustes.sql)
-      ...SETTINGS]) expect(names).toContain(n);
+      ...SETTINGS,
+      // Customs, bloque 3: presupuesto y enlaces de pago (20261219100000_panel_customs_pagos.sql)
+      ...CUSTOMS_B3]) expect(names).toContain(n);
   });
 
   // Lo único que el taller puede usar: ver pedidos y su Taller (spec general, «Roles»). Si llega otra, añádela aquí a propósito.
@@ -173,6 +178,16 @@ describe('permisos de las funciones admin_*', () => {
     expect(r).toEqual({ anon: true, auth: false, svc: false });
   });
 
+  it('customs, bloque 3: dueño y tienda sí (con argumentos nulos falla por datos, nunca por permiso)', async () => {
+    for (const n of CUSTOMS_B3) {
+      const f = fns.find((x) => x.name === n)!;
+      for (const who of [ids.owner!, ids.shop!]) {
+        const r = await asUser(db, who, `select ${f.call}`).then(() => 'ok', (e: Error) => e.message);
+        expect(r, n).not.toMatch(/forbidden|permission denied/);
+      }
+    }
+  });
+
   it('anónimo: ni siquiera puede ejecutarlas', async () => {
     for (const f of fns) await expect(as(db, 'anon', `select ${f.call}`), f.name).rejects.toThrow(/permission denied/);
     await expect(as(db, 'anon', 'select public.admin_whoami()')).rejects.toThrow(/permission denied/);
@@ -182,7 +197,9 @@ describe('permisos de las funciones admin_*', () => {
     for (const fn of ['drop_key_redeem', 'drop_key_grant_drops', 'waitlist_join', 'waitlist_confirm', 'waitlist_withdraw', 'drops_purge', 'checkout_create',
       'orders_payment_method_from_stripe',
       // Cuenta de acceso de la invitación (Ajustes): la prepara y la limpia el servidor con la clave de servicio.
-      'invite_account_set', 'invite_accounts_stale']) {
+      'invite_account_set', 'invite_accounts_stale',
+      // Cobro y reembolsos de un enlace de pago de un custom: los apunta el webhook con la clave de servicio.
+      'customs_payment_from_stripe', 'customs_refund_from_stripe']) {
       const r = (await db.query<{ anon: boolean; auth: boolean; svc: boolean }>(`select bool_or(has_function_privilege('anon', p.oid, 'execute')) as anon,
         bool_or(has_function_privilege('authenticated', p.oid, 'execute')) as auth, bool_and(has_function_privilege('service_role', p.oid, 'execute')) as svc
         from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname = $1`, [fn])).rows[0]!;

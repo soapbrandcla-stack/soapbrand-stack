@@ -1,5 +1,6 @@
 import { CONTENT_ERROR_TEXT } from '@/modules/content/domain';
 import { MOVE_ERROR_TEXT } from '@/modules/crm/domain';
+import { PAYMENT_LINK_AVISO_TEXT, PAYMENT_LINK_ERROR_TEXT } from '@/modules/crm/payment-link';
 import { SETTINGS_ERROR_TEXT } from '@/modules/settings/domain';
 
 const AVISOS: Record<string, string> = {
@@ -58,6 +59,8 @@ const AVISOS: Record<string, string> = {
   rol_cambiado: 'Rol cambiado. Lo nota en su siguiente clic.',
   desactivado: 'Desactivado: ya no entra en el panel, aunque tenga la sesión abierta.',
   reactivado: 'Reactivado: vuelve a entrar con su correo y su código de app.',
+  // Enlaces de pago de customs
+  ...PAYMENT_LINK_AVISO_TEXT,
 };
 
 const ERRORES: Record<string, string> = {
@@ -178,6 +181,8 @@ const ERRORES: Record<string, string> = {
   ...CONTENT_ERROR_TEXT,
   // Ajustes y equipo
   ...SETTINGS_ERROR_TEXT,
+  // Enlaces de pago de customs
+  ...PAYMENT_LINK_ERROR_TEXT,
   error: 'No se ha podido guardar. Inténtalo otra vez; si sigue, avisa.',
 };
 

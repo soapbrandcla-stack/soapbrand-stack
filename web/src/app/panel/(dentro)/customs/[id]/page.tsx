@@ -1,12 +1,14 @@
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
+import { CopyButton } from '@/components/panel/CopyButton';
 import { Flash } from '@/components/panel/Flash';
-import { addCustomNote, moveCustom, saveCustom } from '@/modules/crm/actions';
+import { addCustomNote, createCustomPaymentLink, deactivateCustomPaymentLink, moveCustom, saveCustom } from '@/modules/crm/actions';
 import {
   attention, customCode, depositPlan, euros, fmtHours, ITEM_STATUS_LABEL, KIND_LABEL, nextStage, pct, profitability, shortDate,
   STAGE_LABEL, STAGES, type CustomItem, type ItemStatus, type Stage,
 } from '@/modules/crm/domain';
-import { getCustom } from '@/modules/crm/source';
+import { moneyText, PAYMENT_KIND_LABEL, type PaymentDue, type PaymentLinkRow } from '@/modules/crm/payment-link';
+import { getCustom, getPaymentLinks } from '@/modules/crm/source';
 import { requireStaff } from '@/modules/panel/auth';
 import { PHASE_LABEL, workCode, type Phase } from '@/modules/workshop/domain';
 
@@ -15,12 +17,15 @@ export const metadata = { title: 'Custom' };
 const EVENT_LABEL = { nota: 'Nota', correo: 'Correo', fase: 'Fase', pago: 'Pago', web: 'Web' } as const;
 const eurIn = (c: number | null | undefined) => (c == null ? '' : (c / 100).toFixed(2).replace('.', ',').replace(/,00$/, ''));
 
-export default async function Custom({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ aviso?: string; error?: string }> }) {
+export default async function Custom({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ aviso?: string; error?: string; fase?: string }> }) {
   await requireStaff('customs');
   const { id } = await params;
-  const { aviso, error } = await searchParams;
+  const { aviso, error, fase } = await searchParams;
+  // Desde el tablero, soltar en «Perdido» trae aquí con la fase ya elegida: falta el motivo.
+  const toLost = fase === 'perdido';
   const c = await getCustom(id);
   if (!c) notFound();
+  const { due, links } = await getPaymentLinks(c.id);
   const now = new Date();
   const warn = attention(c, now);
   const next = nextStage(c.stage);
@@ -51,6 +56,10 @@ export default async function Custom({ params, searchParams }: { params: Promise
           <span className="pn-dim">{customCode(c.number)} · {KIND_LABEL[c.customer.kind]} · abierto el {shortDate(c.created_at)}</span>
         </div>
         <div className="pn-actions">
+          <Link className="pn-btn" href={`/panel/customs/${c.id}/presupuesto`}>Presupuesto PDF</Link>
+          {due && !gone && (
+            <form action={createCustomPaymentLink}>{hidden}<button className="pn-btn" type="submit">Enviar enlace de pago</button></form>
+          )}
           {next && (
             <form action={moveCustom}>{hidden}<input type="hidden" name="fase" value={next} />
               <button className="pn-btn is-main" type="submit">{c.stage === 'perdido' ? 'Reabrir como solicitud' : `Pasar a «${STAGE_LABEL[next]}»`}</button>
@@ -197,6 +206,23 @@ export default async function Custom({ params, searchParams }: { params: Promise
             )}
           </section>
 
+          <section className="pn-card" aria-labelledby="cobro">
+            <h2 id="cobro">Cobro por enlace</h2>
+            {due
+              ? <p className="pn-small">Toca cobrar: <strong>{PAYMENT_KIND_LABEL[due.kind]} · <span className="pn-mono">{euros(due.amountCents)}</span></strong>.
+                  {gone ? ' Cliente borrado: no se crean enlaces nuevos.' : ' «Enviar enlace de pago» lo crea (o te da el vigente de ese importe).'}</p>
+              : <p className="pn-dim pn-small">{c.quote_cents == null ? 'Sin precio no hay enlace de pago.' : 'Nada pendiente de cobrar por enlace.'}</p>}
+            {links.some((l) => l.review) && (
+              <p className="pn-note is-warn pn-small pn-gap-top">Hay un cobro por enlace a revisar (abajo). Míralo antes de crear otro enlace o de mover el encargo.</p>
+            )}
+            <p className="pn-dim pn-xsmall pn-gap-top">Stripe en modo prueba. No se manda ningún correo: copia el enlace y pásaselo al cliente. Paga con tarjeta, Link o PayPal; el cobro se apunta solo al llegar el aviso de Stripe.</p>
+            {links.length > 0 && (
+              <ul className="pn-links">
+                {links.map((l) => <PaymentLinkItem key={l.id} link={l} id={c.id} due={due} />)}
+              </ul>
+            )}
+          </section>
+
           <section className="pn-card" aria-labelledby="rent">
             <h2 id="rent">Rentabilidad real</h2>
             <dl className="pn-pairs">
@@ -216,11 +242,12 @@ export default async function Custom({ params, searchParams }: { params: Promise
               <form action={moveCustom} className="pn-field">
                 {hidden}
                 <label className="pn-field"><span className="pn-m">A la fase</span>
-                  <select className="pn-in" name="fase" defaultValue={c.stage}>
+                  <select className="pn-in" name="fase" defaultValue={toLost ? 'perdido' : c.stage}>
                     {([...STAGES, 'perdido'] as Stage[]).map((s) => <option key={s} value={s}>{STAGE_LABEL[s]}</option>)}
                   </select>
                 </label>
-                <label className="pn-field"><span className="pn-m">Motivo (si se pierde)</span><input className="pn-in" name="motivo" maxLength={300} placeholder="Presupuesto alto, fechas…" /></label>
+                <label className="pn-field"><span className="pn-m">Motivo (si se pierde)</span><input className="pn-in" name="motivo" maxLength={300} placeholder="Presupuesto alto, fechas…" autoFocus={toLost} /></label>
+                {toLost && <p className="pn-dim pn-small">Para darlo por perdido, apunta el motivo y pulsa «Mover».</p>}
                 <button className="pn-btn" type="submit">Mover</button>
               </form>
             </section>
@@ -228,5 +255,43 @@ export default async function Custom({ params, searchParams }: { params: Promise
         </aside>
       </div>
     </>
+  );
+}
+
+/** Un enlace de pago: vigente (copiar y desactivar), pagado (lo que dice Stripe) o desactivado. */
+function PaymentLinkItem({ link: l, id, due }: { link: PaymentLinkRow; id: string; due: PaymentDue | null }) {
+  const live = l.active && !l.paid_at;
+  // Vigente pero de otro importe o tipo (cambió el precio o la señal, o ya no hay nada que cobrar).
+  const stale = live && (!due || due.kind !== l.kind || due.amountCents !== l.amount_cents);
+  const state = l.review ? { label: 'A revisar', cls: 'is-hot' } : l.paid_at ? { label: 'Pagado', cls: 'is-ok' }
+    : stale ? { label: 'Ya no toca · desactívalo', cls: 'is-hot' } : live ? { label: 'Vigente', cls: 'is-warn' } : { label: 'Desactivado', cls: '' };
+  return (
+    <li className="pn-link">
+      <div className="pn-card-head">
+        <span>{PAYMENT_KIND_LABEL[l.kind]} · <span className="pn-mono">{euros(l.amount_cents)}</span></span>
+        <span className={`pn-chip ${state.cls}`}>{state.label}</span>
+      </div>
+      <span className="pn-dim pn-xsmall">
+        Creado el {shortDate(l.created_at)} por {l.created_by ?? '—'}
+        {l.paid_at && (l.review === 'divisa'
+          ? ` · pagado el ${shortDate(l.paid_at)} en otra divisa: ${moneyText(l.paid_currency, l.paid_amount)}. Revísalo en Stripe: no se ha apuntado la señal ni cambiado la fase.`
+          : ` · pagado el ${shortDate(l.paid_at)}: ${euros(l.paid_cents)} (lo dice Stripe${l.paid_currency && l.paid_currency !== 'eur' ? `; el cliente pagó ${moneyText(l.paid_currency, l.paid_amount)}` : ''})`)}
+        {l.review === 'fase' && ' · el cobro está apuntado, pero el encargo no ha podido cambiar de fase: revísalo y muévelo a mano.'}
+        {l.refunded_cents > 0 && ` · reembolsado en Stripe: ${euros(l.refunded_cents)} (revisa la señal y lo pendiente)`}
+        {l.deactivated_at && ` · desactivado el ${shortDate(l.deactivated_at)} por ${l.deactivated_by ?? '—'}`}
+      </span>
+      {live && (
+        <>
+          <label className="pn-field"><span className="pn-m">Enlace</span><input className="pn-in pn-mono" readOnly value={l.url} /></label>
+          <div className="pn-actions">
+            <CopyButton text={l.url} label="Copiar enlace" />
+            <form action={deactivateCustomPaymentLink}>
+              <input type="hidden" name="id" value={id} /><input type="hidden" name="enlace" value={l.id} />
+              <button className="pn-btn" type="submit">Desactivar</button>
+            </form>
+          </div>
+        </>
+      )}
+    </li>
   );
 }

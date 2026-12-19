@@ -2,7 +2,7 @@ import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from '@playwright/test';
 
 // Panel interno en modo demo (sin Supabase): datos de ejemplo del diseño, nada se guarda.
-const PAGES = ['/panel', '/panel/clientes', '/panel/clientes/c-lucia', '/panel/customs', '/panel/customs?vista=lista', '/panel/customs/cu-gira', '/panel/customs/nuevo', '/panel/clientes/nuevo',
+const PAGES = ['/panel', '/panel/clientes', '/panel/clientes/c-lucia', '/panel/customs', '/panel/customs?vista=lista', '/panel/customs/cu-gira', '/panel/customs/cu-gira/presupuesto', '/panel/customs/cu-boda/presupuesto', '/panel/customs/cu-alfombra?fase=perdido', '/panel/customs/cu-alfombra', '/panel/customs/cu-alfombra?aviso=enlace_creado', '/panel/customs/cu-boda', '/panel/customs/cu-gira?error=enlace_live', '/panel/customs/nuevo', '/panel/clientes/nuevo',
   '/panel/pedidos', '/panel/pedidos?estado=sin-pagar', '/panel/pedidos/1042', '/panel/pedidos/1042?reembolsar=1', '/panel/pedidos/1040',
   '/panel/pedidos/etiquetas?ids=o-1045,o-1042', '/panel/no-existe',
   '/panel/market', '/panel/market?estado=draft', '/panel/market?estado=out', '/panel/market?ajustar=1', '/panel/market/nueva',
@@ -58,6 +58,123 @@ test('customs: del tablero al encargo; guardar en demo avisa y no guarda', async
   await expect(page.getByText('23 h / 27 h')).toBeVisible();
   await page.getByRole('button', { name: /Pasar a «Entregado»/ }).click();
   await expect(page.getByText('Modo demo: no se guarda nada.')).toBeVisible();
+});
+
+test('customs: mover una tarjeta con el teclado; en demo avisa y la tarjeta vuelve a su columna', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'en móvil no hay arrastre: se mueve desde la ficha');
+  await page.goto('/panel/customs');
+  const live = page.locator('#tablero-anuncio');
+  const presupuesto = page.locator('section[data-col="1"]');
+  await expect(presupuesto.getByRole('link', { name: 'Look de alfombra roja' })).toBeVisible();
+  const grab = page.getByRole('button', { name: 'Mover Look de alfombra roja' });
+  await expect(grab).toHaveAttribute('aria-describedby', 'tablero-ayuda');
+  await grab.focus();
+  await page.keyboard.press('Space');
+  await expect(live).toContainText('Cogido: «Look de alfombra roja» · Columna: Presupuesto enviado');
+  await expect(grab).toHaveAttribute('aria-pressed', 'true');
+  // «Perdido» aparece solo como sitio donde soltar: sin los encargos ya perdidos (en demo, «Camisetas de merchandising»).
+  await expect(page.locator('section.is-lost')).toBeVisible();
+  await expect(page.locator('section.is-lost .pn-tile')).toHaveCount(0);
+  await expect(page.getByRole('link', { name: 'Camisetas de merchandising' })).toHaveCount(0);
+  await page.keyboard.press('ArrowRight');
+  await expect(live).toHaveText('Columna: Aceptado · señal');
+  await expect(page.locator('section[data-col="2"]')).toHaveClass(/is-target/);
+  await page.keyboard.press('Enter');
+  await expect(page.locator('.pn-note[role="alert"]')).toHaveText('Modo demo: no se guarda nada.');
+  await expect(live).toContainText('Soltado en Aceptado · señal. No se ha movido');
+  await expect(presupuesto.getByRole('link', { name: 'Look de alfombra roja' })).toBeVisible();
+  await expect(grab).toBeFocused();
+  // Escape cancela sin mover.
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('ArrowLeft');
+  await page.keyboard.press('Escape');
+  await expect(live).toHaveText('Cancelado: «Look de alfombra roja» sigue en Presupuesto enviado.');
+  // Soltar en «Perdido» lleva al formulario de mover de la ficha, que pide el motivo.
+  await grab.focus();
+  for (const k of ['Enter', 'ArrowRight', 'ArrowRight', 'ArrowRight', 'ArrowRight', 'Enter']) await page.keyboard.press(k);
+  await expect(page).toHaveURL(/\/panel\/customs\/cu-alfombra\?fase=perdido/);
+  await expect(page.getByRole('combobox', { name: 'A la fase' })).toHaveValue('perdido');
+  await expect(page.getByRole('textbox', { name: 'Motivo (si se pierde)' })).toBeFocused();
+});
+
+test('customs: arrastrar con el ratón a otra columna; en demo la tarjeta vuelve', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'en móvil no hay arrastre: se mueve desde la ficha');
+  await page.goto('/panel/customs');
+  const grab = page.getByRole('button', { name: 'Mover Chaqueta pintada a mano' });
+  const to = page.locator('section[data-col="3"]');
+  const a = (await grab.boundingBox())!, b = (await to.boundingBox())!;
+  await page.mouse.move(a.x + a.width / 2, a.y + a.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(a.x + 40, a.y + 10, { steps: 4 });
+  await page.mouse.move(b.x + b.width / 2, b.y + 40, { steps: 8 });
+  await expect(to).toHaveClass(/is-target/);
+  await page.mouse.up();
+  await expect(page.locator('.pn-note[role="alert"]')).toHaveText('Modo demo: no se guarda nada.');
+  await expect(page.locator('section[data-col="2"]').getByRole('link', { name: 'Chaqueta pintada a mano' })).toBeVisible();
+});
+
+test('customs: presupuesto en A4 con base, IVA, señal y pendiente; se guarda como PDF imprimiendo, en blanco', async ({ page }) => {
+  await page.goto('/panel/customs/cu-gira');
+  await page.getByRole('link', { name: 'Presupuesto PDF' }).click();
+  await expect(page).toHaveURL(/\/panel\/customs\/cu-gira\/presupuesto$/);
+  const hoja = page.locator('article.pn-quote');
+  await expect(hoja.getByRole('heading', { level: 2, name: 'Gira [Artista] · 4 piezas' })).toBeVisible();
+  await expect(hoja.getByText('CU-014', { exact: true })).toBeVisible();
+  await expect(hoja.getByRole('img', { name: 'SOAPBRXND' })).toBeVisible();
+  const row = (name: string) => hoja.getByRole('row').filter({ has: page.getByRole('rowheader', { name, exact: true }) });
+  await expect(row('Diseño y patronaje')).toContainText('400 €');
+  await expect(row('Base imponible')).toContainText('1.198,35 €');
+  await expect(row('IVA (21 %)')).toContainText('251,65 €');
+  await expect(row('Total IVA incluido')).toContainText('1.450 €');
+  await expect(hoja.getByText('Señal al aceptar (50 %)')).toBeVisible();
+  await expect(hoja.getByText('Pendiente a la entrega')).toBeVisible();
+  await expect(hoja.getByText('NIF: [PENDIENTE]')).toBeVisible();
+  await expect(hoja.getByText(/Los customs no admiten desistimiento/)).toBeVisible();
+  await expect(hoja.getByText(/tarjeta, Link o PayPal/)).toBeVisible();
+  await expect(hoja.getByText(/TODO-MATERIAL/)).toBeVisible();
+  await expect(hoja).not.toContainText(/bizum/i);
+  await expect(page.getByRole('button', { name: 'Guardar como PDF' })).toBeVisible();
+  // Al imprimir: sin menú ni botones, y papel blanco.
+  await page.emulateMedia({ media: 'print' });
+  await expect(page.getByRole('button', { name: 'Guardar como PDF' })).toBeHidden();
+  await expect(page.getByRole('navigation', { name: 'Panel' })).toBeHidden();
+  expect(await hoja.evaluate((el) => getComputedStyle(el).backgroundColor)).toBe('rgb(255, 255, 255)');
+});
+
+test('customs: sin precio no hay presupuesto (y no se ofrece imprimir)', async ({ page }) => {
+  await page.goto('/panel/customs/cu-boda/presupuesto');
+  await expect(page.getByRole('heading', { level: 1, name: 'Sin precio no hay presupuesto' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Guardar como PDF' })).toHaveCount(0);
+  await expect(page.locator('article.pn-quote')).toHaveCount(0);
+});
+
+test('customs: enlace de pago de la señal; en demo no llama a Stripe, el vigente se copia y se puede desactivar', async ({ page, context }) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  await page.goto('/panel/customs/cu-alfombra');
+  const cobro = page.locator('section[aria-labelledby="cobro"]');
+  await expect(cobro.getByRole('heading', { level: 2, name: 'Cobro por enlace' })).toBeVisible();
+  await expect(cobro.getByText(/Toca cobrar: Señal · 1\.200 €/)).toBeVisible();
+  await expect(cobro).toContainText('No se manda ningún correo');
+  await expect(cobro).not.toContainText(/bizum/i);
+  const item = cobro.getByRole('listitem');
+  await expect(item).toContainText('Vigente');
+  await expect(item).toContainText('por Albert');
+  await expect(item.getByRole('textbox', { name: 'Enlace' })).toHaveValue('https://buy.stripe.com/test_EJEMPLO');
+  await item.getByRole('button', { name: 'Copiar enlace' }).click();
+  await expect(item.getByText('Copiado.')).toBeVisible();
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('https://buy.stripe.com/test_EJEMPLO');
+  await page.getByRole('button', { name: 'Enviar enlace de pago' }).click();
+  await expect(page.getByText('Modo demo: no se guarda nada.')).toBeVisible();
+  await page.locator('section[aria-labelledby="cobro"]').getByRole('button', { name: 'Desactivar' }).click();
+  await expect(page.getByText('Modo demo: no se guarda nada.')).toBeVisible();
+});
+
+test('customs: con la señal cobrada toca el pendiente; sin precio no hay enlace', async ({ page }) => {
+  await page.goto('/panel/customs/cu-gira');
+  await expect(page.locator('section[aria-labelledby="cobro"]').getByText(/Toca cobrar: Pago final · 725 €/)).toBeVisible();
+  await page.goto('/panel/customs/cu-boda');
+  await expect(page.getByText('Sin precio no hay enlace de pago.')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Enviar enlace de pago' })).toHaveCount(0);
 });
 
 test('la tienda sigue con su cabecera y robots no indexa el panel', async ({ page, request }) => {
