@@ -42,6 +42,8 @@ const SETTINGS = ['admin_settings', 'admin_settings_save', 'admin_settings_compa
 
 // Customs, bloque 3 (presupuesto y enlaces de pago de la señal): dueño y tienda, como el resto de customs.
 const CUSTOMS_B3 = ['admin_crm_quote_company', 'admin_crm_payment_links', 'admin_crm_payment_link_save', 'admin_crm_payment_link_deactivate'];
+// Correos a segmentos (borradores, solo vista previa): dueño y tienda, como Clientes.
+const CAMPAIGNS = ['admin_campaign_audience', 'admin_campaigns', 'admin_campaign', 'admin_campaign_save', 'admin_campaign_delete'];
 
 describe('permisos de las funciones admin_*', () => {
   it('encuentra todas las funciones del panel', () => {
@@ -66,7 +68,9 @@ describe('permisos de las funciones admin_*', () => {
       // Ajustes y equipo (20261219090000_panel_ajustes.sql)
       ...SETTINGS,
       // Customs, bloque 3: presupuesto y enlaces de pago (20261219100000_panel_customs_pagos.sql)
-      ...CUSTOMS_B3]) expect(names).toContain(n);
+      ...CUSTOMS_B3,
+      // Correos a segmentos (20261219110000_panel_campanas.sql)
+      ...CAMPAIGNS]) expect(names).toContain(n);
   });
 
   // Lo único que el taller puede usar: ver pedidos y su Taller (spec general, «Roles»). Si llega otra, añádela aquí a propósito.
@@ -180,6 +184,16 @@ describe('permisos de las funciones admin_*', () => {
 
   it('customs, bloque 3: dueño y tienda sí (con argumentos nulos falla por datos, nunca por permiso)', async () => {
     for (const n of CUSTOMS_B3) {
+      const f = fns.find((x) => x.name === n)!;
+      for (const who of [ids.owner!, ids.shop!]) {
+        const r = await asUser(db, who, `select ${f.call}`).then(() => 'ok', (e: Error) => e.message);
+        expect(r, n).not.toMatch(/forbidden|permission denied/);
+      }
+    }
+  });
+
+  it('correos a segmentos: dueño y tienda sí (con argumentos nulos falla por datos, nunca por permiso)', async () => {
+    for (const n of CAMPAIGNS) {
       const f = fns.find((x) => x.name === n)!;
       for (const who of [ids.owner!, ids.shop!]) {
         const r = await asUser(db, who, `select ${f.call}`).then(() => 'ok', (e: Error) => e.message);
