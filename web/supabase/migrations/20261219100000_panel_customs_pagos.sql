@@ -20,10 +20,13 @@
 create or replace function public.admin_crm_quote_company()
 returns jsonb language plpgsql stable security definer set search_path = '' as $$
 declare
-  v_company jsonb := private.company();
-  v_show boolean := coalesce((select s.value = 'true'::jsonb from public.settings s where s.key = 'quote_show_tax_id'), false);
+  v_company jsonb;
+  v_show boolean;
 begin
+  -- Primero el control de rol; después se leen los ajustes.
   perform private.require_role(array['dueno', 'tienda']);
+  v_company := private.company();
+  v_show := coalesce((select s.value = 'true'::jsonb from public.settings s where s.key = 'quote_show_tax_id'), false);
   return jsonb_build_object(
     'legal_name', v_company ->> 'legal_name', 'address', v_company ->> 'address', 'email', v_company ->> 'email',
     'tax_id', case when v_show and v_company ->> 'tax_id' <> '' then v_company ->> 'tax_id' end,
