@@ -1,7 +1,5 @@
 import type { Metadata, Viewport } from 'next';
 import { IBM_Plex_Mono, IBM_Plex_Sans, Pinyon_Script } from 'next/font/google';
-import { Footer, Header } from '@/components/Header';
-import { isDemo } from '@/modules/catalog/source';
 import { siteUrl } from '@/lib/env';
 import './globals.css';
 
@@ -21,12 +19,8 @@ export const viewport: Viewport = { themeColor: '#0a0a0a', width: 'device-width'
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="es" className={`${sans.variable} ${mono.variable} ${script.variable}`}>
-      <body>
-        {isDemo() && <p className="tk-demo">Modo demo: catálogo de ejemplo, sin pagos</p>}
-        <Header />
-        <main className="tk-main">{children}</main>
-        <Footer />
-      </body>
+      {/* Solo lo común. El marco de la tienda está en (tienda)/layout.tsx y el del panel en panel/. */}
+      <body>{children}</body>
     </html>
   );
 }

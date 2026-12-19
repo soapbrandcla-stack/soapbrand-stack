@@ -8,7 +8,7 @@ import type { RoomArtwork, RoomData, RoomItem, RoomWasher } from '@/modules/cata
 import { icon, pieceURL, swatchURL } from './art';
 import { DEFAULT_OUTFIT, drawDaniel, drawPompa, drawRumbi, drawShadow, EMOTE_TIME, FACES, IRI, MOODS, POSE, SKINS, type Emote, type Outfit, type Pose } from './chars';
 import { clamp, COLS, ellipse, esc, P, poly, put, rgrad, ROWS, store, TAU, unproject, zFace, type G } from './core';
-import { bagCount, danielReply, daylight, euro, findPath, isMoveKey, keyStep, nearestFree, opensLabel, PHASE_LABEL, washerStatus, type Tile } from './logic';
+import { bagCount, danielReply, daylight, euro, findPath, isMoveKey, keyStep, nearestFree, opensLabel, PHASE_LABEL, shippingPage, washerStatus, type Tile } from './logic';
 import { loadBrand } from './brand';
 import { buildScene, hits, SOCK_SPOTS, type Env, type Item, type Scene } from './scene';
 
@@ -877,7 +877,8 @@ export function mount(ROOT: HTMLElement): () => void {
       <p>Aquí cada lavadora es un drop. Unas giran, otras esperan y alguna solo se abre con llave. La ropa sale limpia; las ideas, no.</p>
       <p>Pompa es quien te representa dentro. Vístela en el vestidor y habla con Daniel en el mostrador.</p>`],
     contact: ['CONTACTO', `<p>Para colaboraciones, prensa o dudas con un pedido.</p><p><strong>Email y redes:</strong> pendientes de confirmar.</p>`],
-    shipping: ['ENVÍOS', `<p>Península: 48–72 h, 4,90 € (gratis desde 100 €). Baleares: 7,90 €.</p><p><a class="pbtn" href="/legal/envios">ENVÍOS →</a></p>`],
+    // Las tarifas de Ajustes (llegan con /api/room): se leen al abrir el panel.
+    get shipping(): [string, string] { return ['ENVÍOS', `<p>${esc(shippingPage(DATA.shipping))}</p><p><a class="pbtn" href="/legal/envios">ENVÍOS →</a></p>`]; },
     returns: ['DEVOLUCIONES', `<p>14 días para desistir. La tela cortada a medida no admite devolución.</p><p><a class="pbtn" href="/legal/devoluciones">DEVOLUCIONES →</a></p>`],
     help: ['CÓMO SE USA', `<ul class="keys">
       <li><b>MOVERTE</b>Toca el suelo, o usa las flechas o WASD.</li>

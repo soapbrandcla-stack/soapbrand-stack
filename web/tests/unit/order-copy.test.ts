@@ -8,4 +8,7 @@ describe('mensajes de /pedido', () => {
   it('una reserva caducada no se presenta como pagada', () => {
     expect(orderMessage('expired')).toMatch(/caduc/);
   });
+  it('«preparando» (estado nuevo del panel) tiene su texto para el cliente', () => {
+    expect(orderMessage('preparing')).toMatch(/preparando/);
+  });
 });

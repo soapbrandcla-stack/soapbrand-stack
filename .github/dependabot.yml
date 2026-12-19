@@ -9,7 +9,7 @@ updates:
       day: monday
       time: '07:00'
       timezone: Europe/Madrid
-    target-branch: claude/expediente-fase-1
+    target-branch: claude/fase-2
     open-pull-requests-limit: 5
     commit-message:
       prefix: deps
@@ -34,7 +34,7 @@ updates:
       day: monday
       time: '07:00'
       timezone: Europe/Madrid
-    target-branch: claude/expediente-fase-1
+    target-branch: claude/fase-2
     commit-message:
       prefix: ci
     groups:

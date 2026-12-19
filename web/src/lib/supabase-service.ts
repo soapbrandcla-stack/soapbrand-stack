@@ -1,8 +1,11 @@
 /*
  * Cliente con la clave de servicio: solo en el servidor y solo para llamar a
- * las funciones checkout_* / order_status / holds_release_expired.
+ * las funciones checkout_* / order_status / holds_release_expired / customs_request_submit.
  */
 import { createClient } from '@supabase/supabase-js';
+
+// No está el paquete server-only: el mismo cerrojo a mano. En el navegador, ni cargar.
+if (typeof window !== 'undefined') throw new Error('supabase-service.ts: solo en el servidor');
 
 export class RpcError extends Error {}
 

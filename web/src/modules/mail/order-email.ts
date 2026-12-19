@@ -2,9 +2,9 @@
 import { formatEuros } from '@/lib/money';
 import type { OrderSummary } from '@/modules/payments/stripe';
 
-export type Mail = { subject: string; html: string; text: string };
+export type Mail = { subject: string; html: string; text: string; headers?: Record<string, string> };
 
-const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
+export const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
 const lineText = (l: OrderSummary['lines'][number]) => `${l.quantity} × ${l.product_name}${l.variant_label ? ` · ${l.variant_label}` : ''} — ${formatEuros(l.unit_cents * l.quantity)}`;
 
 function body(order: OrderSummary, intro: string, link: string | null) {

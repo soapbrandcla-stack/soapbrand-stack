@@ -53,8 +53,12 @@ export type Support = {
   wear: { slot: 'top' | 'head'; kind: 'hoodie' | 'tee' | 'beanie' | 'cap' } | null;
 };
 
-/** Foto real de un producto (Supabase Storage). Sin fotos se enseña el mockup de pixel. */
-export type ProductImage = { url: string; alt: string; position: number };
+/** Foto real de un producto (Supabase Storage). Sin fotos, «Foto pendiente» (nunca el mockup, que es solo de la lavandería). */
+export type ProductImage = {
+  url: string; alt: string; position: number;
+  /** Tamaño real en px (lo guarda el panel al recodificar la foto); null en filas antiguas. */
+  width?: number | null; height?: number | null;
+};
 
 export type Product = {
   id: string;
@@ -68,6 +72,8 @@ export type Product = {
   /** Color base para el pixel art de la sala. */
   color: string;
   images?: ProductImage[];
+  /** «Mostrar “quedan X”» del panel (por defecto, sí). */
+  showLeft?: boolean;
 };
 
 export type Variant = {

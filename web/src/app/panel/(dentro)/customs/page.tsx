@@ -1,0 +1,91 @@
+import Link from 'next/link';
+import { CustomsBoard } from '@/components/panel/CustomsBoard';
+import { Flash } from '@/components/panel/Flash';
+import { ago, attention, customCode, euros, KIND_LABEL, pct, pipelineStats, shortDate, STAGE_LABEL, type CustomerKind } from '@/modules/crm/domain';
+import { listCustoms } from '@/modules/crm/source';
+import { requireStaff } from '@/modules/panel/auth';
+
+export const metadata = { title: 'Customs' };
+
+const FILTERS: [string, string][] = [['all', 'Todos'], ['particular', 'Particulares'], ['artista', 'Artistas y agencias'], ['empresa', 'Empresas y eventos']];
+
+export default async function Customs({ searchParams }: { searchParams: Promise<{ tipo?: string; vista?: string; aviso?: string; error?: string }> }) {
+  await requireStaff('customs');
+  const { tipo = 'all', vista, aviso, error } = await searchParams;
+  const now = new Date();
+  const all = await listCustoms();
+  const list = all.filter((c) => tipo === 'all' || c.customer.kind === (tipo as CustomerKind));
+  // Las cifras siguen al filtro de tipo de cliente, igual que el tablero.
+  const p = pipelineStats(list, now);
+  const lista = vista === 'lista';
+  const q = (o: Record<string, string>) => '/panel/customs?' + new URLSearchParams({ tipo, ...(lista ? { vista: 'lista' } : {}), ...o }).toString();
+  return (
+    <>
+      <header className="pn-head">
+        <div>
+          <span className="pn-m">CRM · encargos y eventos</span>
+          <h1>Customs</h1>
+          <p>Del «¿me hacéis algo?» a la factura cobrada.{!lista && <span className="pn-wide-only"> Arrastra cada encargo a su fase.</span>}</p>
+        </div>
+        <div className="pn-actions">
+          <Link className="pn-btn" href={`/panel/customs?tipo=${tipo}${lista ? '' : '&vista=lista'}`}>{lista ? 'Vista tablero' : 'Vista lista'}</Link>
+          <Link className="pn-btn is-main" href="/panel/customs/nuevo">+ Nuevo custom</Link>
+        </div>
+      </header>
+      <Flash aviso={aviso} error={error} />
+      <section aria-label="Embudo"><dl className="pn-kpis">
+        <div className="pn-card pn-kpi"><dt className="pn-m">En juego</dt><dd><strong>{euros(p.openCents)}</strong></dd><dd className="pn-dim">Presupuestos abiertos y en curso</dd></div>
+        <div className="pn-card pn-kpi"><dt className="pn-m">Cierre</dt><dd><strong>{pct(p.closeBp)}</strong></dd><dd className="pn-dim">Presupuestos aceptados · 6 meses</dd></div>
+        <div className="pn-card pn-kpi"><dt className="pn-m">Ticket medio</dt><dd><strong>{euros(p.avgTicketCents)}</strong></dd><dd className="pn-dim">Customs cobrados</dd></div>
+        <div className="pn-card pn-kpi"><dt className="pn-m">De solicitud a entrega</dt><dd><strong>{p.leadDays == null ? '—' : `${p.leadDays} días`}</strong></dd><dd className="pn-dim">Pide margen al cliente con fecha</dd></div>
+      </dl></section>
+      <nav className="pn-pills" aria-label="Filtrar por tipo de cliente">
+        {FILTERS.map(([k, l]) => <Link key={k} className="pn-pill" aria-current={k === tipo ? 'true' : undefined} href={q({ tipo: k })}>{l}</Link>)}
+      </nav>
+      {lista ? (
+        <div className="pn-card"><div className="pn-scroll">
+          <table className="pn-t" aria-label="Customs">
+            <thead><tr><th scope="col">Encargo</th><th scope="col">Cliente</th><th scope="col">Fase</th><th scope="col">Evento</th><th scope="col">Importe</th><th scope="col">Movido</th></tr></thead>
+            <tbody>
+              {list.map((c) => (
+                <tr key={c.id}>
+                  <th scope="row"><Link className="pn-who" href={`/panel/customs/${c.id}`}><span>{c.title}</span><span className="pn-dim pn-mono">{customCode(c.number)}</span></Link></th>
+                  <td className="pn-dim">{KIND_LABEL[c.customer.kind]} · {c.customer.name || c.customer.email}</td>
+                  <td><span className={`pn-chip ${c.stage === 'cobrado' ? 'is-ok' : c.stage === 'perdido' ? '' : 'is-warn'}`}>{STAGE_LABEL[c.stage]}</span></td>
+                  <td className="pn-dim">{c.event_label ? `${c.event_label} ${shortDate(c.event_date)}` : '—'}</td>
+                  <td className="pn-mono">{euros(c.quote_cents)}</td>
+                  <td className="pn-dim">{ago(c.stage_changed_at, now)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div></div>
+      ) : (
+        // Los perdidos no van al tablero: «Perdido» es solo el sitio donde soltar (pide el motivo).
+        <CustomsBoard tiles={list.filter((c) => c.stage !== 'perdido').map((c) => {
+          const warn = attention(c, now);
+          return {
+            id: c.id, title: c.title, stage: c.stage,
+            body: (
+              <>
+                {c.stage === 'solicitud' && now.getTime() - new Date(c.created_at).getTime() < 2 * 86_400_000 && <span className="pn-chip is-hot">Nuevo</span>}
+                {warn && <span className="pn-chip is-warn">{warn}</span>}
+                {c.stage === 'cobrado' && <span className="pn-chip is-ok">Cobrado</span>}
+                <strong><Link className="pn-tile-link" href={`/panel/customs/${c.id}`}>{c.title}</Link></strong>
+                <span className="pn-dim pn-xsmall">{KIND_LABEL[c.customer.kind]} · {c.customer.name || c.customer.email}</span>
+                <footer>
+                  <span className="pn-dim">{c.event_label ? `${c.event_label} ${shortDate(c.event_date)}` : '—'}</span>
+                  <span className="pn-mono">{c.quote_cents == null ? '[Por presupuestar]' : euros(c.quote_cents)}</span>
+                </footer>
+                <span className="pn-m">{c.items_total ? `${c.items_done} de ${c.items_total} piezas` : ago(c.stage_changed_at, now)}</span>
+              </>
+            ),
+          };
+        })} />
+      )}
+      <p className="pn-dim">
+        Perdidos este trimestre: {p.lostThisQuarter}{p.topLostReason ? ` · motivo más común «${p.topLostReason.toLowerCase()}»` : ''}. Los encargos perdidos se guardan en la ficha del cliente.
+      </p>
+    </>
+  );
+}

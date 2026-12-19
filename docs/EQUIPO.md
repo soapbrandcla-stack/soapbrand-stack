@@ -96,7 +96,7 @@ en marcha ─┼─► E. Contenido real ───────────┘
 - Stripe: claves de test, webhook con los 4 eventos, recibos activados; paso a claves reales al final.
 - Resend: dominio verificado, `EMAIL_FROM`, `ORDER_NOTIFY_EMAIL`.
 - Vercel: proyecto con *Root Directory* `web`, variables de entorno, `CRON_SECRET`, dominio propio, *preview* para `dev`.
-- Decidir si se activa **Bizum** (Stripe lo ofrece; comprobar que confirma al momento).
+- ~~Decidir si se activa **Bizum**~~ Decidido el 16/12: **sin Bizum** (Stripe exigiría publicar el NIF en la web). Pagos: tarjeta, Link y PayPal.
 
 **Hecho cuando:** una compra de prueba en el dominio real pasa a `paid`, baja el stock y llegan los dos correos.
 
