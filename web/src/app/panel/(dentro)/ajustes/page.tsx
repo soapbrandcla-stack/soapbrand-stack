@@ -8,7 +8,8 @@ import { PAYMENT_METHODS } from '@/modules/payments/stripe';
 import { inviteMember, revokeInvite, saveCompany, saveSettings, setMemberActive, setMemberRole } from '@/modules/settings/actions';
 import {
   activeChangeError, amountText, COMPANY_MAX, INVITE_DAYS, INVITE_TEXT, inviteMessage, inviteStatus, paymentMethodLabels, roleChangeError,
-  roleMatrix, ROLES, SETTINGS_ERROR_TEXT, SETTINGS_FIELDS, STRIPE_CHIP, type Company, type InviteRow, type Member, type ShopSettings,
+  roleMatrix, ROLES, SETTINGS_ERROR_TEXT, SETTINGS_FIELDS, SETTINGS_LIMITS, STRIPE_CHIP, type Company, type InviteRow, type Member, type SettingsField,
+  type ShopSettings,
 } from '@/modules/settings/domain';
 import { currentStripeMode, getSettings, getTeam } from '@/modules/settings/source';
 
@@ -17,7 +18,17 @@ export const metadata = { title: 'Ajustes y equipo' };
 type Search = { aviso?: string; error?: string; campo?: string; invitar?: string; persona?: string; invitacion?: string };
 
 const day = (iso: string) => new Date(iso).toLocaleDateString('es-ES', { day: 'numeric', month: 'short', timeZone: 'Europe/Madrid' });
-const fieldError = (sp: Search, field: string) => (sp.error && sp.campo === field ? SETTINGS_ERROR_TEXT[sp.error] ?? null : null);
+/** Mensaje corto junto a la caja (el largo va arriba, en el aviso). */
+const FIELD_HINT: Record<string, string> = {
+  taxId: 'NIF, NIE o CIF de 9 caracteres.', email: 'Un correo con pinta de correo.',
+  legalName: `Hasta ${COMPANY_MAX.legalName} caracteres.`, address: `Hasta ${COMPANY_MAX.address} caracteres, en una línea.`,
+};
+function fieldError(sp: Search, field: string): string | null {
+  if (!sp.error || sp.campo !== field) return null;
+  const lim = SETTINGS_LIMITS[field as SettingsField];
+  if (lim) return sp.error === 'settings_amount' ? 'No se entiende: escribe euros, como 4,90.' : `De ${amountText(lim.min)} a ${amountText(lim.max)}.`;
+  return FIELD_HINT[field] ?? 'Revisa este dato.';
+}
 
 export default async function Ajustes({ searchParams }: { searchParams: Promise<Search> }) {
   await requireStaff('ajustes');

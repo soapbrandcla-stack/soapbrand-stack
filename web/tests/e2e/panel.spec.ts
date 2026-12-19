@@ -75,7 +75,9 @@ test('móvil: el título de Inicio se ve sin hacer scroll y el menú se abre con
   await expect(page.getByRole('link', { name: /^Clientes/ })).toBeHidden();
   await menu.click();
   await expect(menu).toHaveAttribute('aria-expanded', 'true');
-  await expect(page.getByText(/^Pronto:/)).toBeVisible();
+  // Ya están todas las secciones: ni «Pronto: …» ni «(pronto)»; Ajustes, a la vista del dueño.
+  await expect(page.getByText(/^Pronto:/)).toHaveCount(0);
+  await expect(page.getByRole('link', { name: 'Ajustes' })).toBeVisible();
   await page.getByRole('link', { name: /^Clientes/ }).click();
   await expect(page.getByRole('heading', { level: 1, name: 'Clientes' })).toBeVisible();
   await expect(menu).toHaveAttribute('aria-expanded', 'false');
