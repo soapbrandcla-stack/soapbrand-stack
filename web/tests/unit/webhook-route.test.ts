@@ -182,6 +182,13 @@ describe('webhook de Stripe: enlace de pago de un custom (checkout.session.compl
     expect(state.notify).not.toHaveBeenCalled();
   });
 
+  it('enlace del panel que la base sigue sin tener pasado el plazo de reintento (p. ej. creado en otro entorno con la misma cuenta): 200 y aviso', async () => {
+    state.rpc.mockResolvedValue({ status: 'unknown_link' });
+    const res = await POST(request('evt_otro_entorno', 'checkout.session.completed', session(), Math.floor(Date.now() / 1000) - 6 * 3600 - 60));
+    expect(res.status).toBe(200);
+    expect(warn.mock.calls[0]!.join(' ')).toMatch(/evt_otro_entorno.*unknown_link/);
+  });
+
   it('enlace creado fuera del panel (sin metadata del custom) que la base no conoce: 200 y nada que reintentar', async () => {
     state.rpc.mockResolvedValue({ status: 'unknown_link' });
     const res = await POST(request('evt_dash', 'checkout.session.completed', session({ metadata: {} })));

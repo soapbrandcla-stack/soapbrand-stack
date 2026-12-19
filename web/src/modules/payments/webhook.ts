@@ -61,12 +61,13 @@ export function amountEur(s: Pick<Stripe.Checkout.Session, 'currency' | 'amount_
  * Cobro de un enlace de pago del panel: lo apunta la base con el importe que dice Stripe
  * (idempotente por evento). Si la base aún no conoce el enlace y la metadata dice que es
  * del panel (se acaba de crear y aún no se ha guardado), Stripe lo reintenta; un enlace
- * hecho fuera del panel no se reintenta.
+ * hecho fuera del panel, o que sigue sin aparecer pasado RETRY_WINDOW_S (p. ej. creado en otro
+ * entorno con la misma cuenta de Stripe), no se reintenta: 200 y aviso en el log.
  */
-async function customPayment(eventId: string, s: Stripe.Checkout.Session, link: string, rpc: Rpc): Promise<HandleResult> {
+async function customPayment(event: Stripe.Event, s: Stripe.Checkout.Session, link: string, rpc: Rpc, now: number): Promise<HandleResult> {
   const meta = s.metadata ?? {};
   const result = await rpc('customs_payment_from_stripe', {
-    p_event_id: eventId,
+    p_event_id: event.id,
     p_payment_link: link,
     p_session: s.id,
     p_amount_total: s.amount_total,
@@ -76,7 +77,7 @@ async function customPayment(eventId: string, s: Stripe.Checkout.Session, link: 
   });
   const status = (result as { status?: string } | null)?.status;
   const ours = meta.origin === 'panel_custom' && !!meta.custom_id;
-  return { handled: true, custom: true, retry: status === 'unknown_link' && ours, result };
+  return { handled: true, custom: true, retry: status === 'unknown_link' && ours && recent(event, now), result };
 }
 
 export async function handleEvent(event: Stripe.Event, rpc: Rpc, now: number = Date.now()): Promise<HandleResult> {
@@ -88,7 +89,7 @@ export async function handleEvent(event: Stripe.Event, rpc: Rpc, now: number = D
       if (s.payment_status !== 'paid') return { handled: false };
       // Enlace de pago de un custom (señal o pago final): no es un pedido de la tienda.
       const link = typeof s.payment_link === 'string' ? s.payment_link : (s.payment_link?.id ?? null);
-      if (link) return customPayment(event.id, s, link, rpc);
+      if (link) return customPayment(event, s, link, rpc, now);
       const result = await rpc('checkout_confirm_paid', {
         p_event_id: event.id,
         p_session: s.id,
