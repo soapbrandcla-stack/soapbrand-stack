@@ -19,6 +19,22 @@ import { ACCESS, READ_ONLY, REFUNDS, type Role, type Section } from '@/modules/p
 
 export const ROLES: readonly Role[] = ['dueno', 'tienda', 'taller'];
 
+/** Errores de Ajustes (los de la base y los de los formularios) → texto para el aviso. */
+export const SETTINGS_ERROR_TEXT: Record<string, string> = {
+  settings_amount: 'Ese importe no se entiende. Escribe euros, por ejemplo 4,90.',
+  settings_range: 'Fuera de límites: envíos de 0 a 50 €, «Gratis desde» de 10 a 1.000 € y tarifa de taller de 1 a 200 €/h. No se ha guardado nada.',
+  invalid_company: 'Revisa los datos de empresa: NIF, NIE o CIF de 9 caracteres, un correo con pinta de correo y textos más cortos.',
+  invalid_role: 'Ese rol no existe.',
+  unknown_member: 'Esa persona no está en el equipo.',
+  self_change: 'No puedes cambiarte el rol ni desactivarte a ti mismo. Que lo haga otro dueño.',
+  last_owner: 'Es el último dueño activo: no se puede bajar de rol ni desactivar. Nombra antes a otro dueño.',
+  invalid_invite: 'Revisa la invitación: un correo con pinta de correo, el nombre (hasta 80 caracteres) y el rol.',
+  already_staff: 'Ese correo ya es del equipo. Si está desactivado, reactívalo desde su fila.',
+  invite_exists: 'Ya hay una invitación pendiente para ese correo. Revócala antes de crear otra.',
+  unknown_invite: 'Esa invitación no existe.',
+  invite_closed: 'Esa invitación ya estaba revocada o aceptada.',
+};
+
 // --------------------------------------------------------------------------- envíos y tarifa
 export type ShopSettings = { peninsulaCents: Cents; freeFromCents: Cents; balearesCents: Cents; workshopRateCents: Cents };
 export type SettingsField = keyof ShopSettings;

@@ -4,9 +4,9 @@ import { FotoReal } from '@/components/FotoReal';
 import { formatEuros } from '@/lib/money';
 import { getCatalog } from '@/modules/catalog/source';
 import { setBagQuantity } from '@/modules/checkout/actions';
-import { SHIPPING_RATES } from '@/modules/checkout/quote';
 import { bagView, readCart } from '@/modules/checkout/server';
 import { siteTexts } from '@/modules/content/site';
+import { shopShipping } from '@/modules/settings/shop';
 import { unlockedDrops } from '@/modules/drops/unlocked';
 
 export const dynamic = 'force-dynamic';
@@ -48,10 +48,16 @@ export default async function Bolsa({ searchParams }: { searchParams: Promise<{ 
             </div>
           ))}
           <div className="tk-sum is-total"><span>Subtotal</span><span data-testid="bag-total">{formatEuros(bag.itemsCents)}</span></div>
-          <p>Envío: {formatEuros(SHIPPING_RATES.peninsula.priceCents)} a la península (gratis desde {formatEuros(SHIPPING_RATES.peninsula.freeFromCents!)}) y {formatEuros(SHIPPING_RATES.baleares.priceCents)} a Baleares. IVA incluido.</p>
+          <ShippingLine />
           <p style={{ marginTop: 18 }}><Link className="tk-btn" href="/checkout">Finalizar compra</Link></p>
         </div>
       )}
     </>
   );
+}
+
+/** Envío con las tarifas de Ajustes (sin Supabase, las de siempre). */
+async function ShippingLine() {
+  const r = await shopShipping();
+  return <p>Envío: {formatEuros(r.peninsula.priceCents)} a la península (gratis desde {formatEuros(r.peninsula.freeFromCents!)}) y {formatEuros(r.baleares.priceCents)} a Baleares. IVA incluido.</p>;
 }

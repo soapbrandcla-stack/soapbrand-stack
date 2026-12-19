@@ -464,6 +464,38 @@ a.pn-piece:hover .pn-piece-name { color: var(--pn-neon); }
   .pn-ct-revert, .pn-ct-pills .pn-pill { min-height: 44px; }
 }
 
+/* ---------- ajustes y equipo (14) ---------- */
+.pn-aj-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(440px, 100%), 1fr)); gap: 16px; align-items: start; }
+.pn-aj-grid > .pn-card { display: flex; flex-direction: column; gap: 12px; }
+.pn-aj-grid > .pn-card.pn-flush { gap: 0; }
+.pn-aj-grid .pn-card h2 { margin: 0; }
+.pn-aj-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 18px 20px 6px; }
+.pn-aj-flat { margin-bottom: 0; align-items: center; }
+.pn-t.pn-aj-t { min-width: 0; }
+.pn-aj-t .is-c { text-align: center; }
+.pn-aj-w44 { width: 44%; } .pn-aj-w40 { width: 40%; } .pn-aj-w28 { width: 28%; } .pn-aj-w20 { width: 20%; }
+.pn-t.pn-aj-t tbody th { font-weight: 400; }
+.pn-aj-who { display: flex; flex-wrap: wrap; align-items: center; gap: 0 10px; }
+.pn-aj-change { display: inline-flex; align-items: center; min-height: 44px; font-size: 13px; color: var(--pn-dim) !important; }
+.pn-aj-more { display: flex; flex-direction: column; gap: 14px; margin: 0; padding: 16px 20px 20px; border-top: 1px solid var(--pn-line2); }
+.pn-aj-more h3 { margin: 0; font-size: 15px; font-weight: 500; }
+.pn-aj-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.pn-aj-fields .is-wide { grid-column: 1 / -1; }
+.pn-aj-invite { display: flex; flex-direction: column; gap: 10px; padding: 12px 0; border-top: 1px solid var(--pn-line2); }
+.pn-aj-invite:first-child { border-top: 0; padding-top: 0; }
+.pn-aj-invite summary { display: flex; align-items: center; min-height: 44px; }
+.pn-aj-msg { margin: 0 0 8px; padding: 10px 12px; border: 1px solid var(--pn-line2); border-radius: 2px; background: #0d0d0d; font: 13px var(--mono);
+  white-space: pre-wrap; overflow-wrap: anywhere; }
+.pn-aj-err { color: var(--pn-neon); font-size: 12px; }
+.pn-aj-foot { margin: 0; padding: 10px 20px 16px; }
+.pn-in[aria-invalid='true'] { border-color: var(--pn-neon); }
+@media (max-width: 599px) {
+  .pn-aj-small { min-height: 44px; }
+}
+@media (min-width: 900px) {
+  .pn-aj-invite-btn { min-height: 36px; }
+}
+
 /* Va al final para ganar a las reglas de base (mismo peso, orden posterior). */
 /* ---------- menú lateral desde 900 px ---------- */
 @media (min-width: 900px) {

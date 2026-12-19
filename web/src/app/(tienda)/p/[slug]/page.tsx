@@ -13,7 +13,7 @@ import { stockLabel, variantLabel } from '@/modules/catalog/domain';
 import { getCatalog } from '@/modules/catalog/source';
 import { unlockedDrops } from '@/modules/drops/unlocked';
 import { addToBag } from '@/modules/checkout/actions';
-import { SHIPPING_RATES } from '@/modules/checkout/quote';
+import { shopShipping } from '@/modules/settings/shop';
 
 export const dynamic = 'force-dynamic';
 
@@ -37,6 +37,7 @@ export default async function ProductPage({ params, searchParams }: { params: Pr
   const phase = view.phaseOf(drop);
   // Fase «llave»: se compra con un permiso vigente de ese drop (llave canjeada en /drops/<slug>).
   const canBuy = view.canBuyDrop(drop, await unlockedDrops());
+  const rates = await shopShipping();
   const variants = view.variantsOf(product.id);
   const options = variants.map((v) => ({
     id: v.id, label: variantLabel(v, support), price: formatEuros(v.priceCents), stock: stockLabel(v.available), available: v.available,
@@ -86,7 +87,7 @@ export default async function ProductPage({ params, searchParams }: { params: Pr
           )}
           <p style={{ marginTop: 20 }}>{product.description}</p>
           <ul className="tk-promises">
-            <li>Envío en 48–72 h a la península por {formatEuros(SHIPPING_RATES.peninsula.priceCents)}, gratis desde {formatEuros(SHIPPING_RATES.peninsula.freeFromCents!)}.</li>
+            <li>Envío en 48–72 h a la península por {formatEuros(rates.peninsula.priceCents)}, gratis desde {formatEuros(rates.peninsula.freeFromCents!)}.</li>
             <li>{support.slug === 'tela-metro' ? 'La tela se corta a medida y no admite devolución.' : '14 días para devolverlo.'}</li>
             <li>Pago seguro con tarjeta a través de Stripe.</li>
           </ul>

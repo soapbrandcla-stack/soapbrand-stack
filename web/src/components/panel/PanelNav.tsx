@@ -26,7 +26,7 @@ const GROUPS: { label: string; items: Item[] }[] = [
     { key: 'taller', label: 'Taller', href: '/panel/taller', ready: true },
     { key: 'finanzas', label: 'Finanzas', href: '/panel/finanzas', ready: true },
     { key: 'contenido', label: 'Contenido web', href: '/panel/contenido', ready: true },
-    { key: 'ajustes', label: 'Ajustes', href: '/panel/ajustes', ready: false },
+    { key: 'ajustes', label: 'Ajustes', href: '/panel/ajustes', ready: true },
   ] },
 ];
 

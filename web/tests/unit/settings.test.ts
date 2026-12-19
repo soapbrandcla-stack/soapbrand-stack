@@ -12,7 +12,7 @@ import { ACCESS, READ_ONLY, REFUNDS } from '@/modules/panel/roles';
 import {
   activeChangeError, amountInput, amountText, checkSettings, COMPANY_MAX, DEFAULT_SETTINGS, INVITE_DAYS, INVITE_TEXT, inviteExpiry,
   inviteMessage, inviteStatus, normalizeEmail, normalizeTaxId, paymentMethodLabels, rateTable, ratesFromPublic, readCompany, readInvite, readSettings,
-  roleChangeError, roleMatrix, SETTINGS_LIMITS, STRIPE_CHIP, stripeMode, type Member,
+  roleChangeError, roleMatrix, SETTINGS_ERROR_TEXT, SETTINGS_LIMITS, STRIPE_CHIP, stripeMode, type Member,
 } from '@/modules/settings/domain';
 
 const form = (o: Record<string, string>) => {
@@ -228,5 +228,18 @@ describe('«Qué ve cada rol» sale de roles.ts (fuente única)', () => {
     expect(REFUNDS).toEqual({ dueno: 'hace', tienda: 'pide', taller: null });
     const custom = roleMatrix({ ...ACCESS, taller: ['dueno', 'tienda', 'taller'] }, { pedidos: ['taller'], taller: ['tienda'] });
     expect(custom.find((r) => r.label === 'Taller')!.cells).toEqual({ dueno: 'Sí', tienda: 'Ver', taller: 'Sí' });
+  });
+});
+
+describe('errores de la base de Ajustes → código corto para la URL', () => {
+  it('todos los que lanza la migración, cada uno con su texto (y los de los formularios)', async () => {
+    const { readFileSync } = await import('node:fs');
+    const { errorCode } = await import('@/modules/crm/errors');
+    const sql = readFileSync(new URL('../../supabase/migrations/20261219090000_panel_ajustes.sql', import.meta.url), 'utf8');
+    const codes = [...new Set([...sql.matchAll(/raise exception '([a-z_]+)'/g)].map((m) => m[1]!))].filter((c) => !['forbidden', 'no_invite'].includes(c));
+    expect(codes.sort()).toEqual(['already_staff', 'invalid_company', 'invalid_invite', 'invalid_role', 'invite_closed', 'invite_exists', 'last_owner',
+      'self_change', 'settings_range', 'unknown_invite', 'unknown_member']);
+    for (const c of codes) expect(errorCode(c), c).toBe(c);
+    expect(Object.keys(SETTINGS_ERROR_TEXT).sort()).toEqual([...codes, 'settings_amount'].sort());
   });
 });

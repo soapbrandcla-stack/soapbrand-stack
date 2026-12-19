@@ -25,6 +25,9 @@ export const KNOWN = [
   'invalid_expense', 'unknown_expense', 'invalid_period',
   // Contenido web (20261218100000_panel_contenido.sql)
   'unknown_content', 'content_html', 'content_too_long', 'content_required', 'nothing_to_publish', 'unknown_version', 'content_conflict',
+  // Ajustes y equipo (20261219090000_panel_ajustes.sql)
+  'settings_range', 'invalid_company', 'invalid_role', 'unknown_member', 'self_change', 'last_owner', 'invalid_invite', 'already_staff',
+  'invite_exists', 'unknown_invite', 'invite_closed',
 ] as const;
 
 /** Por igualdad: «invalid_customer» contiene «invalid_custom» y no debe confundirse. */
